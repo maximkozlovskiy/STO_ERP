@@ -3384,7 +3384,7 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -3474,7 +3474,7 @@
             "bearer": []
           }
         ],
-        "summary": "Створити статус",
+        "summary": "Створити статус контрагента",
         "tags": [
           "Статуси контрагентів"
         ]
@@ -3510,7 +3510,7 @@
             "bearer": []
           }
         ],
-        "summary": "Відновити видалений статус",
+        "summary": "Відновити видалений статус контрагента",
         "tags": [
           "Статуси контрагентів"
         ]
@@ -3811,7 +3811,7 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -4246,7 +4246,7 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -4556,7 +4556,7 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -5794,7 +5794,7 @@
             "bearer": []
           }
         ],
-        "summary": "Створити статус",
+        "summary": "Створити статус товару",
         "tags": [
           "Статуси товарів"
         ]
@@ -5830,7 +5830,7 @@
             "bearer": []
           }
         ],
-        "summary": "Відновити видалений статус",
+        "summary": "Відновити видалений статус товару",
         "tags": [
           "Статуси товарів"
         ]
@@ -6165,7 +6165,7 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -7266,7 +7266,7 @@
           }
         ],
         "responses": {
-          "201": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
@@ -25597,16 +25597,11 @@
           "noRule": {
             "type": "number",
             "description": "Товари області без жодного правила: ціну не змінено, історії немає (№17)"
-          },
-          "message": {
-            "type": "string",
-            "description": "Повідомлення для користувача (українською)"
           }
         },
         "required": [
           "updated",
-          "noRule",
-          "message"
+          "noRule"
         ]
       },
       "GoodStatusResponseDto": {

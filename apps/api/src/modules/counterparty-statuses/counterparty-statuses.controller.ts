@@ -48,7 +48,7 @@ export class CounterpartyStatusesController {
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Відновити видалений статус' })
+  @ApiOperation({ summary: 'Відновити видалений статус контрагента' })
   @ApiResponse({ status: 200, type: CounterpartyStatusResponseDto })
   restore(@OrgContext() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.restore(orgId, id);
@@ -64,7 +64,7 @@ export class CounterpartyStatusesController {
 
   @Post()
   @Roles('OWNER', 'ADMIN')
-  @ApiOperation({ summary: 'Створити статус' })
+  @ApiOperation({ summary: 'Створити статус контрагента' })
   @ApiResponse({ status: 201, type: CounterpartyStatusResponseDto })
   create(@OrgContext() orgId: string, @Body() dto: CreateCounterpartyStatusDto) {
     return this.service.create(orgId, dto);

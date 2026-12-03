@@ -1021,7 +1021,7 @@ export interface paths {
         /** Список статусів контрагентів */
         get: operations["CounterpartyStatusesController_findAll_v1"];
         put?: never;
-        /** Створити статус */
+        /** Створити статус контрагента */
         post: operations["CounterpartyStatusesController_create_v1"];
         delete?: never;
         options?: never;
@@ -1038,7 +1038,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Відновити видалений статус */
+        /** Відновити видалений статус контрагента */
         post: operations["CounterpartyStatusesController_restore_v1"];
         delete?: never;
         options?: never;
@@ -1664,7 +1664,7 @@ export interface paths {
         /** Список статусів товарів */
         get: operations["GoodStatusesController_findAll_v1"];
         put?: never;
-        /** Створити статус */
+        /** Створити статус товару */
         post: operations["GoodStatusesController_create_v1"];
         delete?: never;
         options?: never;
@@ -1681,7 +1681,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Відновити видалений статус */
+        /** Відновити видалений статус товару */
         post: operations["GoodStatusesController_restore_v1"];
         delete?: never;
         options?: never;
@@ -13408,7 +13408,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13662,7 +13662,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13894,7 +13894,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14047,7 +14047,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14897,7 +14897,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15530,7 +15530,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

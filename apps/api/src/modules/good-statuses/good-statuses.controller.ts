@@ -48,7 +48,7 @@ export class GoodStatusesController {
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Відновити видалений статус' })
+  @ApiOperation({ summary: 'Відновити видалений статус товару' })
   @ApiResponse({ status: 200, type: GoodStatusResponseDto })
   restore(@OrgContext() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.restore(orgId, id);
@@ -64,7 +64,7 @@ export class GoodStatusesController {
 
   @Post()
   @Roles('OWNER', 'ADMIN')
-  @ApiOperation({ summary: 'Створити статус' })
+  @ApiOperation({ summary: 'Створити статус товару' })
   @ApiResponse({ status: 201, type: GoodStatusResponseDto })
   create(@OrgContext() orgId: string, @Body() dto: CreateGoodStatusDto) {
     return this.service.create(orgId, dto);
