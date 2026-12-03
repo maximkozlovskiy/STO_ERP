@@ -5,6 +5,17 @@
 
 ---
 
+### feat(database): цілісність посилань — 40 зовнішніх ключів + гейт check-db-references (2026-12-03)
+
+- `c2a27c6d` питання власника «soft delete мав вирішити цілісність» — ні: 79 полів `…Id` без FK, у dev-базі
+  понад три тисячі посилань у нікуди (сирий `DELETE` у прибиранні інтеграційних спеків). 40 FK (Restrict —
+  документи й історія, SetNull — вказівники, кеш, налаштування); міграція `20261203120000_reference_foreign_keys`:
+  сироти → NULL / рядок без власника видаляється, ключ `NOT VALID` + `VALIDATE` у `DO`-блоці (аномалія в базі
+  клієнта — WARNING, не зупинка інсталятора). Решта 40 полів — `// no-fk: <причина>`. Гейт
+  `scripts/check-db-references.py` (CI `quality`, prepush), кейс `convalidated` у `schema-integrity`, правило 6a в CLAUDE.md.
+- Review `bbaa0086` (`defaultVatRateId` — лише ставка своєї організації: FK не перевіряє тенант; автор-штампи
+  `createdBy`/`paidBy`… поза гейтом — TECH-DEBT §20); tester `afac5b8e` — регресій немає. Далі: FK `orgId` (TECH-DEBT §20).
+
 ### fix(deps): next 16.4.2 → 16.5.0 — 7 moderate advisory Next.js (2026-12-03)
 
 - `4dd5a08d` за нагадуванням `next upgrade --agent=security`: вікно 16.0.0–16.4.4 (кеш `use cache`, SVG в оптимізації

@@ -6695,6 +6695,8 @@
    "Settings — HTTP Contract PATCH /settings/organisation з uiFeatures partial update: вимикає лише один прапор, інші залишаються true",
    "Settings — HTTP Contract PATCH /settings/organisation з uiFeatures whitelist: невідомі ключі та non-boolean значення відкидаються",
    "Settings — HTTP Contract PATCH /settings/organisation з uiFeatures наступний GET /settings/ui-features віддає merged стан",
+   "Settings — HTTP Contract defaultVatRateId — лише ставка своєї організації PATCH зі ставкою своєї організації → 200 і ставка у відповіді",
+   "Settings — HTTP Contract defaultVatRateId — лише ставка своєї організації PATCH зі ставкою чужої організації → 400 з назвою помилки, нічого не записано",
    "Settings — HTTP Contract Постачальники API: налаштування організації (BR-SCON-009, BR-SOFR-005, 007) PATCH режиму відправки, політики аналогів, стратегії й ваги → 200 і ці значення у відповіді",
    "Settings — HTTP Contract Постачальники API: налаштування організації (BR-SCON-009, BR-SOFR-005, 007) supplierAnalogPolicy = \"ALWAYS\" → 400 (межі як у CHECK міграції)",
    "Settings — HTTP Contract Постачальники API: налаштування організації (BR-SCON-009, BR-SOFR-005, 007) supplierCatalogSyncIntervalMinutes = 59 → 400 (межі як у CHECK міграції)",
@@ -9422,7 +9424,8 @@
    "Schema integrity — manual-SQL конструкти живі у БД (TD2 guard, integration) передумова: dev-БД доступна",
    "Schema integrity — manual-SQL конструкти живі у БД (TD2 guard, integration) розширення pg_trgm і btree_gist встановлені",
    "Schema integrity — manual-SQL конструкти живі у БД (TD2 guard, integration) синонім бренду: унікальність за lower(synonym) і лише серед активних",
-   "Schema integrity — manual-SQL конструкти живі у БД (TD2 guard, integration) усі partial-unique doc-number індекси справді ЧАСТКОВІ (мають predicate WHERE deletedAt IS NULL)"
+   "Schema integrity — manual-SQL конструкти живі у БД (TD2 guard, integration) усі partial-unique doc-number індекси справді ЧАСТКОВІ (мають predicate WHERE deletedAt IS NULL)",
+   "Schema integrity — manual-SQL конструкти живі у БД (TD2 guard, integration) усі зовнішні ключі перевірені на наявних рядках (convalidated) — посилань у нікуди немає"
   ],
   "apps/api/src/prisma/tenant-guard-static.spec.ts": [
    "tenant-guard STATIC — write без orgId у where (клас багів #747/updateSaved/changePassword) жоден сервіс не робить update/delete({where:{id}}) без orgId/branchId",
