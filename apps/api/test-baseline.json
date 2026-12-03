@@ -98,6 +98,7 @@
    "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» ParseUUIDPipe з версією → той самий текст; англійською — з Accept-Language: en",
    "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» ParseUUIDPipe на відсутній обов'язковий параметр → той самий текст",
    "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» ParseUUIDPipe на кривий id → 400 «Некоректний формат ідентифікатора»",
+   "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» поза tenant-scope мова — з Accept-Language запиту",
    "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» сервісний 400 із власним текстом не перекладається"
   ],
   "apps/api/src/common/http-cache.static.spec.ts": [

@@ -14,6 +14,9 @@
 - `ada48d97` `allowedDevOrigins: ['127.0.0.1']` — dev-сторінка через 127.0.0.1 гідрується (сесії там усе одно
   немає — GOTCHAS 2026-12-03). `40a9e477` одна `StatusLabelsTab` на дві вкладки статусів, вада кешу в «Показати
   видалені» закрита; описи Swagger, перегенеровані `openapi.json` / `api-types.ts`.
+- Review `5ce80e01`: `combine` у `useBranchesWorkHours` через `useCallback` (нова `Map` щорендер); сторож restore
+  бере всю групу декораторів над методом. Tester `f130392a` (Bug #1069): фільтр помилок поза scope інтерсептора бачив
+  'uk' — мова з `Accept-Language` запиту (`getRequestLocale`); `3dbfc032` (Bug #1070) — назва в олівця статусів.
 
 ### fix(settings, dev): ставка ПДВ за замовчуванням завжди активна; сторож прибирає дубль API (2026-12-03)
 
