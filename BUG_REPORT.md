@@ -6580,3 +6580,36 @@ BR-CAL-020 / план №98). У формі запису це досяжно, л
 409 `err.brand.nameOfDeleted`. Тест у `brands.restore-and-name.spec.ts` (+1, фейк тримає обидва
 унікальні індекси); мутація (перевірку вимкнено) — червоний; наживо dev API — новий текст.
 **Статус:** [x] виправлено
+
+## Session 2026-12-03 — tester: 40 зовнішніх ключів + перевірка defaultVatRateId (`2a6262e4f..bbaa0086b`)
+
+Нових багів не знайдено. Що перевірено (рантайм-регресії, яких unit із мок-Prisma не бачить):
+
+- **Запис FK-колонок наживо (dev API :3000):** касова операція з працівником (`ADVANCE_RETURN`) і
+  її сторно (`cash_operations.employeeId`, `reversalOfId`); згода на маркетинг
+  (`counterparties.marketingConsentById` = id працівника з JWT); ставка ПДВ організації (своя — 200);
+  каса за замовчуванням способу оплати; запис календаря з механіком і видалення; чернетка наряду з
+  записами календаря — видалення 204; онлайн-заявка з підйомником → підтвердження (матеріалізований
+  `confirmedSlotId`) → скасування; правило автоматизації (`createdById`) → наряд → задача
+  (`tasks.automationRuleId`) і сповіщення (`employee_notifications.ruleId`); гарантія на рядок
+  виконаного наряду (`warranties.workOrderLineId`). Усе 2xx. Telegram-посилання й касова зміна —
+  400 «бот не підключено» / потрібен ПРРО (до FK не доходить; Telegram покриває інтеграційний спек).
+- **E2E (браузер, :3002):** supplier-api, purchase-lists, cash-reversal, cash-client-refund,
+  automation, tasks, crud-booking, crud-calendar-slot, work-order-calendar-lifecycle,
+  work-order-warranties, supplier-payment-reverse — 50 passed (verdict.sh: чисто).
+- **Ідентифікатор від клієнта без перевірки організації:** `tasks.automationRuleId` (лише
+  `run.rule.id`), `booking.confirmedSlotId` (створює сервер; явний `slotId` шукається з `orgId`),
+  `supplier_offer_requests.*` / `supplier_offers.matchedGoodId` / `purchase_list_items.originalGoodId`
+  (з серверних даних), `payments.onlinePaymentIntentId` (лише внутрішній `CreatePaymentInput`, у DTO
+  запиту заборонено), мобільний sync `calendar_slots.employeeId` (`validateForeignKeys` + механік на
+  підйомнику; таблиці без whitelist пишуть порожній payload), xlsx (`matchedGoodId` — з `good.findMany`
+  з `orgId`), Telegram-код (`assertTarget`), отримувачі сповіщень (`employee.findMany` з `orgId`).
+- **Restrict проти жорсткого видалення:** `.delete(`/`.deleteMany(`/сирий `DELETE` у `apps/api/src`
+  (не спеки) — жодна батьківська таблиця нових FK не видаляється жорстко; `scripts/dev/purge-e2e-data.sql`
+  бере FK з каталогу (нові ключі враховано автоматично). Порядок запису циклічних посилань:
+  касова операція сторно створюється ДО `payments.reversalCashOperationId`, Payment — ДО
+  `online_payment_intents.paymentId`. Усі нові FK у dev-базі `convalidated`.
+
+Спостереження поза межами FK (не виправлялось): `PATCH /settings/organisation` приймає
+`defaultVatRateId` деактивованої ставки (`isActive=false`), а `deleteTaxRate` не перевіряє, чи ставка
+стоїть у налаштуваннях організації — поведінка була й до FK.
