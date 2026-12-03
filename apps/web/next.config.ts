@@ -8,6 +8,10 @@ const nextConfig: NextConfig = {
   // Playwright піднімає ВЛАСНИЙ екземпляр dev-сервера поруч зі звичайним (:3002 проти :3001).
   // Два `next dev` в одній теці не можуть ділити `.next`, тож E2E-екземпляр отримує свою.
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
+  // Dev-сервер довіряє лише `localhost`: сторінка, відкрита через 127.0.0.1, не отримує HMR
+  // (WebSocket відхилено) і не гідрується (форма входу шле GET). А заміри швидкодії ходять саме на 127.0.0.1
+  // (CLAUDE.md, правило 4: `localhost` на Windows додає ~213 мс на connect).
+  allowedDevOrigins: ['127.0.0.1'],
   trailingSlash: true,
   images: { unoptimized: true },
   transpilePackages: ['@sto/shared', '@sto/ui'],
