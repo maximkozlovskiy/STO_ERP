@@ -3,6 +3,17 @@
 > Архів реальних випадків (дата — назва — §N + Сигнал / Grep / Фікс / Severity).
 > Не читати цілком — шукати за ключовим словом. Чекліст секції: `../sections/database.md`.
 
+### 2026-12-03 — FK не перевіряє організацію: `defaultVatRateId` з DTO без `findFirst({ id, orgId })` (§6, §2.2)
+
+**Сигнал:** рев'ю `c2a27c6d4` (40 нових FK). `updateOrganisationSettings` розгортає `{ ...dto }` в upsert;
+`defaultVatRateId` (`@IsUUID`) ніхто не шукав. До ключа — мовчазне збереження будь-якого id; після ключа
+неіснуючий дає загальне 400 `err.prisma.foreignKey`, а ставка ЧУЖОЇ організації проходить і ключ.
+Решта DTO-полів під новими FK (каса `employeeId`/`counterpartyId`, способи оплати, `liftId` запису,
+механік слота, гарантія `workOrderLineId`/`workOrderPartId`, `branchId` відомості) уже мали перевірку з `orgId`.
+**Grep:** `grep -rn "\.\.\.dto" apps/api/src/modules --include="*.service.ts" | grep -v spec` → поля `…Id` розгорнутого DTO.
+**Фікс:** `taxRate.findFirst({ id, orgId })` → 400 `err.settings.taxRateNotFound`; два кейси в
+`settings.contract.spec.ts` (своя ставка → 200, чужа → 400 без запису; мутацію перевірено). **Severity:** IMPORTANT (tenant).
+
 ### 2026-12-03 — 79 полів-посилань без FK: soft delete не тримав цілісність (§6)
 
 **Сигнал:** аудит на питання власника. SQL по dev-базі: `calendar_slots.employeeId` 170,

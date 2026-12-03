@@ -2390,6 +2390,14 @@ instead of rejecting`), окремо — 5 із 5 зелені. `purchase-lists.
 моделі `Organisation` (інакше `check-schema-drift.py` побачить FK без схеми як дрейф). Рішення власника —
 окремим блоком; доти `orgId` — єдиний виняток у `EXEMPT_FIELDS` гейта.
 
+**Автор-штампи поза гейтом (рев'ю 2026-12-03).** Гейт шукає поля з назвою `…Id`, тому не бачить
+посилань на працівника, названих без суфікса: `createdBy`, `uploadedBy`, `confirmedBy`, `reversedBy`,
+`matchedBy`, `unmatchedBy`, `computedBy`, `paidBy`, `requestedBy` (`String @db.Uuid`, у кількох моделях
+файлів `02`, `06`, `07`, `08`, `11`). Ключа в них немає. Перелік — `grep -nE "^\s+\w+By\s+String\??\s+.*@db\.Uuid"
+packages/database/prisma/schema/*.prisma`. Варіанти: FK `onDelete: Restrict` на `employees` (JWT `sub` — завжди
+`employee.id`) або `// no-fk: автор — знімок` і розширити гейт на будь-яке `String @db.Uuid`. Рішення — разом
+із блоком `orgId`.
+
 ## Що НЕ є боргом, хоч виглядає так
 
 **2730 eslint-попереджень в `apps/api`.** З них **2529 — у spec-файлах**: `any`-мокі, що

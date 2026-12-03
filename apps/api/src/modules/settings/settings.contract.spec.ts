@@ -90,6 +90,11 @@ function freshOrgRow() {
   };
 }
 
+// Ставки ПДВ для перевірки defaultVatRateId: своя організація і чужа (FK + tenant, 2026-12-03).
+const ORG_ID = 'org-1';
+const OWN_TAX_RATE_ID = '5b0c3f1e-6a2d-4c8e-9f10-2a3b4c5d6e7f';
+const FOREIGN_TAX_RATE_ID = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
+
 const prismaMock = {
   organisationSettings: {
     findUnique: vi.fn().mockImplementation(() => Promise.resolve(orgRow)),
@@ -117,6 +122,16 @@ const prismaMock = {
         where.code && validCodes.has(where.code) ? { id: `cur-${where.code}` } : null,
       );
     }),
+  },
+  // Ставка ПДВ за замовчуванням: лише ставка своєї організації (FK + tenant, 2026-12-03).
+  taxRate: {
+    findFirst: vi
+      .fn()
+      .mockImplementation(({ where }: { where: { id?: string; orgId?: string } }) =>
+        Promise.resolve(
+          where.id === OWN_TAX_RATE_ID && where.orgId === ORG_ID ? { id: OWN_TAX_RATE_ID } : null,
+        ),
+      ),
   },
 };
 
@@ -527,6 +542,34 @@ describe('Settings — HTTP Contract', () => {
       // toUpperCurrencyCode виконує slice(0,10) → 'TOOLONGCOD' (10 chars) → пройде
       // @MaxLength але currency mock поверне null → 400. Допустимо обидва шляхи.
       expect([400]).toContain(res.statusCode);
+    });
+  });
+
+  // FK organisation_settings.defaultVatRateId → tax_rates (2026-12-03): неіснуючий id база
+  // відкинула б загальним «порушенням зв'язку», а ставку ЧУЖОЇ організації пропустила б зовсім.
+  // Мутація: прибрати перевірку в updateOrganisationSettings → чужа ставка дає 200.
+  describe('defaultVatRateId — лише ставка своєї організації', () => {
+    it('PATCH зі ставкою своєї організації → 200 і ставка у відповіді', async () => {
+      redisMock.get.mockResolvedValue(null);
+      const res = await app.inject({
+        method: 'PATCH',
+        url: '/settings/organisation',
+        payload: { defaultVatRateId: OWN_TAX_RATE_ID },
+      });
+      expect(res.statusCode).toBe(200);
+      expect((res.json() as { defaultVatRateId: string }).defaultVatRateId).toBe(OWN_TAX_RATE_ID);
+    });
+
+    it('PATCH зі ставкою чужої організації → 400 з назвою помилки, нічого не записано', async () => {
+      prismaMock.organisationSettings.upsert.mockClear();
+      const res = await app.inject({
+        method: 'PATCH',
+        url: '/settings/organisation',
+        payload: { defaultVatRateId: FOREIGN_TAX_RATE_ID },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.body).toContain('Ставку ПДВ не знайдено');
+      expect(prismaMock.organisationSettings.upsert).not.toHaveBeenCalled();
     });
   });
 

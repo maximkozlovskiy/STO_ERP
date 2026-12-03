@@ -240,6 +240,18 @@ export class SettingsService {
       }
     }
 
+    // Ставка ПДВ за замовчуванням — лише своєї організації. FK `defaultVatRateId` → `tax_rates`
+    // (2026-12-03) ловить неіснуючий id загальним «порушенням зв'язку», а ставку ЧУЖОЇ організації
+    // пропускає зовсім — тому перевірка тут, з назвою помилки.
+    if (dto.defaultVatRateId) {
+      const rate = await this.prisma.taxRate.findFirst({
+        where: { id: dto.defaultVatRateId, orgId },
+        select: { id: true },
+      });
+      if (!rate)
+        throw new BadRequestException(translateError('err.settings.taxRateNotFound', getLocale()));
+    }
+
     // Merge uiFeatures partially — don't overwrite unset keys.
     // Whitelist allowed keys to prevent unbounded JSON growth via arbitrary payload.
     let updateData: Record<string, unknown> = { ...dto };
