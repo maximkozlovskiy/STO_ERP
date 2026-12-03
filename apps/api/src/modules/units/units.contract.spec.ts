@@ -194,7 +194,7 @@ describe('Units — HTTP Contract (Bugs #295-#305 regression guard)', () => {
         method: 'POST',
         url: `/units/${UNIT_DTO.id}/restore`,
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       expect(serviceMock.restore).toHaveBeenLastCalledWith('org-1', UNIT_DTO.id);
     });
 
