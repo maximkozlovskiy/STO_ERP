@@ -31,6 +31,7 @@ describe('SettingsService — C1b audit TaxRate', () => {
       findFirstOrThrow: ReturnType<typeof vi.fn>;
       updateMany: ReturnType<typeof vi.fn>;
     };
+    organisationSettings: { findFirst: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
     $queryRaw: ReturnType<typeof vi.fn>;
   };
@@ -59,6 +60,8 @@ describe('SettingsService — C1b audit TaxRate', () => {
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
+      // Видалення ставки питає, чи не вибрана вона за замовчуванням в організації.
+      organisationSettings: { findFirst: vi.fn().mockResolvedValue({ defaultVatRateId: null }) },
       $transaction: vi.fn(),
       // BR-INV-027: ставку не застосовано в документах — число змінювати можна.
       $queryRaw: vi.fn().mockResolvedValue([]),

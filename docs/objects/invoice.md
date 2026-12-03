@@ -350,6 +350,11 @@ cd apps/api && npx vitest run src/modules/invoices/<файл>.spec.ts
 - E2E `apps/web/e2e/ndi.spec.ts` («НДІ → Ставки ПДВ: застосована ставка») — на живій БД: своя ставка
   1,23 % з рядком свого рахунку → `inUse`, у НДІ поле числа недоступне з поясненням, `PATCH rate` → 400,
   `PATCH name` → 200.
+- `apps/api/src/modules/settings/settings.default-tax-rate.spec.ts` (5) — суміжне правило (2026-12-03):
+  ставку за замовчуванням (`isDefault` АБО `organisation_settings.defaultVatRateId`) не видалити й не
+  вимкнути `PATCH isActive=false` → 400 «Не можна видалити ставку за замовчуванням»; звичайну — можна;
+  `defaultVatRateId` у налаштуваннях приймає лише активну ставку своєї організації. Мутації: без
+  перевірки `defaultVatRateId` в `assertNotDefaultTaxRate` → червоніють два кейси; без `isActive: true` — один.
 
 Правило → тест для BR-INV-026 — «Оплачено» в картці рахунку (мітки `// guards:`):
 

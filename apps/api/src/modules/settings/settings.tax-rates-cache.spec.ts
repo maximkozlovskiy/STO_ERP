@@ -76,6 +76,8 @@ const taxRate = {
 
 const prisma = {
   taxRate,
+  // Видалення ставки питає, чи не вибрана вона за замовчуванням в організації.
+  organisationSettings: { findFirst: vi.fn(() => Promise.resolve({ defaultVatRateId: null })) },
   $transaction: vi.fn((fn: (tx: unknown) => Promise<unknown>) => fn({ taxRate })),
   // BR-INV-027: ставки не застосовано в документах — число змінювати можна.
   $queryRaw: vi.fn(() => Promise.resolve([])),

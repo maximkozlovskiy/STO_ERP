@@ -27,6 +27,7 @@ describe('SettingsService — ставка ПДВ, застосована в д�
       findFirstOrThrow: ReturnType<typeof vi.fn>;
       updateMany: ReturnType<typeof vi.fn>;
     };
+    organisationSettings: { findFirst: ReturnType<typeof vi.fn> };
     $queryRaw: ReturnType<typeof vi.fn>;
     $transaction: ReturnType<typeof vi.fn>;
   };
@@ -51,6 +52,8 @@ describe('SettingsService — ставка ПДВ, застосована в д�
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
+      // Вимкнення ставки питає, чи не вибрана вона за замовчуванням в організації.
+      organisationSettings: { findFirst: vi.fn().mockResolvedValue({ defaultVatRateId: null }) },
       $queryRaw: vi.fn((_sql: TemplateStringsArray, rates: number[]) =>
         Promise.resolve(rates.filter(r => used.includes(r)).map(rate => ({ rate }))),
       ),

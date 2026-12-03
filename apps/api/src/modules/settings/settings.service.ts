@@ -243,9 +243,11 @@ export class SettingsService {
     // Ставка ПДВ за замовчуванням — лише своєї організації. FK `defaultVatRateId` → `tax_rates`
     // (2026-12-03) ловить неіснуючий id загальним «порушенням зв'язку», а ставку ЧУЖОЇ організації
     // пропускає зовсім — тому перевірка тут, з назвою помилки.
+    // Лише АКТИВНА: «видалена» ставка — це isActive=false (deleteTaxRate), і нові документи
+    // отримали б її через getDefaultVatRate і картки, що шукають ставку за id.
     if (dto.defaultVatRateId) {
       const rate = await this.prisma.taxRate.findFirst({
-        where: { id: dto.defaultVatRateId, orgId },
+        where: { id: dto.defaultVatRateId, orgId, isActive: true },
         select: { id: true },
       });
       if (!rate)
@@ -923,6 +925,16 @@ export class SettingsService {
         );
       }
     }
+    // Вимкнення (isActive=false) — те саме, що видалення: ставку за замовчуванням не можна.
+    if (dto.isActive === false) {
+      const existing = await this.prisma.taxRate.findFirst({
+        where: { id, orgId },
+        select: { isDefault: true },
+      });
+      if (!existing)
+        throw new NotFoundException(translateError('err.settings.taxRateNotFound', getLocale()));
+      await this.assertNotDefaultTaxRate(orgId, id, existing.isDefault || dto.isDefault === true);
+    }
     // When setting isDefault=true: atomically unset previous defaults in orgId scope (excluding current id).
     if (dto.isDefault === true) {
       await this.prisma.$transaction(
@@ -980,10 +992,7 @@ export class SettingsService {
     const existing = await this.prisma.taxRate.findFirst({ where: { id, orgId } });
     if (!existing)
       throw new NotFoundException(translateError('err.settings.taxRateNotFound', getLocale()));
-    if (existing.isDefault)
-      throw new BadRequestException(
-        translateError('err.settings.defaultTaxRateUndeletable', getLocale()),
-      );
+    await this.assertNotDefaultTaxRate(orgId, id, existing.isDefault);
     // Defense-in-depth: updateMany with orgId guard (sto-review pattern 2026-05-30).
     const result = await this.prisma.taxRate.updateMany({
       where: { id, orgId },
@@ -993,6 +1002,24 @@ export class SettingsService {
       throw new NotFoundException(translateError('err.settings.taxRateNotFound', getLocale()));
     await this.invalidateTaxRatesCache(orgId);
     this.auditSettings(orgId, 'TaxRate', id, 'DELETE', userId, { name: existing.name }, undefined);
+  }
+
+  /**
+   * Ставку за замовчуванням не видаляють і не вимикають. «За замовчуванням» — два місця: прапорець
+   * `isDefault` у довіднику і `organisation_settings.defaultVatRateId` (його бере getDefaultVatRate
+   * першим). Без другої перевірки вимкнена ставка лишалась у налаштуваннях і йшла в нові документи.
+   */
+  private async assertNotDefaultTaxRate(orgId: string, id: string, isDefault: boolean) {
+    const settings = isDefault
+      ? null
+      : await this.prisma.organisationSettings.findFirst({
+          where: { orgId },
+          select: { defaultVatRateId: true },
+        });
+    if (isDefault || settings?.defaultVatRateId === id)
+      throw new BadRequestException(
+        translateError('err.settings.defaultTaxRateUndeletable', getLocale()),
+      );
   }
 
   private readonly orgSelect = {
