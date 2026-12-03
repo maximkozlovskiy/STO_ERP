@@ -5,6 +5,16 @@
 
 ---
 
+### fix(api, calendar, web): техборг (а) — S-пункти блоків 2–4 (2026-12-03)
+
+- `51bf29a8` тексти `ParseUUIDPipe` / `ParseIntPipe` мовою запиту (`HttpExceptionFilter`, 460 місць); усі 12
+  `POST …/restore` і `apply-all` — 200 (сторож `restore-http-code.static.spec.ts`); `apply-all` без `message`.
+- `e1ce376d` межі запису календаря — до хвилини (`chainStarted`, `chainInnerEdge` на секундах із API); «N год з M»
+  у «Дні» — за годинами філії підйомника (`liftDayLoads`); прибрано заглушку під моки в `chainsOf`.
+- `ada48d97` `allowedDevOrigins: ['127.0.0.1']` — dev-сторінка через 127.0.0.1 гідрується (сесії там усе одно
+  немає — GOTCHAS 2026-12-03). `40a9e477` одна `StatusLabelsTab` на дві вкладки статусів, вада кешу в «Показати
+  видалені» закрита; описи Swagger, перегенеровані `openapi.json` / `api-types.ts`.
+
 ### fix(settings, dev): ставка ПДВ за замовчуванням завжди активна; сторож прибирає дубль API (2026-12-03)
 
 - `7c6f38da` «видалення» ставки — `isActive=false`, перевірка дивилась лише на `isDefault`: ставка з
