@@ -151,7 +151,7 @@ STO ERP — гібридна ERP-система для автосервісів 
 sto-erp/
 ├── apps/
 │   ├── api/         NestJS 10 + Fastify      (port 3000)
-│   ├── web/         Next.js 15 static export  (port 80)
+│   ├── web/         Next.js 16 static export  (port 80)
 │   └── mobile/      Expo SDK 53 + RN          (offline-first, WatermelonDB)
 ├── packages/
 │   ├── database/    Prisma 5 + PostgreSQL 16
@@ -179,7 +179,7 @@ sto-erp/
 | Database      | PostgreSQL 16 + Prisma 5      | ✅       |
 | Queue/Cache   | Redis 7 + BullMQ              | ✅       |
 | File Storage  | MinIO                         | ✅       |
-| Web UI        | Next.js 15 (static export)    | ✅       |
+| Web UI        | Next.js 16 (static export)    | ✅       |
 | UI Kit        | shadcn/ui + Tailwind 4        | ✅       |
 | Mobile        | Expo SDK 53 + WatermelonDB    | ✅       |
 | Proxy         | Caddy (self-signed local TLS) | ✅       |

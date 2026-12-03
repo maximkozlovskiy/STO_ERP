@@ -11,7 +11,7 @@
 sto-erp/
 ├── apps/
 │   ├── api/         NestJS 10 + Fastify      :3000
-│   ├── web/         Next.js 15 static export  :3001 (dev) / :80 (prod)
+│   ├── web/         Next.js 16 static export  :3001 (dev) / :80 (prod)
 │   └── mobile/      Expo SDK 53 + RN
 ├── packages/
 │   ├── database/    Prisma 5 + PostgreSQL 16
