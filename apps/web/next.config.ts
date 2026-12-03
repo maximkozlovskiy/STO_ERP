@@ -11,6 +11,8 @@ const nextConfig: NextConfig = {
   trailingSlash: true,
   images: { unoptimized: true },
   transpilePackages: ['@sto/shared', '@sto/ui'],
+  // `next dev`/`next build` нагадують агентам лише про апгрейди БЕЗПЕКИ (не про кожен реліз).
+  experimental: { agentUpgrade: 'security' },
   env: {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000',
   },

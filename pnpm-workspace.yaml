@@ -13,10 +13,12 @@ overrides:
   # Security-мінімум для next (як і початково: `>=` означає «не нижче за патч безпеки»).
   # Поріч піднято 2026-10-02 з >=15.3.6 до >=16.3.6: у вікні 16.2.0–16.3.5 живе CRITICAL
   # RCE у next/og ImageResponse. У дереві стояла саме 16.3.4.
+  # 2026-12-03 — до >=16.5.0: 16.0.0–16.4.4 мають 7 moderate advisory (витоки й отруєння
+  # кешу `use cache`, обхід заборони SVG в оптимізації зображень, HttpOnly-кукі в Edge).
   # Для НАС вразливість не експлуатовна (next/og у коді не використовується, прод —
   # output:'export', тобто статика без Node-сервера Next), але тримати вразливу версію
   # без потреби немає сенсу.
-  next: '>=16.3.6'
+  next: '>=16.5.0'
   # Єдина копія fastify. @nestjs/platform-fastify@11 пінить fastify на 5.11.3, тоді як
   # apps/api резолвив 5.12.5 — ДВІ копії типів в одному дереві, і `app.register` не
   # приймав плагіни (TS2345 на helmet/cookie/multipart). Причина не у версії, а в дублюванні.
@@ -93,5 +95,19 @@ minimumReleaseAgeExclude:
   # «відома вразливість у дереві»; перше менш ризиковане, бо пакет у прод-образ не
   # потрапляє (ланцюжок @nestjs/cli > @swc/cli).
   - http-cache-semantics@4.3.0
+  # next@16.5.0 (+ @next/*) — свіже виключення 2026-12-03 з тієї ж причини: security-апгрейд
+  # 16.4.2 → 16.5.0 (7 moderate advisory у 16.0.0–16.4.4, див. override `next` вище), реліз
+  # опубліковано 2026-12-02 і він ще в карантині pnpm. Після того як 16.5.0 «дозріє»,
+  # ці рядки можна прибрати — `pnpm install` пройде й без них.
+  - '@next/env@16.5.0'
+  - '@next/swc-darwin-arm64@16.5.0'
+  - '@next/swc-darwin-x64@16.5.0'
+  - '@next/swc-linux-arm64-gnu@16.5.0'
+  - '@next/swc-linux-arm64-musl@16.5.0'
+  - '@next/swc-linux-x64-gnu@16.5.0'
+  - '@next/swc-linux-x64-musl@16.5.0'
+  - '@next/swc-win32-arm64-msvc@16.5.0'
+  - '@next/swc-win32-x64-msvc@16.5.0'
+  - next@16.5.0
 patchedDependencies:
   tinyexec@1.3.1: patches/tinyexec@1.3.1.patch
