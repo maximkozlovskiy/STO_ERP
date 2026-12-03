@@ -93,7 +93,12 @@
    "HttpExceptionFilter code — машинний код помилки HttpException без власного code → стабільний err.http.<status>",
    "HttpExceptionFilter code — машинний код помилки code присутній у КОЖНІЙ відповіді (контракт)",
    "HttpExceptionFilter code — машинний код помилки throw-сайт МОЖЕ передати власний code — він перемагає дефолт",
-   "HttpExceptionFilter code — машинний код помилки невідома помилка → err.internal (не протікає деталь)"
+   "HttpExceptionFilter code — машинний код помилки невідома помилка → err.internal (не протікає деталь)",
+   "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» ParseIntPipe → 400 «Некоректні дані запиту»",
+   "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» ParseUUIDPipe з версією → той самий текст; англійською — з Accept-Language: en",
+   "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» ParseUUIDPipe на відсутній обов'язковий параметр → той самий текст",
+   "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» ParseUUIDPipe на кривий id → 400 «Некоректний формат ідентифікатора»",
+   "HttpExceptionFilter вбудовані пайпи Nest — текст мовою запиту, не «Validation failed» сервісний 400 із власним текстом не перекладається"
   ],
   "apps/api/src/common/http-cache.static.spec.ts": [
    "HTTP-кеш списків: браузер не тримає копію редагованих даних жоден контролер поза переліком винятків не ставить max-age",
@@ -372,6 +377,10 @@
    "ZodValidationPipe кидає BadRequest із форматом { statusCode, message: string[], error } українською",
    "ZodValidationPipe повертає типізований (коерснутий) об’єкт для валідного входу",
    "ZodValidationPipe порожній масив issues → загальний фолбек"
+  ],
+  "apps/api/src/common/restore-http-code.static.spec.ts": [
+   "POST …/restore відповідає 200 кожен restore має @HttpCode(HttpStatus.OK), а Swagger не обіцяє 201",
+   "POST …/restore відповідає 200 сторож справді бачить restore-маршрути"
   ],
   "apps/api/src/common/scheduler/for-each-active-org.spec.ts": [
    "forEachActiveOrg — keyset-пагінація охоплює ВСІ орг через кілька батчів (>batchSize) без пропусків і дублів",
@@ -2080,10 +2089,12 @@
    "CalendarService.updateSlot — підйомник іншої філії зберігає нормогодини (BR-CAL-020, №98) розпочатий ланцюжок, кінець за нормогодинами вже минув — межі ті самі, запис і далі покриває «зараз» (Bug #1066)",
    "CalendarService.updateSlot — підйомник іншої філії зберігає нормогодини (BR-CAL-020, №98) у філію з довшим днем — менше днів: пт 16–18 + пн 09–11 (4 год) → пт 16–20, продовження видалено",
    "CalendarService.updateSlot — підйомник іншої філії зберігає нормогодини (BR-CAL-020, №98) форма (chainSpan) із тими самими межами → 18 год за годинами нової філії: пт 16–18, пн, вт 09–16",
+   "CalendarService.updateSlot — розпочатий ручний запис (BR-CAL-020, №97) внутрішня межа ланцюжка із секундами — та сама хвилина без секунд не є зміною межі",
    "CalendarService.updateSlot — розпочатий ручний запис (BR-CAL-020, №97) запис, що ще не почався, — початок змінюється (межа «зараз» — початок першої частини)",
    "CalendarService.updateSlot — розпочатий ручний запис (BR-CAL-020, №97) кінець останнього дня — змінюється (ручка й форма з тим самим початком)",
    "CalendarService.updateSlot — розпочатий ручний запис (BR-CAL-020, №97) одноденний запис, що почався: початок — 400, кінець — так",
    "CalendarService.updateSlot — розпочатий ручний запис (BR-CAL-020, №97) перетягування на інший підйомник зі зсувом → 400 chainStarted, ланцюжок без змін",
+   "CalendarService.updateSlot — розпочатий ручний запис (BR-CAL-020, №97) початок із секундами (запис через API) — форма шле ту саму хвилину без секунд: це не зсув",
    "CalendarService.updateSlot — розпочатий ручний запис (BR-CAL-020, №97) ручка початку першого дня → 400 chainStarted, ланцюжок без змін",
    "CalendarService.updateSlot — розпочатий ручний запис (BR-CAL-020, №97) форма з будь-якого дня (chainSpan) зсуває початок → 400 chainStarted, ланцюжок без змін",
    "CalendarService.updateSlot — ручний ланцюжок як ціле (BR-CAL-020) EXCLUDE-гонка при перебудові → 409 «підйомник зайнятий», а не 500",
@@ -2891,7 +2902,7 @@
    "Counterparties — HTTP Contract POST :id/contracts повертає 201 при валідному body",
    "Counterparties — HTTP Contract POST :id/contracts повертає 400 без обов'язкового поля contractType",
    "Counterparties — HTTP Contract POST :id/contracts повертає 400 без обов'язкового поля startDate",
-   "Counterparties — HTTP Contract POST :id/contracts/:contractId/restore повертає 201 при валідному call + викликає service.restoreContract з path-params"
+   "Counterparties — HTTP Contract POST :id/contracts/:contractId/restore повертає 200 (відновлення — не створення) + викликає service.restoreContract з path-params"
   ],
   "apps/api/src/modules/counterparties/counterparties.counterparty-contracts.spec.ts": [
    "CounterpartiesService — contract flows create — Bug #348: auto-PURCHASE contract use DocumentNumberService BOTH → викликає documentNumberService.next і створює PURCHASE контракт",
@@ -3906,7 +3917,7 @@
    "PricingRules — HTTP Contract POST /pricing-rules повертає 400 коли type не з enum",
    "PricingRules — HTTP Contract POST /pricing-rules повертає 400 коли у goodIds є не UUID",
    "PricingRules — HTTP Contract POST /pricing-rules повертає 400 на застаріле поле goodId (його замінив список goodIds)",
-   "PricingRules — HTTP Contract POST /pricing-rules/:id/apply-all повертає 200 + { updated, noRule, message } — «без правила» названо в повідомленні",
+   "PricingRules — HTTP Contract POST /pricing-rules/:id/apply-all повертає 200 + { updated, noRule } — числа без рядка для людини (текст складає клієнт)",
    "PricingRules — HTTP Contract POST /pricing-rules/:id/apply-all повертає 404 для неіснуючого правила",
    "PricingRules — HTTP Contract список товарів і категорія правила GET :id/goods для чужого правила → 404, список не читається",
    "PricingRules — HTTP Contract список товарів і категорія правила GET :id/goods — повний список товарів правила, лише живі товари",
