@@ -5,6 +5,13 @@
 
 ---
 
+### fix(deps): next 16.4.2 → 16.5.0 — 7 moderate advisory Next.js (2026-12-03)
+
+- `4dd5a08d` за нагадуванням `next upgrade --agent=security`: вікно 16.0.0–16.4.4 (кеш `use cache`, SVG в оптимізації
+  зображень, HttpOnly-кукі в Edge, форвардинг fetch). Override `next` → `>=16.5.0`; `next@16.5.0` + `@next/*` у
+  `minimumReleaseAgeExclude` тимчасово (реліз 2026-12-02); `experimental.agentUpgrade: 'security'` у `next.config.ts`.
+- HMR через `127.0.0.1:3001` блокує захист dev від cross-origin (`allowedDevOrigins`) — у браузері відкривати `localhost`.
+
 ### feat(goods): борг (б) блок 4 — бренди й ціноутворення (№10, 11, 14–18, 20, 21) (2026-11-15)
 
 - `748835ae` контракт (BR-GOOD-007…012, BR-PO-006; міграція `20261114150000` — частковий індекс назви бренду без
