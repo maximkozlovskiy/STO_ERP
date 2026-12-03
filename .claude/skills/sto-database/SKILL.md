@@ -72,7 +72,12 @@ Soft delete прибирає фізичне видалення, але поси�
 - Поле автора — `<field>Employee Employee? @relation("<Model><Field>", fields: [<field>], …, onDelete: Restrict)`;
   тест, що пише автора, бере СПРАВЖНЬОГО працівника, не `randomUUID()`.
 - Сирота в ledger (`stock_movements`, `settlement_transactions`): прибирати в міграції лише між
-  `DISABLE TRIGGER` і `ENABLE TRIGGER` тієї ж міграції; рядок, на який посилаються (`stock_batches`), не видаляти.
+  `DISABLE TRIGGER` і `ENABLE TRIGGER` **усередині одного `DO $$ … EXCEPTION WHEN OTHERS THEN RAISE
+WARNING … END $$`** — Prisma 7 `migrate deploy` НЕ загортає міграцію в транзакцію (перевірено 7.10.1):
+  окремі оператори при збої лишають тригер вимкненим, поки старі контейнери працюють. Рядок, на який
+  посилаються (`stock_batches`), не видаляти. Взірець: `20261203180000_org_and_author_foreign_keys`.
+- Seed на чистій базі: `seed-catalog.ts` іде ПЕРЕД `seed.ts` — рядок, що посилається на організацію
+  (FK `*_orgId_fkey`), вимагає, щоб скрипт сам гарантував організацію (upsert), а не чекав `seed.ts`.
 - FK на ІСНУЮЧУ таблицю: спершу прибрати сиріт (`SET NULL` / видалити рядок без власника), ключ
   `NOT VALID`, потім `VALIDATE` у `DO`-блоці з `EXCEPTION WHEN foreign_key_violation THEN RAISE WARNING`
   — аномалія в базі клієнта не зупиняє інсталятор. Взірець: `20261203120000_reference_foreign_keys`.

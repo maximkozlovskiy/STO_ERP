@@ -33,15 +33,35 @@ UPDATE "supplier_offer_batches" x SET "requestedBy" = NULL WHERE "requestedBy" I
 -- вмикається тут же. Сироти в ledger — слід сирого DELETE у тестах dev-бази (рух складу організації,
 -- якої немає; проводка з вигаданим автором); у базі клієнта їх бути не повинно, і тоді ці
 -- оператори нічого не змінюють. Реверс/сторно ledger у застосунку, як і раніше, — лише компенсуючим записом.
-ALTER TABLE "stock_movements" DISABLE TRIGGER trg_stock_movements_immutable;
-DELETE FROM "stock_movements" x WHERE "orgId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "organisations" p WHERE p."id" = x."orgId")
-  AND NOT EXISTS (SELECT 1 FROM "stock_batches" b WHERE b."stockMovementId" = x."id"); -- рядок неіснуючої організації; на який посилається партія — лишається (WARNING у VALIDATE)
-UPDATE "stock_movements" x SET "createdBy" = NULL WHERE "createdBy" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "employees" p WHERE p."id" = x."createdBy");
-ALTER TABLE "stock_movements" ENABLE TRIGGER trg_stock_movements_immutable;
-ALTER TABLE "settlement_transactions" DISABLE TRIGGER trg_settlement_transactions_immutable;
-DELETE FROM "settlement_transactions" x WHERE "orgId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "organisations" p WHERE p."id" = x."orgId"); -- рядок неіснуючої організації
-UPDATE "settlement_transactions" x SET "createdBy" = NULL WHERE "createdBy" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "employees" p WHERE p."id" = x."createdBy");
-ALTER TABLE "settlement_transactions" ENABLE TRIGGER trg_settlement_transactions_immutable;
+--
+-- Кожна таблиця — ОДИН DO-блок, а не окремі оператори: Prisma 7 `migrate deploy` НЕ загортає
+-- міграцію в транзакцію (перевірено 2026-12-03 на 7.10.1: оператор, що впав між DISABLE і ENABLE,
+-- лишив тригер вимкненим, а DELETE — закоміченим). Update.ps1 при падінні міграції лишає старі
+-- контейнери працювати — тобто ledger без захисту. DO-блок атомарний: збій відкочує і прибирання,
+-- і DISABLE (тригер лишається ввімкненим), а ALTER TABLE тримає блокування до кінця блоку, тож
+-- запис застосунку ніколи не бачить вимкненого тригера. Збій дає WARNING (FK тоді перевірить лише
+-- нові рядки — як і VALIDATE нижче), а не зупинку оновлення.
+DO $$
+BEGIN
+  ALTER TABLE "stock_movements" DISABLE TRIGGER trg_stock_movements_immutable;
+  -- рядок неіснуючої організації; на який посилається партія — лишається (WARNING у VALIDATE)
+  DELETE FROM "stock_movements" x WHERE "orgId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "organisations" p WHERE p."id" = x."orgId")
+    AND NOT EXISTS (SELECT 1 FROM "stock_batches" b WHERE b."stockMovementId" = x."id");
+  UPDATE "stock_movements" x SET "createdBy" = NULL WHERE "createdBy" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "employees" p WHERE p."id" = x."createdBy");
+  ALTER TABLE "stock_movements" ENABLE TRIGGER trg_stock_movements_immutable;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'stock_movements: прибирання сиріт пропущено (%), тригер незмінності не змінено', SQLERRM;
+END $$;
+DO $$
+BEGIN
+  ALTER TABLE "settlement_transactions" DISABLE TRIGGER trg_settlement_transactions_immutable;
+  -- рядок неіснуючої організації
+  DELETE FROM "settlement_transactions" x WHERE "orgId" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "organisations" p WHERE p."id" = x."orgId");
+  UPDATE "settlement_transactions" x SET "createdBy" = NULL WHERE "createdBy" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "employees" p WHERE p."id" = x."createdBy");
+  ALTER TABLE "settlement_transactions" ENABLE TRIGGER trg_settlement_transactions_immutable;
+EXCEPTION WHEN OTHERS THEN
+  RAISE WARNING 'settlement_transactions: прибирання сиріт пропущено (%), тригер незмінності не змінено', SQLERRM;
+END $$;
 
 -- 2. Ключі: NOT VALID (діє одразу для нових записів) + VALIDATE, що не зупиняє оновлення
 ALTER TABLE "saved_reports" ADD CONSTRAINT "saved_reports_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES "employees"("id") ON DELETE RESTRICT ON UPDATE CASCADE NOT VALID;

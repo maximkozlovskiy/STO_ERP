@@ -73,6 +73,8 @@ model A {
   gIdx      Int
   createdBy String? @db.Uuid
   paidBy    String? @db.Uuid
+  hId       String? @unique @db.Uuid
+  tagIds    String[] @db.Uuid
   note      String?
   b B @relation(fields: [bId], references: [id])
   paid Employee? @relation("APaidBy", fields: [paidBy], references: [id])
@@ -85,7 +87,9 @@ model B {
 }
 """
     got = sorted(v.split(": ", 1)[1].split(" —")[0] for v in violations(sample))
-    want = ["A.createdBy", "A.dId", "A.eId", "A.fId", "A.orgId"]
+    # hId: @unique не робить поле «не посиланням» (1:1 теж потребує FK).
+    # tagIds: масив — FK у Postgres неможливий, гейт його свідомо не бачить.
+    want = ["A.createdBy", "A.dId", "A.eId", "A.fId", "A.hId", "A.orgId"]
     if got != want:
         print(f"SELF-TEST FAIL: очікувано {want}, отримано {got}")
         return 1

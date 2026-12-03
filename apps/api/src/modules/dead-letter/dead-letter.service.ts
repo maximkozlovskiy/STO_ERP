@@ -143,6 +143,11 @@ export function sanitizePayload(value: unknown, depth = 0, seen?: WeakSet<object
   return out;
 }
 
+/** Prisma P2003 — порушення зовнішнього ключа. */
+function isForeignKeyViolation(e: unknown): boolean {
+  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003';
+}
+
 /**
  * Централізований dead-letter writer/reader (аудит стеку, backend #2).
  *
@@ -165,23 +170,34 @@ export class DeadLetterService {
       const stacktrace = job.stacktrace?.length
         ? job.stacktrace.join('\n').slice(0, STACK_MAX)
         : null;
-      await runUnscoped(async () =>
-        this.prisma.deadLetterJob.create({
-          data: {
-            orgId,
-            queueName,
-            jobName: job.name ?? 'unknown',
-            bullJobId: String(job.id ?? ''),
-            attemptsMade: job.attemptsMade,
-            maxAttempts: job.opts.attempts ?? 1,
-            failedReason,
-            stacktrace,
-            // job.data → payload JSONB, але sensitive-ключі редагуються (webhooks-черга носить
-            // `secret: ep.secret` — інакше підписний ключ осів би у БД plaintext, secrets-at-rest).
-            payload: sanitizePayload(job.data ?? {}) as Prisma.InputJsonValue,
-          },
-        }),
-      );
+      const write = (rowOrgId: string | null) =>
+        runUnscoped(async () =>
+          this.prisma.deadLetterJob.create({
+            data: {
+              orgId: rowOrgId,
+              queueName,
+              jobName: job.name ?? 'unknown',
+              bullJobId: String(job.id ?? ''),
+              attemptsMade: job.attemptsMade,
+              maxAttempts: job.opts.attempts ?? 1,
+              failedReason,
+              stacktrace,
+              // job.data → payload JSONB, але sensitive-ключі редагуються (webhooks-черга носить
+              // `secret: ep.secret` — інакше підписний ключ осів би у БД plaintext, secrets-at-rest).
+              payload: sanitizePayload(job.data ?? {}) as Prisma.InputJsonValue,
+            },
+          }),
+        );
+      try {
+        await write(orgId);
+      } catch (e) {
+        // FK dead_letter_jobs_orgId_fkey (2026-12-03): orgId із job.data — best-effort, і задача,
+        // що пережила в Redis базу своєї організації (відновлення бекапу, перевстановлення), дала б
+        // P2003 — а саме такий провал DLQ і мав би зберегти. Пишемо без організації (payload його
+        // все одно містить), як міграція робить із наявними сиротами.
+        if (orgId === null || !isForeignKeyViolation(e)) throw e;
+        await write(null);
+      }
       this.logger.warn(
         `DLQ: job ${queueName}/${job.id} вичерпав ${job.attemptsMade} спроб → ${failedReason}`,
       );

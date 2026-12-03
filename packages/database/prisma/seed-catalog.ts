@@ -1,6 +1,11 @@
 /**
  * seed-catalog.ts — Імпорт системних каталогів послуг та категорій товарів.
- * Виконується після seed.ts: npx ts-node prisma/seed-catalog.ts
+ * Виконується ДО seed.ts (`pnpm --filter @sto/database run seed`: seed-catalog → seed): seed.ts
+ * вмикає демо-категорії ENG/SUS, які кладе цей скрипт.
+ *
+ * Організація: на чистій базі її ще немає, а `work_categories.orgId` тощо мають FK на
+ * `organisations` (20261203180000) — тому скрипт сам гарантує рядок демо-організації (той самий
+ * upsert, що й у seed.ts; `update: {}` не чіпає наявну).
  *
  * Що робить:
  *   1. Читає sto_services_catalog_full.json → WorkCategory (71 шт.) + Work (345 шт.)
@@ -57,6 +62,14 @@ function loadJson<T>(filename: string): T {
 
 async function main() {
   console.warn('seed-catalog: старт...');
+
+  // FK *_orgId_fkey: категорії й послуги нижче посилаються на організацію, якої на чистій базі
+  // (CI, нова машина) ще немає — seed.ts іде після цього скрипта.
+  await prisma.organisation.upsert({
+    where: { id: ORG_ID },
+    update: {},
+    create: { id: ORG_ID, orgId: ORG_ID, name: 'СТО Демо' },
+  });
 
   const servicesData = loadJson<{ nodes: ServiceNode[] }>('sto_services_catalog_full.json');
   const partsData = loadJson<{ nodes: PartsCategoryNode[] }>('auto_parts_categories.json');

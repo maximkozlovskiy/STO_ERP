@@ -29,12 +29,15 @@ beforeAll(async () => {
     await raw.$queryRaw`SELECT 1 FROM domain_events LIMIT 1`;
     guarded = withTenantGuard(raw) as PrismaClient;
     dbAvailable = true;
-    await raw.organisation.create({
-      data: { id: ORG, orgId: ORG, name: '000 TST record-document-event' },
-    });
   } catch {
     dbAvailable = false;
     handleDbUnavailable('підключення або таблиця domain_events недоступні');
+  }
+  // Поза try: збій створення організації — справжня помилка тесту, а не «БД недоступна» (SKIP).
+  if (dbAvailable) {
+    await raw.organisation.create({
+      data: { id: ORG, orgId: ORG, name: '000 TST record-document-event' },
+    });
   }
 }, 30_000);
 

@@ -23,6 +23,20 @@
 **Фікс:** 91 FK (`20261203180000_org_and_author_foreign_keys`), ledger-сироти — між DISABLE/ENABLE
 TRIGGER; тести створюють справжні організацію й працівника. **Severity:** IMPORTANT (data integrity).
 
+**Review того ж коміту (2026-12-03), дві знахідки:**
+
+1. `pnpm --filter @sto/database run seed` на ЧИСТІЙ базі (CI integration/E2E) падав `P2003
+work_categories_orgId_fkey`: `seed-catalog.ts` іде першим і пише категорії демо-організації, яку
+   створює лише `seed.ts`. Dev-база цього не бачить — організація там уже є. **Детектор:** нова FK на
+   `orgId` → свіжа база: `createdb x; DATABASE_URL=…/x prisma migrate deploy; … run seed`.
+   **Фікс:** upsert організації на початку `seed-catalog.ts`. **Severity:** CRITICAL (CI).
+2. DISABLE/ENABLE TRIGGER окремими операторами: Prisma 7.10.1 `migrate deploy` виконує міграцію БЕЗ
+   транзакції — перевірено на scratch-базі (збій між ними → тригер `D`, DELETE закомічено), а Update.ps1
+   при падінні міграції лишає старі контейнери працювати. **Grep:** `grep -n "DISABLE TRIGGER"
+packages/database/prisma/migrations/*/migration.sql` → кожен має стояти всередині `DO $$`.
+   **Фікс:** кожна ledger-таблиця — один DO-блок з `EXCEPTION WHEN OTHERS THEN RAISE WARNING`.
+   **Severity:** IMPORTANT.
+
 ### 2026-12-03 — 79 полів-посилань без FK: soft delete не тримав цілісність (§6)
 
 **Сигнал:** аудит на питання власника. SQL по dev-базі: `calendar_slots.employeeId` 170,

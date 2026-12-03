@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { Prisma } from '@prisma/client';
 import { DeadLetterService, sanitizePayload, isSensitiveKey } from './dead-letter.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 
@@ -61,6 +62,27 @@ describe('DeadLetterService.capture', () => {
   it('fail-open: помилка create НЕ кидається назовні (не зриває обробку черги)', async () => {
     prisma.deadLetterJob.create.mockRejectedValue(new Error('DB down'));
     await expect(service.capture(makeJob(), new Error('boom'), 'sms')).resolves.toBeUndefined();
+  });
+
+  it('FK orgId (P2003: організації вже немає) → рядок пишеться з orgId=null, а не губиться', async () => {
+    const fk = new Prisma.PrismaClientKnownRequestError('FK', {
+      code: 'P2003',
+      clientVersion: 'test',
+    });
+    prisma.deadLetterJob.create.mockRejectedValueOnce(fk).mockResolvedValueOnce({ id: 'dl-2' });
+    await service.capture(makeJob(), new Error('boom'), 'sms');
+    expect(prisma.deadLetterJob.create).toHaveBeenCalledTimes(2);
+    expect(prisma.deadLetterJob.create.mock.calls[1][0].data.orgId).toBeNull();
+    expect(prisma.deadLetterJob.create.mock.calls[1][0].data.payload).toEqual({
+      orgId: 'org-1',
+      phone: '+380...',
+    });
+  });
+
+  it('інша помилка запису — без повтору з orgId=null', async () => {
+    prisma.deadLetterJob.create.mockRejectedValue(new Error('DB down'));
+    await service.capture(makeJob(), new Error('boom'), 'sms');
+    expect(prisma.deadLetterJob.create).toHaveBeenCalledTimes(1);
   });
 
   it('maxAttempts дефолтиться до 1 коли opts.attempts не задано', async () => {
