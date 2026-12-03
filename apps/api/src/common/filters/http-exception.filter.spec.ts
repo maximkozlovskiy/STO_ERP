@@ -14,9 +14,9 @@ import { HttpExceptionFilter } from './http-exception.filter';
 import { runWithTenant } from '../tenant/tenant-context';
 
 /** Створює мок ArgumentsHost для unit-тестування фільтра. */
-function makeHost(method = 'GET', url = '/api/test') {
+function makeHost(method = 'GET', url = '/api/test', headers: Record<string, string> = {}) {
   const reply = { status: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis() };
-  const request = { method, url };
+  const request = { method, url, headers };
   const host = {
     switchToHttp: () => ({
       getResponse: () => reply,
@@ -364,6 +364,20 @@ describe('HttpExceptionFilter', () => {
 
       expect(reply.send).toHaveBeenCalledWith(
         expect.objectContaining({ message: 'Invalid identifier format' }),
+      );
+    });
+
+    // Nest викликає фільтр з `catch` роутера — ПІСЛЯ виходу з `als.run` interceptor-а, тож scope
+    // порожній і мову дає лише заголовок запиту. Кейс вище (з runWithTenant) цього не ловив: живий
+    // `Accept-Language: en` отримував «Некоректний формат ідентифікатора».
+    it('поза tenant-scope мова — з Accept-Language запиту', async () => {
+      const { host, reply } = makeHost('GET', '/api/v1/goods/x', {
+        'accept-language': 'en-US,uk;q=0.9',
+      });
+      filter.catch(await pipeError(new ParseUUIDPipe(), 'x'), host);
+
+      expect(reply.send).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Invalid identifier format', code: 'err.prisma.badId' }),
       );
     });
 

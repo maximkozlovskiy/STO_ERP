@@ -61,6 +61,26 @@ export function getLocale(): Locale {
 }
 
 /**
+ * Accept-Language → 'uk'|'en'. Web-клієнт шле голе 'uk'|'en' (getCurrentLocale), але браузер може
+ * прислати 'en-US,uk;q=0.9' — беремо перший тег, перші 2 літери. Невідоме/відсутнє → 'uk' (default).
+ */
+export function resolveLocale(header: string | string[] | undefined): Locale {
+  const raw = Array.isArray(header) ? header[0] : header;
+  if (!raw) return 'uk';
+  const first = raw.split(',')[0]?.trim().slice(0, 2).toLowerCase();
+  return first === 'en' ? 'en' : 'uk';
+}
+
+/**
+ * Мова запиту для коду, що може працювати ПОЗА tenant-scope того самого запиту: глобальний
+ * exception filter Nest викликається з `catch` роутера, тобто вже після виходу з `als.run`
+ * interceptor-а — `getLocale()` там завжди 'uk'. Тому scope, якщо є, інакше — заголовок запиту.
+ */
+export function getRequestLocale(header: string | string[] | undefined): Locale {
+  return tenantStore.getStore()?.locale ?? resolveLocale(header);
+}
+
+/**
  * Виконує `fn` з bypass=true — guard НЕ перевіряє tenant-scope для запитів усередині.
  * Обгортати ЛИШЕ явні легітимні глобальні запити (login by email, setup, public share, cross-org).
  * Зберігає наявний orgId (щоб create-стемп усередині все ще працював, якщо orgId відомий).

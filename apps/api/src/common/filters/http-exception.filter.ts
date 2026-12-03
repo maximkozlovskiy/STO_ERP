@@ -11,7 +11,7 @@ import { Prisma } from '@prisma/client';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { translateError, type ValidationLocale } from '@sto/shared';
 import { TenantIsolationError } from '../../prisma/tenant-isolation.error';
-import { getLocale } from '../tenant/tenant-context';
+import { getRequestLocale } from '../tenant/tenant-context';
 
 /**
  * Маппінг відомих Prisma error codes у HTTP-статуси.
@@ -22,7 +22,7 @@ import { getLocale } from '../tenant/tenant-context';
  * 409 для конфлікту унікальності) — БЕЗ відправки у Sentry.
  *
  * Prisma error code → HTTP-статус + i18n-KEY (+params). Локалізується у catch() через translateError
- * (getLocale з tenant-ALS). Без мапінгу `findFirst({where:{id:'not-uuid'}})` → P2023 → 500 + Sentry-шум.
+ * (getRequestLocale: tenant-ALS, інакше Accept-Language). Без мапінгу `findFirst({where:{id:'not-uuid'}})` → P2023 → 500 + Sentry-шум.
  */
 function mapPrismaErrorToHttp(
   e: Prisma.PrismaClientKnownRequestError,
@@ -97,7 +97,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const reply = ctx.getResponse<FastifyReply>();
     const request = ctx.getRequest<FastifyRequest>();
 
-    const locale: ValidationLocale = getLocale();
+    // Не `getLocale()`: фільтр Nest викликає з `catch` роутера, ПІСЛЯ виходу з `als.run`
+    // TenantContextInterceptor-а — scope там порожній, і `en`-клієнт отримував українські тексти
+    // пайпів, Prisma-мапінгу й throttler-а. Тому — заголовок самого запиту.
+    const locale: ValidationLocale = getRequestLocale(request?.headers?.['accept-language']);
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     // Власні строки фільтра — через i18n-KEY (translateError у кінці). HttpException-гілка з сервісу
     // передає вже-рендерений `message` (сервісні throw-и локалізуються окремими батчами).

@@ -1,18 +1,7 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { Observable } from 'rxjs';
-import { runWithTenant, type Locale } from './tenant-context';
-
-/**
- * Accept-Language → 'uk'|'en'. Web-клієнт шле голе 'uk'|'en' (getCurrentLocale), але браузер може
- * прислати 'en-US,uk;q=0.9' — беремо перший тег, перші 2 літери. Невідоме/відсутнє → 'uk' (default).
- */
-function resolveLocale(header: string | string[] | undefined): Locale {
-  const raw = Array.isArray(header) ? header[0] : header;
-  if (!raw) return 'uk';
-  const first = raw.split(',')[0]?.trim().slice(0, 2).toLowerCase();
-  return first === 'en' ? 'en' : 'uk';
-}
+import { resolveLocale, runWithTenant } from './tenant-context';
 
 /**
  * Глобальний interceptor, що входить у tenant-scope (AsyncLocalStorage) на весь час обробки запиту
