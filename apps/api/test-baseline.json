@@ -6710,6 +6710,15 @@
    "Settings — HTTP Contract Постачальники API: налаштування організації (BR-SCON-009, BR-SOFR-005, 007) supplierUnknownDeliveryDays = 0 → 400 (межі як у CHECK міграції)",
    "Settings — HTTP Contract прибране налаштування syncCalendarSlotWithPlannedHours PATCH /settings/organisation з полем → 400 (білий список), GET його не віддає"
   ],
+  "apps/api/src/modules/settings/settings.default-tax-rate.spec.ts": [
+   "SettingsService — ставка ПДВ за замовчуванням не видаляється і не вимикається PATCH налаштувань шукає ставку лише серед активних своєї організації",
+   "SettingsService — ставка ПДВ за замовчуванням не видаляється і не вимикається видалити ставку, вибрану в налаштуваннях організації, → 400, запису немає",
+   "SettingsService — ставка ПДВ за замовчуванням не видаляється і не вимикається вимкнути ставку з прапорцем isDefault через PATCH → 400 (раніше блокувалось лише видалення)",
+   "SettingsService — ставка ПДВ за замовчуванням не видаляється і не вимикається вимкнути її через PATCH (isActive=false) → 400, запису немає",
+   "SettingsService — ставка ПДВ за замовчуванням не видаляється і не вимикається звичайну ставку видалити й вимкнути можна",
+   "SettingsService — ставка ПДВ за замовчуванням не видаляється і не вимикається зробити вимкнену ставку типовою (isDefault=true) → її вмикає той самий запис",
+   "SettingsService — ставка ПДВ за замовчуванням не видаляється і не вимикається створити ставку за замовчуванням одразу вимкненою → 400, запису немає"
+  ],
   "apps/api/src/modules/settings/settings.org-info.contract.spec.ts": [
    "PATCH /settings/org-info — реквізити для друку GET віддає нові поля",
    "PATCH /settings/org-info — реквізити для друку GET і PATCH /settings/org-info — лише OWNER і ADMIN",
