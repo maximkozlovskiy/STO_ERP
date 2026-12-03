@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Гейт цілісності посилань: кожне поле-посилання `…Id` у схемі Prisma має зовнішній ключ.
+"""Гейт цілісності посилань: кожне поле-посилання у схемі Prisma має зовнішній ключ.
 
 Навіщо. Аудит 2026-12-03: soft delete прибирає фізичне видалення, але посилання на неіснуючий
 рядок база ловить ЛИШЕ зовнішнім ключем. 79 полів `…Id` жили без FK, і в dev-базі набралось
@@ -7,12 +7,12 @@
 `supplier_offers.matchedGoodId`…) — сирий `DELETE` в інтеграційних спеках їх лишав, база мовчала.
 Правило власника: «цілісність тримає база» (CLAUDE.md, «База даних»).
 
-Що перевіряє. У кожній моделі `packages/database/prisma/schema/*.prisma` скалярне поле, назва якого
-закінчується на `Id` (тип String), має бути:
+Що перевіряє. У кожній моделі `packages/database/prisma/schema/*.prisma` скалярне поле типу String,
+назва якого закінчується на `Id` АБО яке має `@db.Uuid` (поля автора `createdBy`, `paidBy`… — блок 2,
+рев'ю 2026-12-03: назва без `Id` ховала їх від гейта), крім `@id`, має бути:
   • у `@relation(fields: [...])` тієї ж моделі (тоді Prisma створює FK), або
   • позначене в тому ж рядку коментарем `// no-fk: <причина>` — поліморфне посилання
     (`documentId` + `documentType`), зовнішній id провайдера, журнал, свідомий знімок.
-Тимчасовий виняток — `orgId` (FK на organisations — окремий блок, docs/TECH-DEBT.md).
 
 Вихід: 0 — усе зв'язане або позначене; 1 — перелік порушень у stdout.
 `--self-test` — перевірка самого гейта на вбудованих прикладах.
@@ -25,11 +25,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA_GLOB = os.path.join(ROOT, "packages", "database", "prisma", "schema", "*.prisma")
 
-# Тимчасовий виняток: tenant-ключ. FK на organisations — окремий блок (docs/TECH-DEBT.md, §FK orgId).
-EXEMPT_FIELDS = {"orgId"}
-
 MODEL_RE = re.compile(r"^model\s+(\w+)\s*\{(.*?)^\}", re.S | re.M)
-FIELD_RE = re.compile(r"^\s*(\w+Id)\s+String\??(?:\s|$)")
+FIELD_RE = re.compile(r"^\s*(\w+)\s+String\??(?:\s|$)")
 RELATION_FIELDS_RE = re.compile(r"@relation\([^)]*fields:\s*\[([^\]]*)\]")
 NO_FK_RE = re.compile(r"//\s*no-fk:\s*(\S.*)$")
 
@@ -50,8 +47,11 @@ def violations(source, filename="<schema>"):
             if not fm:
                 continue
             field = fm.group(1)
+            code = line.split("//")[0]
+            if not (field.endswith("Id") or "@db.Uuid" in code) or "@id" in code:
+                continue
             CHECKED[0] += 1
-            if field in related or field in EXEMPT_FIELDS or "@id" in line.split("//")[0]:
+            if field in related:
                 continue
             nm = NO_FK_RE.search(line)
             if nm and nm.group(1).strip():
@@ -71,7 +71,11 @@ model A {
   eId       String? @db.Uuid // no-fk:
   fId       String?
   gIdx      Int
+  createdBy String? @db.Uuid
+  paidBy    String? @db.Uuid
+  note      String?
   b B @relation(fields: [bId], references: [id])
+  paid Employee? @relation("APaidBy", fields: [paidBy], references: [id])
 }
 model B {
   id   String @id @db.Uuid
@@ -81,7 +85,7 @@ model B {
 }
 """
     got = sorted(v.split(": ", 1)[1].split(" —")[0] for v in violations(sample))
-    want = ["A.dId", "A.eId", "A.fId"]
+    want = ["A.createdBy", "A.dId", "A.eId", "A.fId", "A.orgId"]
     if got != want:
         print(f"SELF-TEST FAIL: очікувано {want}, отримано {got}")
         return 1

@@ -67,6 +67,7 @@ model WorkOrder {
 
   // +createdAt хвостом: list-page фільтрує по status + сортує createdAt desc → covering (без Sort node)
   onlinePaymentIntents OnlinePaymentIntent[] @relation("OnlinePaymentIntentWorkOrder")
+  org Organisation @relation("WorkOrderOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@index([orgId, status, deletedAt, createdAt])
   @@index([orgId, status, branchId, deletedAt])
   @@index([orgId, syncVersion])
@@ -113,6 +114,7 @@ model WorkOrderLine {
   lift            Lift?                   @relation(fields: [liftId], references: [id])
   assistEmployees WorkOrderLineEmployee[]
   warranties Warranty[] @relation("WarrantyWorkOrderLine")
+  org Organisation @relation("WorkOrderLineOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, workOrderId, deletedAt])
   @@index([orgId, employeeId])
@@ -155,6 +157,7 @@ model WorkOrderPart {
   unitOfMeasure UnitOfMeasure? @relation("WorkOrderPartUoM", fields: [unitOfMeasureId], references: [id])
   purchaseListItems PurchaseListItem[]
   warranties Warranty[] @relation("WarrantyWorkOrderPart")
+  org Organisation @relation("WorkOrderPartOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, workOrderId, deletedAt])
   @@index([orgId, syncVersion]) // T5: delta-pull курсор
@@ -182,6 +185,7 @@ model InvoiceLine {
   good          Good?          @relation(fields: [goodId], references: [id])
   work          Work?          @relation(fields: [workId], references: [id])
   unitOfMeasure UnitOfMeasure? @relation("InvoiceLineUoM", fields: [unitOfMeasureId], references: [id])
+  org Organisation @relation("InvoiceLineOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, invoiceId])
   @@map("invoice_lines")
@@ -206,6 +210,7 @@ model MaintenanceSchedule {
   deletedAt              DateTime?
 
   vehicle Vehicle @relation(fields: [vehicleId], references: [id])
+  org Organisation @relation("MaintenanceScheduleOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, vehicleId, deletedAt])
   @@index([orgId, nextMaintenanceDate])
@@ -229,6 +234,7 @@ model CompletionAct {
   deletedAt   DateTime?
 
   workOrder WorkOrder @relation(fields: [workOrderId], references: [id])
+  org Organisation @relation("CompletionActOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   // R1: ручний partial-unique (orgId, number) WHERE deletedAt IS NULL — міграція 20260910120000.
   // Було plain @@unique([orgId, number]), яке рахувало й soft-deleted → після видалення акта номер

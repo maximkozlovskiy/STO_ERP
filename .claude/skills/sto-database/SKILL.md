@@ -67,8 +67,12 @@ Soft delete прибирає фізичне видалення, але поси�
   - `SetNull` — необов'язковий вказівник: налаштування за замовчуванням, кеш, «звідки взято».
 - Без FK — лише з `// no-fk: <причина>` у рядку поля: поліморфне (`documentId` + `documentType`),
   зовнішній id провайдера, журнал, свідомий знімок (`payroll_line_work_orders.workOrderId`).
-- Гейт: `python scripts/check-db-references.py` (CI `quality`, prepush). `orgId` — тимчасовий виняток
-  (FK на organisations — окремий блок, `docs/TECH-DEBT.md`).
+- Гейт: `python scripts/check-db-references.py` (CI `quality`, prepush) — будь-яке поле `…Id` або
+  `String @db.Uuid` (з 2026-12-03 і `orgId`, і поля автора `createdBy`/`paidBy`… → `employees`, `Restrict`).
+- Поле автора — `<field>Employee Employee? @relation("<Model><Field>", fields: [<field>], …, onDelete: Restrict)`;
+  тест, що пише автора, бере СПРАВЖНЬОГО працівника, не `randomUUID()`.
+- Сирота в ledger (`stock_movements`, `settlement_transactions`): прибирати в міграції лише між
+  `DISABLE TRIGGER` і `ENABLE TRIGGER` тієї ж міграції; рядок, на який посилаються (`stock_batches`), не видаляти.
 - FK на ІСНУЮЧУ таблицю: спершу прибрати сиріт (`SET NULL` / видалити рядок без власника), ключ
   `NOT VALID`, потім `VALIDATE` у `DO`-блоці з `EXCEPTION WHEN foreign_key_violation THEN RAISE WARNING`
   — аномалія в базі клієнта не зупиняє інсталятор. Взірець: `20261203120000_reference_foreign_keys`.

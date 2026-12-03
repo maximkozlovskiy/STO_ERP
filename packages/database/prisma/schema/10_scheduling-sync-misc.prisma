@@ -25,6 +25,7 @@ model CalendarSlot {
   continuation CalendarSlot[] @relation("SlotContinuation")
   employee Employee? @relation("CalendarSlotEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
   bookingRequests BookingRequest[] @relation("BookingRequestConfirmedSlot")
+  org Organisation @relation("CalendarSlotOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, deletedAt])
   @@index([orgId, startAt, deletedAt])
@@ -93,6 +94,7 @@ model SyncJob {
   lastError   String?
   createdAt   DateTime      @default(now())
   processedAt DateTime?
+  org Organisation @relation("SyncJobOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, status])
   @@index([orgId, tableName, syncVersion])
@@ -143,6 +145,7 @@ model UserPreference {
   updatedAt  DateTime @updatedAt
 
   employee Employee @relation(fields: [employeeId], references: [id])
+  org Organisation @relation("UserPreferenceOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([orgId, employeeId, key])
   // sto-optimize: @@index([orgId, employeeId]) is redundant — @@unique([orgId, employeeId, key])

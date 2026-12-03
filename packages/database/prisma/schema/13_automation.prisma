@@ -58,6 +58,7 @@ model DomainEvent {
   runs AutomationRun[]
 
   // Вибірка необроблених подій по черзі (worker).
+  org Organisation @relation("DomainEventOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@index([processedAt, occurredAt])
   @@index([orgId, documentType, documentId])
   @@index([orgId, syncVersion])
@@ -90,6 +91,7 @@ model AutomationRule {
   createdBy Employee? @relation("AutomationRuleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   employeeNotifications EmployeeNotification[] @relation("EmployeeNotificationRule")
   tasks Task[] @relation("TaskAutomationRule")
+  org Organisation @relation("AutomationRuleOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@unique([orgId, systemKey])
   @@index([orgId, deletedAt])
   @@index([orgId, documentType, eventKind, enabled])
@@ -113,6 +115,7 @@ model AutomationRun {
 
   rule  AutomationRule @relation(fields: [ruleId], references: [id])
   event DomainEvent    @relation(fields: [eventId], references: [id])
+  org Organisation @relation("AutomationRunOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([ruleId, eventId])
   @@index([orgId, createdAt])
@@ -139,6 +142,7 @@ model EmployeeNotification {
 
   employee Employee @relation("EmployeeNotificationEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
   rule AutomationRule? @relation("EmployeeNotificationRule", fields: [ruleId], references: [id], onDelete: SetNull)
+  org Organisation @relation("EmployeeNotificationOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@index([orgId, employeeId, readAt])
   @@index([orgId, employeeId, createdAt])
   @@index([orgId, syncVersion])
@@ -162,6 +166,7 @@ model TelegramSubscription {
 
   counterparty Counterparty? @relation("TelegramSubscriptionCounterparty", fields: [counterpartyId], references: [id], onDelete: Restrict)
   employee Employee? @relation("TelegramSubscriptionEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  org Organisation @relation("TelegramSubscriptionOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@index([orgId, counterpartyId, active])
   @@index([orgId, employeeId, active])
   @@index([orgId, chatId])
@@ -187,6 +192,7 @@ model TelegramLinkCode {
   counterparty Counterparty? @relation("TelegramLinkCodeCounterparty", fields: [counterpartyId], references: [id], onDelete: SetNull)
   createdBy Employee? @relation("TelegramLinkCodeCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   employee Employee? @relation("TelegramLinkCodeEmployee", fields: [employeeId], references: [id], onDelete: SetNull)
+  org Organisation @relation("TelegramLinkCodeOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@index([orgId, expiresAt])
   @@index([orgId, syncVersion])
   @@map("telegram_link_codes")

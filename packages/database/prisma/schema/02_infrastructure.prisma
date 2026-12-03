@@ -1,6 +1,6 @@
 model Organisation {
   id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  orgId         String    @db.Uuid
+  orgId         String    @db.Uuid // no-fk: tenant-ключ самої організації (дорівнює id)
   name          String
   edrpou        String?   @unique
   logoUrl       String?
@@ -46,6 +46,83 @@ model Organisation {
   payrollPeriods        PayrollPeriod[]
   expenseCategories     ExpenseCategory[]
   primaryBankAccount    BankAccount?           @relation("OrgPrimaryBankAccount", fields: [bankAccountId], references: [id])
+  authAccounts AuthAccount[] @relation("AuthAccountOrg")
+  zones Zone[] @relation("ZoneOrg")
+  lifts Lift[] @relation("LiftOrg")
+  warehouses Warehouse[] @relation("WarehouseOrg")
+  counterpartyStatusLinks CounterpartyStatusLink[] @relation("CounterpartyStatusLinkOrg")
+  goodStatusLinks GoodStatusLink[] @relation("GoodStatusLinkOrg")
+  counterpartyContracts CounterpartyContract[] @relation("CounterpartyContractOrg")
+  customerGarages CustomerGarage[] @relation("CustomerGarageOrg")
+  vehicles Vehicle[] @relation("VehicleOrg")
+  vehicleNodes VehicleNode[] @relation("VehicleNodeOrg")
+  workCategories WorkCategory[] @relation("WorkCategoryOrg")
+  goodCategories GoodCategory[] @relation("GoodCategoryOrg")
+  works Work[] @relation("WorkOrg")
+  brands Brand[] @relation("BrandOrg")
+  brandSynonyms BrandSynonym[] @relation("BrandSynonymOrg")
+  counterpartyImportMappings CounterpartyImportMapping[] @relation("CounterpartyImportMappingOrg")
+  goods Good[] @relation("GoodOrg")
+  goodBarcodes GoodBarcode[] @relation("GoodBarcodeOrg")
+  goodUoMs GoodUoM[] @relation("GoodUoMOrg")
+  unitOfMeasures UnitOfMeasure[] @relation("UnitOfMeasureOrg")
+  services Service[] @relation("ServiceOrg")
+  workOrders WorkOrder[] @relation("WorkOrderOrg")
+  workOrderLines WorkOrderLine[] @relation("WorkOrderLineOrg")
+  workOrderParts WorkOrderPart[] @relation("WorkOrderPartOrg")
+  invoiceLines InvoiceLine[] @relation("InvoiceLineOrg")
+  maintenanceSchedules MaintenanceSchedule[] @relation("MaintenanceScheduleOrg")
+  completionActs CompletionAct[] @relation("CompletionActOrg")
+  stockItems StockItem[] @relation("StockItemOrg")
+  stockMovements StockMovement[] @relation("StockMovementOrg")
+  stockBatches StockBatch[] @relation("StockBatchOrg")
+  batchConsumptions BatchConsumption[] @relation("BatchConsumptionOrg")
+  pricingRules PricingRule[] @relation("PricingRuleOrg")
+  pricingRuleGoods PricingRuleGood[] @relation("PricingRuleGoodOrg")
+  priceHistories PriceHistory[] @relation("PriceHistoryOrg")
+  purchaseOrders PurchaseOrder[] @relation("PurchaseOrderOrg")
+  purchaseOrderLines PurchaseOrderLine[] @relation("PurchaseOrderLineOrg")
+  purchaseLists PurchaseList[] @relation("PurchaseListOrg")
+  purchaseListItems PurchaseListItem[] @relation("PurchaseListItemOrg")
+  supplierReturns SupplierReturn[] @relation("SupplierReturnOrg")
+  supplierReturnLines SupplierReturnLine[] @relation("SupplierReturnLineOrg")
+  supplierPayments SupplierPayment[] @relation("SupplierPaymentOrg")
+  stockDocuments StockDocument[] @relation("StockDocumentOrg")
+  stockDocumentLines StockDocumentLine[] @relation("StockDocumentLineOrg")
+  invoices Invoice[] @relation("InvoiceOrg")
+  payments Payment[] @relation("PaymentOrg")
+  onlinePaymentIntents OnlinePaymentIntent[] @relation("OnlinePaymentIntentOrg")
+  bankTransactions BankTransaction[] @relation("BankTransactionOrg")
+  branchProviderConfigs BranchProviderConfig[] @relation("BranchProviderConfigOrg")
+  settlementAccounts SettlementAccount[] @relation("SettlementAccountOrg")
+  settlementTransactions SettlementTransaction[] @relation("SettlementTransactionOrg")
+  payrollLines PayrollLine[] @relation("PayrollLineOrg")
+  payrollLineWorkOrders PayrollLineWorkOrder[] @relation("PayrollLineWorkOrderOrg")
+  reconciliationActs ReconciliationAct[] @relation("ReconciliationActOrg")
+  cashOperations CashOperation[] @relation("CashOperationOrg")
+  cashShifts CashShift[] @relation("CashShiftOrg")
+  branchSettingses BranchSettings[] @relation("BranchSettingsOrg")
+  notificationChannelConfigs NotificationChannelConfig[] @relation("NotificationChannelConfigOrg")
+  notificationLogs NotificationLog[] @relation("NotificationLogOrg")
+  integrationLogs IntegrationLog[] @relation("IntegrationLogOrg")
+  deadLetterJobs DeadLetterJob[] @relation("DeadLetterJobOrg")
+  idempotencyKeys IdempotencyKey[] @relation("IdempotencyKeyOrg")
+  calendarSlots CalendarSlot[] @relation("CalendarSlotOrg")
+  syncJobs SyncJob[] @relation("SyncJobOrg")
+  userPreferences UserPreference[] @relation("UserPreferenceOrg")
+  supplierConnections SupplierConnection[] @relation("SupplierConnectionOrg")
+  supplierOfferBatches SupplierOfferBatch[] @relation("SupplierOfferBatchOrg")
+  supplierOfferRequests SupplierOfferRequest[] @relation("SupplierOfferRequestOrg")
+  supplierOffers SupplierOffer[] @relation("SupplierOfferOrg")
+  supplierCatalogItems SupplierCatalogItem[] @relation("SupplierCatalogItemOrg")
+  supplierOrders SupplierOrder[] @relation("SupplierOrderOrg")
+  supplierOrderLines SupplierOrderLine[] @relation("SupplierOrderLineOrg")
+  domainEvents DomainEvent[] @relation("DomainEventOrg")
+  automationRules AutomationRule[] @relation("AutomationRuleOrg")
+  automationRuns AutomationRun[] @relation("AutomationRunOrg")
+  employeeNotifications EmployeeNotification[] @relation("EmployeeNotificationOrg")
+  telegramSubscriptions TelegramSubscription[] @relation("TelegramSubscriptionOrg")
+  telegramLinkCodes TelegramLinkCode[] @relation("TelegramLinkCodeOrg")
 
   @@index([orgId, deletedAt])
   @@index([orgId, syncVersion])
@@ -66,6 +143,7 @@ model SavedReport {
   deletedAt   DateTime?
 
   org Organisation @relation(fields: [orgId], references: [id])
+  createdByEmployee Employee? @relation("SavedReportCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
 
   @@index([orgId, deletedAt])
   @@index([orgId, syncVersion])
@@ -91,6 +169,7 @@ model AuthAccount {
   deletedAt    DateTime?
 
   employee Employee @relation(fields: [employeeId], references: [id])
+  org Organisation @relation("AuthAccountOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   // @@unique([orgId, email]) already creates a btree index on (orgId, email),
   // used by both uniqueness enforcement AND equality lookups (orgId_email composite key).
@@ -144,6 +223,7 @@ model Zone {
   deletedAt   DateTime?
 
   branch        GarageBranch   @relation(fields: [branchId], references: [id])
+  org Organisation @relation("ZoneOrg", fields: [orgId], references: [id], onDelete: Restrict)
   lifts         Lift[]
   employeeZones EmployeeZone[]
 
@@ -177,6 +257,7 @@ model Lift {
   workOrderLines WorkOrderLine[]
   workOrders     WorkOrder[]
   bookingRequests BookingRequest[] @relation("BookingRequestLift")
+  org Organisation @relation("LiftOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, deletedAt])
   @@index([orgId, syncVersion])
@@ -205,6 +286,7 @@ model Warehouse {
   purchaseListItems    PurchaseListItem[]
   stockDocumentsSource StockDocument[]  @relation("SourceWarehouse")
   stockDocumentsTarget StockDocument[]  @relation("TargetWarehouse")
+  org Organisation @relation("WarehouseOrg", fields: [orgId], references: [id], onDelete: Restrict)
   stockBatches         StockBatch[]
 
   @@index([orgId, deletedAt])

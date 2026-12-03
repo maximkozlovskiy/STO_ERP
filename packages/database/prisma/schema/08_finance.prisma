@@ -33,6 +33,7 @@ model Invoice {
   payments     Payment[]
   lines        InvoiceLine[]
   onlinePaymentIntents OnlinePaymentIntent[] @relation("OnlinePaymentIntentInvoice")
+  org Organisation @relation("InvoiceOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, status, deletedAt, createdAt])
   @@index([orgId, syncVersion])
@@ -100,6 +101,8 @@ model Payment {
   paidIntents OnlinePaymentIntent[] @relation("OnlinePaymentIntentPayment")
   onlinePaymentIntent OnlinePaymentIntent? @relation("PaymentOnlinePaymentIntent", fields: [onlinePaymentIntentId], references: [id], onDelete: Restrict)
   reversalCashOperation CashOperation? @relation("PaymentReversalCashOperation", fields: [reversalCashOperationId], references: [id], onDelete: Restrict)
+  org Organisation @relation("PaymentOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  reversedByEmployee Employee? @relation("PaymentReversedBy", fields: [reversedBy], references: [id], onDelete: Restrict)
 
   @@index([orgId, workOrderId])
   // Covering: list endpoint sorts by createdAt DESC + filters by counterpartyId.
@@ -152,6 +155,7 @@ model OnlinePaymentIntent {
   workOrder WorkOrder? @relation("OnlinePaymentIntentWorkOrder", fields: [workOrderId], references: [id], onDelete: Restrict)
   payment Payment? @relation("OnlinePaymentIntentPayment", fields: [paymentId], references: [id], onDelete: Restrict)
   createdPayment Payment? @relation("PaymentOnlinePaymentIntent")
+  org Organisation @relation("OnlinePaymentIntentOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@index([orgId, status])
   @@index([orgId, createdAt])
   @@map("online_payment_intents")
@@ -224,6 +228,10 @@ model BankTransaction {
   employee            Employee?        @relation(fields: [employeeId], references: [id])
   transferBankAccount BankAccount?     @relation("BankTransactionTransferAccount", fields: [transferBankAccountId], references: [id])
   cashOperation       CashOperation?   @relation(fields: [cashOperationId], references: [id])
+  org Organisation @relation("BankTransactionOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  createdByEmployee Employee? @relation("BankTransactionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
+  matchedByEmployee Employee? @relation("BankTransactionMatchedBy", fields: [matchedBy], references: [id], onDelete: Restrict)
+  unmatchedByEmployee Employee? @relation("BankTransactionUnmatchedBy", fields: [unmatchedBy], references: [id], onDelete: Restrict)
 
   // Ідемпотентність: один рядок на банк-транзакцію в межах нашого рахунку.
   @@unique([orgId, bankAccountId, externalId])
@@ -265,6 +273,7 @@ model BranchProviderConfig {
   deletedAt   DateTime?
 
   branch GarageBranch @relation("BranchProviderConfigBranch", fields: [branchId], references: [id], onDelete: Restrict)
+  org Organisation @relation("BranchProviderConfigOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@unique([branchId, kind, provider]) // 1 рядок на провайдера у межах філії+типу
   @@index([orgId, branchId, kind])
   @@map("branch_provider_configs")
@@ -279,6 +288,7 @@ model SettlementAccount {
   updatedAt      DateTime @updatedAt
 
   counterparty Counterparty            @relation(fields: [counterpartyId], references: [id])
+  org Organisation @relation("SettlementAccountOrg", fields: [orgId], references: [id], onDelete: Restrict)
   transactions SettlementTransaction[]
 
   @@index([orgId])
@@ -306,6 +316,8 @@ model SettlementTransaction {
 
   account  SettlementAccount @relation(fields: [settlementAccountId], references: [id])
   currency Currency?         @relation(fields: [currencyId], references: [id])
+  org Organisation @relation("SettlementTransactionOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  createdByEmployee Employee? @relation("SettlementTransactionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
 
   // Covering for getTransactions (paginated list per account) + reconciliation period scans:
   // WHERE settlementAccountId/orgId + ORDER BY createdAt DESC + sometimes BETWEEN periodFrom/periodTo.
@@ -344,6 +356,8 @@ model PayrollPeriod {
 
   org              Organisation      @relation(fields: [orgId], references: [id])
   branch GarageBranch? @relation("PayrollPeriodBranch", fields: [branchId], references: [id], onDelete: Restrict)
+  computedByEmployee Employee? @relation("PayrollPeriodComputedBy", fields: [computedBy], references: [id], onDelete: Restrict)
+  paidByEmployee Employee? @relation("PayrollPeriodPaidBy", fields: [paidBy], references: [id], onDelete: Restrict)
   lines            PayrollLine[]
   bankTransactions BankTransaction[]
 
@@ -374,6 +388,7 @@ model PayrollLine {
 
   period    PayrollPeriod           @relation(fields: [periodId], references: [id])
   employee  Employee                @relation(fields: [employeeId], references: [id])
+  org Organisation @relation("PayrollLineOrg", fields: [orgId], references: [id], onDelete: Restrict)
   workOrders PayrollLineWorkOrder[]
 
   @@unique([periodId, employeeId])
@@ -401,6 +416,7 @@ model PayrollLineWorkOrder {
   updatedAt       DateTime @updatedAt
 
   payrollLine PayrollLine @relation(fields: [payrollLineId], references: [id])
+  org Organisation @relation("PayrollLineWorkOrderOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, payrollLineId])
   // BR-PAYR-015: пошук «наряд уже в іншій відомості» (NOT EXISTS у payroll.service) йде за нарядом.
@@ -423,6 +439,8 @@ model ReconciliationAct {
   createdBy      String?  @db.Uuid
 
   counterparty Counterparty @relation(fields: [counterpartyId], references: [id])
+  org Organisation @relation("ReconciliationActOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  createdByEmployee Employee? @relation("ReconciliationActCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
 
   // sto-optimize: covering index — getReconciliationActs sortує по createdAt DESC + filter
   // по orgId+counterpartyId. Колишній (orgId, counterpartyId) без createdAt → Postgres
@@ -640,6 +658,8 @@ model CashOperation {
   bankTransaction BankTransaction?
   reversal CashOperation? @relation("CashOperationReversalOf")
   reversedPayments Payment[] @relation("PaymentReversalCashOperation")
+  org Organisation @relation("CashOperationOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  createdByEmployee Employee? @relation("CashOperationCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
 
   @@index([orgId, cashRegisterId, createdAt])
   @@index([orgId, cashShiftId])
@@ -712,6 +732,7 @@ model CashShift {
   cashOperations CashOperation[] @relation("CashOperationCashShift")
   branch GarageBranch @relation("CashShiftBranch", fields: [branchId], references: [id], onDelete: Restrict)
   openedBy Employee? @relation("CashShiftOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
+  org Organisation @relation("CashShiftOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@index([orgId, branchId, status])
   @@index([orgId, cashRegisterId, status])
   @@map("cash_shifts")

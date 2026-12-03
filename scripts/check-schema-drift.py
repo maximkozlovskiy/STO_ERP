@@ -14,8 +14,9 @@ Prisma, integration ходять у dev-базу.
 Відомий шум (не дрейф):
   • DROP INDEX — індекси, створені вручну в міграціях (GIN/trgm, partial unique), яких
     schema.prisma не вміє виразити; їх окремо стереже schema-integrity.integration.spec.ts;
-  • перестворення FK `…_currencyId_fkey` та `idempotency_keys_orgId_fkey` — відмінність в
-    `ON DELETE`, наявна і в dev-базі, і в чистій; окремий борг, не блокер запуску.
+  • перестворення FK `…_currencyId_fkey` — відмінність в `ON DELETE`, наявна і в dev-базі, і в
+    чистій; окремий борг, не блокер запуску. (`idempotency_keys_orgId_fkey` з 2026-12-03 оголошено
+    у схемі — більше не шум.)
 
 Вихід: 0 — дрейфу немає; 1 — є (перелік у stdout); 2 — Prisma не відпрацювала.
 """
@@ -31,7 +32,6 @@ NOISE = [
     re.compile(r'^DROP INDEX "'),
     re.compile(r'^ALTER TABLE "\w+" DROP CONSTRAINT "\w+_(currencyId|orgId)_fkey";$'),
     re.compile(r'^ALTER TABLE "\w+" ADD CONSTRAINT "\w+_currencyId_fkey" FOREIGN KEY'),
-    re.compile(r'^ALTER TABLE "idempotency_keys" ADD CONSTRAINT "idempotency_keys_orgId_fkey" FOREIGN KEY'),
 ]
 
 

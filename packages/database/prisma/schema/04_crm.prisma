@@ -100,6 +100,7 @@ model CounterpartyStatusLink {
 
   counterparty Counterparty       @relation(fields: [counterpartyId], references: [id])
   status       CounterpartyStatus @relation(fields: [statusId], references: [id])
+  org Organisation @relation("CounterpartyStatusLinkOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([counterpartyId, statusId])
   @@index([orgId, counterpartyId])
@@ -138,6 +139,7 @@ model GoodStatusLink {
 
   good   Good       @relation(fields: [goodId], references: [id])
   status GoodStatus @relation(fields: [statusId], references: [id])
+  org Organisation @relation("GoodStatusLinkOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([goodId, statusId])
   @@index([orgId, goodId])
@@ -163,6 +165,7 @@ model CounterpartyContract {
   deletedAt        DateTime?
 
   counterparty   Counterparty    @relation(fields: [counterpartyId], references: [id])
+  org Organisation @relation("CounterpartyContractOrg", fields: [orgId], references: [id], onDelete: Restrict)
   workOrders     WorkOrder[]
   purchaseOrders PurchaseOrder[]
 
@@ -189,6 +192,7 @@ model CustomerGarage {
   deletedAt      DateTime?
 
   counterparty Counterparty @relation(fields: [counterpartyId], references: [id])
+  org Organisation @relation("CustomerGarageOrg", fields: [orgId], references: [id], onDelete: Restrict)
   vehicles     Vehicle[]
 
   @@index([orgId, deletedAt])
@@ -229,6 +233,7 @@ model Vehicle {
   customerGarage       CustomerGarage        @relation(fields: [customerGarageId], references: [id])
   vehicleMake          VehicleMake           @relation(fields: [makeId], references: [id])
   vehicleModel         VehicleModel          @relation(fields: [modelId], references: [id])
+  org Organisation @relation("VehicleOrg", fields: [orgId], references: [id], onDelete: Restrict)
   vehicleNodes         VehicleNode[]
   workOrders           WorkOrder[]
   maintenanceSchedules MaintenanceSchedule[]
@@ -302,6 +307,7 @@ model VehicleNode {
   deletedAt        DateTime?
 
   vehicle Vehicle @relation(fields: [vehicleId], references: [id])
+  org Organisation @relation("VehicleNodeOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, vehicleId, deletedAt])
   @@index([orgId, syncVersion])

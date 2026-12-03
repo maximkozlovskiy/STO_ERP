@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import type { Queue } from 'bullmq';
@@ -41,7 +40,8 @@ import { BankReconciliationService } from './bank-reconciliation.service';
 const DATABASE_URL = testDatabaseUrl();
 const STAMP = Date.now();
 const MARKER = `000 TST single-tx ${STAMP}`;
-const USER = randomUUID();
+// Автор рознесення — справжній працівник: `bank_transactions.createdBy`/`matchedBy` мають FK на employees.
+let USER = '';
 
 let dbAvailable = false;
 let raw: PrismaClient;
@@ -160,6 +160,11 @@ beforeAll(async () => {
   ]);
   bankAccountId = account.id;
   clientId = client.id;
+  const actor = await raw.employee.create({
+    data: { orgId, firstName: 'Тест', lastName: MARKER, role: 'ADMIN', rateScheme: {} },
+    select: { id: true },
+  });
+  USER = actor.id;
   supplierId = supplier.id;
   dbAvailable = true;
 }, 30_000);
@@ -176,6 +181,9 @@ afterAll(async () => {
       .catch(() => undefined);
     await raw.bankAccount
       .updateMany({ where: { orgId, id: bankAccountId }, data: { deletedAt } })
+      .catch(() => undefined);
+    await raw.employee
+      .updateMany({ where: { orgId, id: USER }, data: { deletedAt } })
       .catch(() => undefined);
   }
   await raw.$disconnect().catch(() => undefined);

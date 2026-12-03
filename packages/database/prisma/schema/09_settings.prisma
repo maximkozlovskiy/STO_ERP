@@ -135,6 +135,7 @@ model BranchSettings {
   updatedAt              DateTime @updatedAt
 
   branch GarageBranch @relation(fields: [branchId], references: [id])
+  org Organisation @relation("BranchSettingsOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@map("branch_settings")
 }
@@ -182,6 +183,7 @@ model NotificationChannelConfig {
   deletedAt   DateTime?
 
   branch GarageBranch @relation(fields: [branchId], references: [id])
+  org Organisation @relation("NotificationChannelConfigOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([branchId, channel])
   @@index([orgId, branchId, enabled, priority])
@@ -212,6 +214,7 @@ model NotificationLog {
   isTest            Boolean                    @default(false)
   skipReason        String?
   createdAt         DateTime                   @default(now())
+  org Organisation @relation("NotificationLogOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, createdAt])
   @@index([orgId, eventType, channel])
@@ -238,6 +241,7 @@ model IntegrationLog {
   documentId   String?  @db.Uuid // no-fk: журнал: запис переживає джерело й чиститься за терміном
   error        String? // короткий текст помилки (response body провайдера, truncate 500; без секретів)
   createdAt    DateTime @default(now())
+  org Organisation @relation("IntegrationLogOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, createdAt])
   @@index([orgId, documentType, documentId])
@@ -270,6 +274,7 @@ model DeadLetterJob {
   resolvedAt   DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
+  org Organisation? @relation("DeadLetterJobOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, createdAt])
   @@index([queueName, createdAt])
@@ -293,6 +298,7 @@ model IdempotencyKey {
   responseBody   Json? // тіло закешованої 2xx-відповіді (null у резервації/на fail)
   createdAt      DateTime @default(now())
   expiresAt      DateTime // TTL: старіші purge-иться scheduler-ом
+  org Organisation @relation("IdempotencyKeyOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([orgId, key])
   @@index([expiresAt])

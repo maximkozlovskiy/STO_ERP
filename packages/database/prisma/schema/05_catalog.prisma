@@ -15,6 +15,7 @@ model WorkCategory {
 
   parent                 WorkCategory?          @relation("CategoryHierarchy", fields: [parentId], references: [id])
   children               WorkCategory[]         @relation("CategoryHierarchy")
+  org Organisation @relation("WorkCategoryOrg", fields: [orgId], references: [id], onDelete: Restrict)
   works                  Work[]
   employeeWorkCategories EmployeeWorkCategory[]
 
@@ -39,6 +40,7 @@ model GoodCategory {
 
   parent    GoodCategory?          @relation("GoodCatHierarchy", fields: [parentId], references: [id])
   children  GoodCategory[]         @relation("GoodCatHierarchy")
+  org Organisation @relation("GoodCategoryOrg", fields: [orgId], references: [id], onDelete: Restrict)
   goods     Good[]
   pricingRules PricingRule[]
 
@@ -63,6 +65,7 @@ model Work {
   deletedAt   DateTime?
 
   category       WorkCategory    @relation(fields: [categoryId], references: [id])
+  org Organisation @relation("WorkOrg", fields: [orgId], references: [id], onDelete: Restrict)
   serviceWorks   ServiceWork[]
   workOrderLines WorkOrderLine[]
   invoiceLines   InvoiceLine[]
@@ -84,6 +87,7 @@ model Brand {
   goods        Good[]
   pricingRules PricingRule[]
   synonyms     BrandSynonym[]
+  org Organisation @relation("BrandOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([orgId, name])
   @@index([orgId, deletedAt])
@@ -102,6 +106,7 @@ model BrandSynonym {
   deletedAt   DateTime?
 
   brand Brand @relation(fields: [brandId], references: [id])
+  org Organisation @relation("BrandSynonymOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([orgId, synonym])
   @@index([orgId, brandId, deletedAt])
@@ -130,6 +135,7 @@ model CounterpartyImportMapping {
   deletedAt      DateTime?
 
   counterparty Counterparty @relation(fields: [counterpartyId], references: [id])
+  org Organisation @relation("CounterpartyImportMappingOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, counterpartyId])
   @@map("counterparty_import_mappings")
@@ -184,6 +190,7 @@ model Good {
   replacedInListItems PurchaseListItem[] @relation("PurchaseListItemOriginalGood")
   supplierOfferRequests SupplierOfferRequest[] @relation("SupplierOfferRequestGood")
   matchedSupplierOffers SupplierOffer[] @relation("SupplierOfferMatchedGood")
+  org Organisation @relation("GoodOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([orgId, internalCode])
   @@index([orgId, deletedAt])
@@ -205,6 +212,7 @@ model GoodBarcode {
   createdAt DateTime @default(now())
 
   good Good @relation(fields: [goodId], references: [id], onDelete: Cascade)
+  org Organisation @relation("GoodBarcodeOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, barcode])
   @@index([orgId, goodId])
@@ -227,6 +235,7 @@ model GoodUoM {
 
   good          Good          @relation(fields: [goodId], references: [id], onDelete: Cascade)
   unitOfMeasure UnitOfMeasure @relation(fields: [unitOfMeasureId], references: [id])
+  org Organisation @relation("GoodUoMOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([orgId, goodId, unitOfMeasureId])
   // [orgId,goodId] надлишковий — префікс @@unique([orgId,goodId,unitOfMeasureId]) вище
@@ -259,6 +268,7 @@ model UnitOfMeasure {
   stockMovements      StockMovement[]      @relation("StockMovementUoM")
   workOrderParts      WorkOrderPart[]      @relation("WorkOrderPartUoM")
   invoiceLines        InvoiceLine[]        @relation("InvoiceLineUoM")
+  org Organisation @relation("UnitOfMeasureOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([orgId, shortName])
   @@index([orgId, deletedAt])
@@ -278,6 +288,7 @@ model Service {
 
   serviceWorks ServiceWork[]
   serviceGoods ServiceGood[]
+  org Organisation @relation("ServiceOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, deletedAt])
   @@index([orgId, syncVersion])

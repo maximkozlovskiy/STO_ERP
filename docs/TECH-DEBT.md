@@ -2380,7 +2380,13 @@ instead of rejecting`), окремо — 5 із 5 зелені. `purchase-lists.
    (`provider-upsert-dto.contract.spec.ts`). Канали сповіщень (`UpsertChannelDto.enabled`) — інша модель
    (кілька каналів із пріоритетом), не чіпано.
 
-## 20. FK `orgId` → `organisations` (цілісність посилань, 2026-12-03) — наступний блок
+## 20. FK `orgId` → `organisations` і поля автора (цілісність посилань, 2026-12-03) — ЗАКРИТО
+
+**Закрито 2026-12-03 (блок 2):** міграція `20261203180000_org_and_author_foreign_keys` — 77 FK `orgId`
+→ `organisations` і 15 FK полів автора → `employees` (усі `Restrict`; `idempotency_keys_orgId_fkey` уже
+існував — тепер оголошений у схемі, шум `check-schema-drift.py` прибрано). Гейт перевіряє будь-яке
+`String @db.Uuid`, виняток `orgId` знято. Сироти ledger (2 рухи неіснуючої організації, 4 проводки з
+вигаданим автором) прибрано з тригером, вимкненим лише на час прибирання. Нижче — історія рішення.
 
 Аудит цілісності 2026-12-03 закрив 40 полів-посилань без FK (міграція
 `20261203120000_reference_foreign_keys`, гейт `scripts/check-db-references.py`). Лишилось `orgId`:

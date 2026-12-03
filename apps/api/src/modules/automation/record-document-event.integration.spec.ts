@@ -12,8 +12,8 @@ import { recordDocumentEvent } from './record-document-event';
  * лишає події, коміт лишає рівно одну. Юніт-спеки перевіряють, що сервіси передають `tx`; тут —
  * що сама таблиця й клієнт (через tenant-guard, як у prisma.service) поводяться як обіцяно.
  *
- * Організація — випадковий uuid (у `domain_events` немає FK на організацію); рядки прибираються
- * в `afterAll` за цим orgId. Без БД — SKIP (у CI з REQUIRE_DB=1 — падіння).
+ * Організація — справжній рядок `organisations` (FK `domain_events_orgId_fkey`, 2026-12-03); події й
+ * організація прибираються в `afterAll` — спершу події, потім організація. Без БД — SKIP (у CI з REQUIRE_DB=1 — падіння).
  */
 const ORG = randomUUID();
 const DOC = randomUUID();
@@ -29,6 +29,9 @@ beforeAll(async () => {
     await raw.$queryRaw`SELECT 1 FROM domain_events LIMIT 1`;
     guarded = withTenantGuard(raw) as PrismaClient;
     dbAvailable = true;
+    await raw.organisation.create({
+      data: { id: ORG, orgId: ORG, name: '000 TST record-document-event' },
+    });
   } catch {
     dbAvailable = false;
     handleDbUnavailable('підключення або таблиця domain_events недоступні');
@@ -38,6 +41,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (raw && dbAvailable) {
     await raw.domainEvent.deleteMany({ where: { orgId: ORG } }).catch(() => undefined);
+    await raw.organisation.deleteMany({ where: { id: ORG } }).catch(() => undefined);
   }
   await raw?.$disconnect().catch(() => undefined);
 });

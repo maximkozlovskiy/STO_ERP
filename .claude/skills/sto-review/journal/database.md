@@ -14,6 +14,15 @@
 **Фікс:** `taxRate.findFirst({ id, orgId })` → 400 `err.settings.taxRateNotFound`; два кейси в
 `settings.contract.spec.ts` (своя ставка → 200, чужа → 400 без запису; мутацію перевірено). **Severity:** IMPORTANT (tenant).
 
+### 2026-12-03 — Блок 2: `orgId` і поля автора без FK; тести з вигаданими id (§6)
+
+**Сигнал:** гейт пропускав `createdBy`/`paidBy`… (назва без `Id`) і мав виняток `orgId`. У dev-базі
+автори не-працівники: `bank_transactions.createdBy` 35, `settlement_transactions.createdBy` 4 — від
+`bank-reconciliation.single-tx.integration.spec.ts` (`USER = randomUUID()`); 2 рухи складу неіснуючої
+організації. **Grep:** `python scripts/check-db-references.py` (тепер — будь-яке `String @db.Uuid`).
+**Фікс:** 91 FK (`20261203180000_org_and_author_foreign_keys`), ledger-сироти — між DISABLE/ENABLE
+TRIGGER; тести створюють справжні організацію й працівника. **Severity:** IMPORTANT (data integrity).
+
 ### 2026-12-03 — 79 полів-посилань без FK: soft delete не тримав цілісність (§6)
 
 **Сигнал:** аудит на питання власника. SQL по dev-базі: `calendar_slots.employeeId` 170,

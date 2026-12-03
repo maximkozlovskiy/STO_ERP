@@ -45,6 +45,7 @@ model SupplierConnection {
   catalogItems   SupplierCatalogItem[]
   supplierOrders SupplierOrder[]
   offeredListItems PurchaseListItem[] @relation("PurchaseListItemOfferConnection")
+  org Organisation @relation("SupplierConnectionOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, enabled, deletedAt])
   @@index([orgId, syncVersion])
@@ -66,6 +67,8 @@ model SupplierOfferBatch {
   deletedAt   DateTime?
 
   requests SupplierOfferRequest[]
+  org Organisation @relation("SupplierOfferBatchOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  requestedByEmployee Employee? @relation("SupplierOfferBatchRequestedBy", fields: [requestedBy], references: [id], onDelete: Restrict)
 
   @@index([orgId, createdAt])
   @@index([orgId, syncVersion])
@@ -107,6 +110,7 @@ model SupplierOfferRequest {
   cachedCopies SupplierOfferRequest[] @relation("SupplierOfferRequestCacheOf")
   good Good? @relation("SupplierOfferRequestGood", fields: [goodId], references: [id], onDelete: SetNull)
   purchaseListItem PurchaseListItem? @relation("SupplierOfferRequestPurchaseListItem", fields: [purchaseListItemId], references: [id], onDelete: SetNull)
+  org Organisation @relation("SupplierOfferRequestOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@index([orgId, batchId, status])
   // Пропозиції позиції (`GET /purchase-list-items/:id/offers`, вибір пропозиції): без індексу — повний скан
   // таблиці з видаленими за retention рядками; EXPLAIN на 450 тис. рядків — 25 мс → 0.09 мс (optimize 2026-10-18).
@@ -153,6 +157,7 @@ model SupplierOffer {
   request    SupplierOfferRequest @relation(fields: [requestId], references: [id])
   connection SupplierConnection   @relation(fields: [connectionId], references: [id])
   matchedGood Good? @relation("SupplierOfferMatchedGood", fields: [matchedGoodId], references: [id], onDelete: SetNull)
+  org Organisation @relation("SupplierOfferOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, requestId])
   @@index([orgId, connectionId, articleNormalized])
@@ -185,6 +190,7 @@ model SupplierCatalogItem {
   deletedAt         DateTime?
 
   connection SupplierConnection @relation(fields: [connectionId], references: [id])
+  org Organisation @relation("SupplierCatalogItemOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([connectionId, supplierItemId])
   @@index([orgId, connectionId, articleNormalized])
@@ -220,6 +226,7 @@ model SupplierOrder {
 
   purchaseOrder PurchaseOrder       @relation(fields: [purchaseOrderId], references: [id])
   connection    SupplierConnection  @relation(fields: [connectionId], references: [id])
+  org Organisation @relation("SupplierOrderOrg", fields: [orgId], references: [id], onDelete: Restrict)
   lines         SupplierOrderLine[]
 
   @@index([orgId, purchaseOrderId])
@@ -252,6 +259,7 @@ model SupplierOrderLine {
 
   supplierOrder SupplierOrder @relation(fields: [supplierOrderId], references: [id])
   good          Good          @relation(fields: [goodId], references: [id])
+  org Organisation @relation("SupplierOrderLineOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, supplierOrderId])
   @@index([orgId, syncVersion])

@@ -13,6 +13,7 @@ model StockItem {
 
   good      Good      @relation(fields: [goodId], references: [id])
   warehouse Warehouse @relation(fields: [warehouseId], references: [id])
+  org Organisation @relation("StockItemOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([orgId, goodId, warehouseId])
   // [orgId,warehouseId] надлишковий — префікс [orgId,warehouseId,deletedAt] нижче
@@ -43,6 +44,8 @@ model StockMovement {
   batch         StockBatch?    @relation("BatchMovements", fields: [batchId], references: [id])
   sourceBatch   StockBatch?    @relation("BatchSource")
   unitOfMeasure UnitOfMeasure? @relation("StockMovementUoM", fields: [unitOfMeasureId], references: [id])
+  org Organisation @relation("StockMovementOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  createdByEmployee Employee? @relation("StockMovementCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
 
   @@index([orgId, goodId, warehouseId])
   @@index([orgId, warehouseId, createdAt])
@@ -85,6 +88,7 @@ model StockBatch {
 
   // [orgId,goodId,warehouseId,isActive] надлишковий — префікс 5-колонкового індексу нижче
   priceHistory PriceHistory[] @relation("PriceHistoryBatch")
+  org Organisation @relation("StockBatchOrg", fields: [orgId], references: [id], onDelete: Restrict)
   @@index([orgId, warehouseId, isActive, createdAt])
   @@index([orgId, goodId, expiryDate])
   @@index([orgId, syncVersion])
@@ -117,6 +121,8 @@ model BatchConsumption {
 
   batch StockBatch @relation(fields: [batchId], references: [id])
   good Good @relation("BatchConsumptionGood", fields: [goodId], references: [id], onDelete: Restrict)
+  org Organisation @relation("BatchConsumptionOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  createdByEmployee Employee? @relation("BatchConsumptionCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
 
   // [orgId,batchId] надлишковий — префікс [orgId,batchId,createdAt] нижче
   @@index([orgId, documentType, documentId])
@@ -150,6 +156,7 @@ model PricingRule {
   category     GoodCategory?     @relation(fields: [goodCategoryId], references: [id])
   brand        Brand?            @relation(fields: [brandId], references: [id])
   supplier     Counterparty?     @relation("PricingRuleSupplier", fields: [supplierId], references: [id])
+  org Organisation @relation("PricingRuleOrg", fields: [orgId], references: [id], onDelete: Restrict)
   tiers        PricingRuleTier[]
   goods        PricingRuleGood[]
   priceHistory PriceHistory[]
@@ -174,6 +181,7 @@ model PricingRuleGood {
 
   pricingRule PricingRule @relation(fields: [pricingRuleId], references: [id], onDelete: Cascade)
   good        Good        @relation(fields: [goodId], references: [id], onDelete: Cascade)
+  org Organisation @relation("PricingRuleGoodOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@unique([pricingRuleId, goodId])
   @@index([orgId, goodId])
@@ -211,6 +219,8 @@ model PriceHistory {
   good        Good         @relation(fields: [goodId], references: [id])
   pricingRule PricingRule? @relation(fields: [pricingRuleId], references: [id])
   batch StockBatch? @relation("PriceHistoryBatch", fields: [batchId], references: [id], onDelete: SetNull)
+  org Organisation @relation("PriceHistoryOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  createdByEmployee Employee? @relation("PriceHistoryCreatedBy", fields: [createdBy], references: [id], onDelete: Restrict)
 
   @@index([orgId, goodId, createdAt])
   @@map("price_history")
@@ -259,6 +269,7 @@ model PurchaseOrder {
   warehouse        Warehouse             @relation(fields: [warehouseId], references: [id])
   contract         CounterpartyContract? @relation(fields: [contractId], references: [id])
   currency         Currency?             @relation("PurchaseOrderCurrency", fields: [currencyId], references: [id])
+  org Organisation @relation("PurchaseOrderOrg", fields: [orgId], references: [id], onDelete: Restrict)
   lines            PurchaseOrderLine[]
   supplierPayments SupplierPayment[]
   stockDocuments   StockDocument[]
@@ -297,6 +308,7 @@ model PurchaseOrderLine {
   purchaseOrder PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id])
   good          Good           @relation(fields: [goodId], references: [id])
   unitOfMeasure UnitOfMeasure? @relation("POLineUoM", fields: [unitOfMeasureId], references: [id])
+  org Organisation @relation("PurchaseOrderLineOrg", fields: [orgId], references: [id], onDelete: Restrict)
   stockBatches  StockBatch[]
 
   @@index([purchaseOrderId, deletedAt])
@@ -326,6 +338,7 @@ model PurchaseList {
   warehouse  Warehouse?         @relation(fields: [warehouseId], references: [id])
   mergedInto PurchaseList?      @relation("PurchaseListMerge", fields: [mergedIntoId], references: [id])
   mergedFrom PurchaseList[]     @relation("PurchaseListMerge")
+  org Organisation @relation("PurchaseListOrg", fields: [orgId], references: [id], onDelete: Restrict)
   items      PurchaseListItem[]
 
   @@index([orgId, status, deletedAt, createdAt])
@@ -393,6 +406,7 @@ model PurchaseListItem {
   offerConnection SupplierConnection? @relation("PurchaseListItemOfferConnection", fields: [offerConnectionId], references: [id], onDelete: SetNull)
   originalGood Good? @relation("PurchaseListItemOriginalGood", fields: [originalGoodId], references: [id], onDelete: SetNull)
   offerRequests SupplierOfferRequest[] @relation("SupplierOfferRequestPurchaseListItem")
+  org Organisation @relation("PurchaseListItemOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, listId, deletedAt])
   @@index([orgId, status, deletedAt, createdAt])
@@ -423,6 +437,7 @@ model SupplierReturn {
   supplier      Counterparty         @relation(fields: [supplierId], references: [id])
   warehouse     Warehouse            @relation(fields: [warehouseId], references: [id])
   purchaseOrder PurchaseOrder?       @relation(fields: [purchaseOrderId], references: [id])
+  org Organisation @relation("SupplierReturnOrg", fields: [orgId], references: [id], onDelete: Restrict)
   lines         SupplierReturnLine[]
 
   @@index([orgId, status, deletedAt, createdAt])
@@ -450,6 +465,7 @@ model SupplierReturnLine {
   supplierReturn SupplierReturn @relation(fields: [supplierReturnId], references: [id])
   good           Good           @relation(fields: [goodId], references: [id])
   unitOfMeasure  UnitOfMeasure? @relation("SupplierReturnLineUoM", fields: [unitOfMeasureId], references: [id])
+  org Organisation @relation("SupplierReturnLineOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([supplierReturnId, deletedAt])
   @@index([orgId, syncVersion])
@@ -493,6 +509,7 @@ model SupplierPayment {
   // Рядок банківської виписки, яким цю оплату підтверджено (BR-BANK-027/028); 1:1.
   bankTransaction       BankTransaction? @relation("BankTransactionSupplierPayment")
   originBankTransaction BankTransaction? @relation("SupplierPaymentOriginRow", fields: [originBankTransactionId], references: [id])
+  org Organisation @relation("SupplierPaymentOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   // +createdAt: дефолтний unfiltered list сортує createdAt desc → covering (як решта документів)
   @@index([orgId, deletedAt, createdAt])
@@ -530,6 +547,8 @@ model StockDocument {
   warehouse       Warehouse           @relation("SourceWarehouse", fields: [warehouseId], references: [id])
   targetWarehouse Warehouse?          @relation("TargetWarehouse", fields: [targetWarehouseId], references: [id])
   purchaseOrder   PurchaseOrder?      @relation(fields: [purchaseOrderId], references: [id])
+  org Organisation @relation("StockDocumentOrg", fields: [orgId], references: [id], onDelete: Restrict)
+  confirmedByEmployee Employee? @relation("StockDocumentConfirmedBy", fields: [confirmedBy], references: [id], onDelete: Restrict)
   lines           StockDocumentLine[]
 
   @@index([orgId, status, deletedAt, createdAt])
@@ -558,6 +577,7 @@ model StockDocumentLine {
   stockDocument StockDocument  @relation(fields: [stockDocumentId], references: [id])
   good          Good           @relation(fields: [goodId], references: [id])
   unitOfMeasure UnitOfMeasure? @relation("SDLineUoM", fields: [unitOfMeasureId], references: [id])
+  org Organisation @relation("StockDocumentLineOrg", fields: [orgId], references: [id], onDelete: Restrict)
 
   @@index([orgId, stockDocumentId, deletedAt])
   @@index([orgId, syncVersion])
