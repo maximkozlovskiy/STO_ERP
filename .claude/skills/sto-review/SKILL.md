@@ -197,7 +197,7 @@ done
 | §1           | цей файл, Крок 1                                | `journal/ts.md`          |
 | §2           | `sections/security.md`                          | `journal/security.md`    |
 | §3, §8       | `sections/web.md` + `sections/web-documents.md` | `journal/web.md`         |
-| §4, §5, §13  | `sections/api.md`                               | `journal/api.md`         |
+| §4, §5, §13  | `sections/api.md` + `sections/api-contract.md`  | `journal/api.md`         |
 | §6, §9       | `sections/database.md`                          | `journal/database.md`    |
 | §7, §10, §11 | `sections/perf-queue.md`                        | `journal/perf-queue.md`  |
 

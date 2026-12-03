@@ -28,7 +28,7 @@ model: opus
 
 - `.claude/skills/sto-dev/SKILL.md` + потрібні `sections/*.md`; `sto-backend` / `sto-web` за типом.
 - Чекліст tester-а для свого типу змін: `.claude/skills/sto-tester/sections/s1-3-frontend.md`,
-  `s1-7-a11y-i18n.md`, `s1-2-api-quality.md`; review: `.claude/skills/sto-review/sections/api.md`,
+  `s1-7-a11y-i18n.md`, `s1-2-api-quality.md`; review: `.claude/skills/sto-review/sections/api.md` + `api-contract.md`,
   `web.md`, `security.md`.
 - `docs/GOTCHAS.md`: tenant-guard (`orgId` у `where` будь-якого `deleteMany/updateMany`), Київ/DST
   (`kyivOffsetMs`, ніколи `+03:00`), `field: { not: x }` відкидає NULL, вкладені модалки й Escape
