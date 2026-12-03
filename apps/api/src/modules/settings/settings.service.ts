@@ -815,6 +815,11 @@ export class SettingsService {
     dto: { name: string; rate: number; isDefault?: boolean; isActive?: boolean },
     userId?: string,
   ) {
+    // Ставка за замовчуванням не буває вимкненою (assertNotDefaultTaxRate) — і при створенні теж.
+    if (dto.isDefault && dto.isActive === false)
+      throw new BadRequestException(
+        translateError('err.settings.defaultTaxRateUndeletable', getLocale()),
+      );
     // When isDefault=true: atomically unset previous defaults in the same orgId scope.
     // No unique index on [orgId, isDefault] in schema → multiple defaults possible without this;
     // getDefaultTaxRate() would return a non-deterministic row.
@@ -950,7 +955,9 @@ export class SettingsService {
               name: dto.name ?? undefined,
               rate: dto.rate ?? undefined,
               isDefault: true,
-              isActive: dto.isActive ?? undefined,
+              // Ставка за замовчуванням завжди активна: isActive=false відсічено вище, а вимкнену
+              // ставку, яку роблять типовою, вмикаємо — інакше getDefaultVatRate її не знайде.
+              isActive: true,
             },
           });
           if (result.count === 0)

@@ -62,6 +62,7 @@ export default function TaxRatesTab() {
         body: JSON.stringify({ isActive: !tr.isActive }),
       });
       setTaxRates(prev => prev.map(r => (r.id === updated.id ? { ...r, ...updated } : r)));
+      setError('');
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t('common.error'));
     }
@@ -73,6 +74,7 @@ export default function TaxRatesTab() {
     try {
       await apiFetch(`/settings/tax-rates/${id}`, { method: 'DELETE' });
       setTaxRates(prev => prev.filter(r => r.id !== id));
+      setError('');
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t('common.error'));
     }

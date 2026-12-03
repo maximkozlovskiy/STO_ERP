@@ -1187,7 +1187,7 @@ export const en: Record<string, string> = {
   'err.settings.workEndAfterStart': 'The work end time must be after the start time',
   'err.settings.configNotFound': 'Configuration not found',
   'err.settings.taxRateNotFound': 'VAT rate not found',
-  'err.settings.defaultTaxRateUndeletable': 'The default rate cannot be deleted',
+  'err.settings.defaultTaxRateUndeletable': 'The default rate cannot be deleted or deactivated',
   'err.settings.taxRateInUse':
     'The {{rate}} % rate is already used in documents — its value cannot be changed. Add a new rate and deactivate this one',
   'err.settings.organisationNotFound': 'Organisation not found',

@@ -1165,7 +1165,7 @@ export const uk: Record<string, string> = {
   'err.settings.workEndAfterStart': 'Час кінця роботи повинен бути після часу початку',
   'err.settings.configNotFound': 'Конфігурацію не знайдено',
   'err.settings.taxRateNotFound': 'Ставку ПДВ не знайдено',
-  'err.settings.defaultTaxRateUndeletable': 'Не можна видалити ставку за замовчуванням',
+  'err.settings.defaultTaxRateUndeletable': 'Ставку за замовчуванням не можна видалити чи вимкнути',
   'err.settings.taxRateInUse':
     'Ставку {{rate}} % уже застосовано в документах — її число не змінюється. Додайте нову ставку, а цю вимкніть',
   'err.settings.organisationNotFound': 'Організацію не знайдено',

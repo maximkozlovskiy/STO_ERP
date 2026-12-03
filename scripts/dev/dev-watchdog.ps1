@@ -118,6 +118,10 @@ function Get-ServerRoot([int]$procId) {
   while ($cur) {
     $parent = $all[[int]$cur.ParentProcessId]
     if (-not $parent) { break }
+    # ParentProcessId мертвого батька Windows віддає новому процесу з тим самим PID (сирота з
+    # закритого Git Bash — саме випадок Stop-Duplicates). Справжній батько старший за дитину;
+    # молодший «батько» — чужий процес, і taskkill /T від нього зніс би чуже дерево.
+    if ($parent.CreationDate -and $cur.CreationDate -and $parent.CreationDate -gt $cur.CreationDate) { break }
     if ($parent.CommandLine -notmatch 'pnpm|nest|next') { break }
     $root = [int]$parent.ProcessId
     $cur = $parent

@@ -27,8 +27,10 @@ describe('SettingsService — ставка ПДВ за замовчування�
       findFirst: ReturnType<typeof vi.fn>;
       findFirstOrThrow: ReturnType<typeof vi.fn>;
       updateMany: ReturnType<typeof vi.fn>;
+      create: ReturnType<typeof vi.fn>;
     };
     organisationSettings: { findFirst: ReturnType<typeof vi.fn> };
+    $transaction: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {
@@ -50,10 +52,12 @@ describe('SettingsService — ставка ПДВ за замовчування�
           isActive: false,
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        create: vi.fn(),
       },
       organisationSettings: {
         findFirst: vi.fn().mockResolvedValue({ defaultVatRateId: SETTINGS_DEFAULT }),
       },
+      $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
     };
     const module = await Test.createTestingModule({
       providers: [
@@ -78,7 +82,7 @@ describe('SettingsService — ставка ПДВ за замовчування�
     const err = await service.deleteTaxRate(ORG, SETTINGS_DEFAULT).catch((e: unknown) => e);
 
     expect(err).toBeInstanceOf(BadRequestException);
-    expect((err as Error).message).toBe('Не можна видалити ставку за замовчуванням');
+    expect((err as Error).message).toBe('Ставку за замовчуванням не можна видалити чи вимкнути');
     expect(prisma.taxRate.updateMany).not.toHaveBeenCalled();
   });
 
@@ -105,6 +109,26 @@ describe('SettingsService — ставка ПДВ за замовчування�
     await service.updateTaxRate(ORG, 'tax-0', { isActive: false });
 
     expect(prisma.taxRate.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  // Мутація: прибрати перевірку в createTaxRate → create викликано з isDefault=true, isActive=false.
+  it('створити ставку за замовчуванням одразу вимкненою → 400, запису немає', async () => {
+    const err = await service
+      .createTaxRate(ORG, { name: 'ПДВ 14%', rate: 14, isDefault: true, isActive: false })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect(prisma.taxRate.create).not.toHaveBeenCalled();
+  });
+
+  // Мутація: `isActive: dto.isActive ?? undefined` у гілці isDefault → вимкнена ставка стає типовою.
+  it('зробити вимкнену ставку типовою (isDefault=true) → її вмикає той самий запис', async () => {
+    await service.updateTaxRate(ORG, 'tax-0', { isDefault: true });
+
+    expect(prisma.taxRate.updateMany).toHaveBeenLastCalledWith({
+      where: { id: 'tax-0', orgId: ORG },
+      data: expect.objectContaining({ isDefault: true, isActive: true }),
+    });
   });
 
   it('PATCH налаштувань шукає ставку лише серед активних своєї організації', async () => {
