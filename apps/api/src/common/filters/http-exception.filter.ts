@@ -20,8 +20,7 @@ import { getLocale } from '../tenant/tenant-context';
  *
  * Очікувана клієнтська поведінка: 4xx (400 для bad input, 404 для not-found,
  * 409 для конфлікту унікальності) — БЕЗ відправки у Sentry.
- */
-/**
+ *
  * Prisma error code → HTTP-статус + i18n-KEY (+params). Локалізується у catch() через translateError
  * (getLocale з tenant-ALS). Без мапінгу `findFirst({where:{id:'not-uuid'}})` → P2023 → 500 + Sentry-шум.
  */

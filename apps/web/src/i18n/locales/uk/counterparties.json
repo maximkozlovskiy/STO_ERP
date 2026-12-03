@@ -78,8 +78,6 @@
   "statusesTab": {
     "description": "Кастомні мітки контрагентів (VIP, Постійний, Проблемний, Чорний список)",
     "addStatus": "Статус",
-    "showDeleted": "Показати видалені",
-    "hideDeleted": "Сховати видалені",
     "colName": "Назва статусу",
     "colCounterparties": "Контрагентів",
     "activeCount": "{{count}} активних",

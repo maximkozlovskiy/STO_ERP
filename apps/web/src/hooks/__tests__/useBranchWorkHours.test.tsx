@@ -9,7 +9,11 @@ import { vi, it, expect, describe, beforeEach } from 'vitest';
 const apiFetchMock = vi.fn();
 vi.mock('@/lib/api-client', () => ({ apiFetch: (...a: unknown[]) => apiFetchMock(...a) }));
 
-import { useBranchWorkHours, useBranchWorkHoursQuery } from '../useBranchWorkHours';
+import {
+  useBranchesWorkHours,
+  useBranchWorkHours,
+  useBranchWorkHoursQuery,
+} from '../useBranchWorkHours';
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -78,5 +82,34 @@ describe('useBranchWorkHoursQuery — години філії лише післ�
     const { result } = renderHook(() => useBranchWorkHoursQuery(null), { wrapper });
     expect(result.current).toBeNull();
     expect(apiFetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('useBranchesWorkHours — години філій підйомників у «Дні» (BR-CAL-011)', () => {
+  beforeEach(() => {
+    apiFetchMock.mockReset();
+  });
+
+  // Регресія review 2026-12-03: вбудований `combine` TanStack викликає щорендер, а `Map` його
+  // структурне порівняння не зберігає — нова мапа щорендеру перераховувала `loadByLift` у «Дні».
+  it('та сама мапа між рендерами, доки відповіді ті самі', async () => {
+    apiFetchMock.mockResolvedValue({ workStartHour: 9, workEndHour: 18 });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const stable = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const ids = ['b2', 'b1', 'b2'];
+    const { result, rerender } = renderHook(() => useBranchesWorkHours(ids), { wrapper: stable });
+    await waitFor(() => expect(result.current.size).toBe(2));
+    expect(result.current.get('b1')).toEqual({
+      startHour: 9,
+      endHour: 18,
+      workDays: [1, 2, 3, 4, 5],
+    });
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+
+    const first = result.current;
+    rerender();
+    expect(result.current).toBe(first);
   });
 });

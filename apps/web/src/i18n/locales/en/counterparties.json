@@ -78,8 +78,6 @@
   "statusesTab": {
     "description": "Custom counterparty labels (VIP, Regular, Problematic, Blacklist)",
     "addStatus": "Status",
-    "showDeleted": "Show deleted",
-    "hideDeleted": "Hide deleted",
     "colName": "Status name",
     "colCounterparties": "Counterparties",
     "activeCount": "{{count}} active",

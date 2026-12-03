@@ -37,12 +37,6 @@ const noop = () => {};
  * планувальнику (вісь часу — вертикальна, `useCalendarState` рахує її від `hoursTrackRef`);
  * перетягування вбік — на інший підйомник.
  */
-/**
- * Вид «День», режим «Години × підйомники» (BR-CAL-014): рядки — години, колонки — підйомники,
- * ліворуч — колонка «Задачі». Ті самі записи, малювання, перетягування й зміна меж, що в
- * планувальнику (вісь часу — вертикальна, `useCalendarState` рахує її від `hoursTrackRef`);
- * перетягування вбік — на інший підйомник.
- */
 export function CalendarDayGridHours({ state, tasks = NO_TASKS, onOpenTask = noop }: Props) {
   const { t } = useTranslation('calendar');
   const { loadByLift, laneData } = useLiftLanes(state);

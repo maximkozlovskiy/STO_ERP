@@ -24,15 +24,22 @@ function controllers(dir: string): string[] {
   return out;
 }
 
-/** Блоки декораторів над кожним `@Post('…restore')`: від нього до першого рядка, що не декоратор. */
+/**
+ * Декоратори кожного `@Post('…restore')` — уся група над методом: вгору до порожнього рядка чи
+ * кінця попереднього члена, вниз до сигнатури методу. Багаторядковий декоратор (`@ApiOperation({…})`)
+ * групу не обриває: інакше `@ApiResponse` під ним сторож не бачив (так було з брендами).
+ */
 function restoreBlocks(source: string): string[][] {
   const lines = source.split(/\r?\n/).map(l => l.trim());
+  const isSignature = (l: string) => !l.startsWith('@') && /^(?:async\s+)?\w+\s*\(/.test(l);
   const blocks: string[][] = [];
   lines.forEach((line, i) => {
     if (!/^@Post\(\s*['"][^'"]*restore['"]\s*\)/.test(line)) return;
-    const block = [line];
-    for (let j = i + 1; j < lines.length && lines[j]!.startsWith('@'); j++) block.push(lines[j]!);
-    blocks.push(block);
+    let from = i;
+    while (from > 0 && lines[from - 1] !== '' && !/[{};]$/.test(lines[from - 1]!)) from--;
+    let to = i;
+    while (to + 1 < lines.length && !isSignature(lines[to + 1]!)) to++;
+    blocks.push(lines.slice(from, to + 1));
   });
   return blocks;
 }
@@ -53,9 +60,9 @@ describe('POST …/restore відповідає 200', () => {
       .filter(
         ({ block }) =>
           !block.some(l => /^@HttpCode\(\s*HttpStatus\.OK\s*\)/.test(l)) ||
-          block.some(l => /^@ApiResponse\(.*status:\s*201/.test(l)),
+          /@ApiResponse\([^@]*status:\s*201/.test(block.join(' ')),
       )
-      .map(({ file, block }) => `${file}: ${block[0]}`);
+      .map(({ file, block }) => `${file}: ${block.find(l => l.startsWith('@Post')) ?? ''}`);
     expect(offenders).toEqual([]);
   });
 });

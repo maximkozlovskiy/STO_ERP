@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
-import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
+import { useQueries, useQuery, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { DEFAULT_WORK_DAYS } from '@sto/shared';
 import {
@@ -127,18 +127,26 @@ export function useBranchesWorkHours(
   branchIds: readonly string[],
 ): ReadonlyMap<string, WorkHoursWindow> {
   const ids = useMemo(() => [...new Set(branchIds)].sort(), [branchIds]);
+  // `combine` — стабільним посиланням: вбудований TanStack викликає щорендер, а `replaceEqualDeep`
+  // `Map` не порівнює (лише масиви й прості об'єкти) — нова мапа щорендеру перераховувала б усе,
+  // що від неї залежить (`loadByLift` у «Дні»).
+  const combine = useCallback(
+    (results: UseQueryResult<WorkHoursWindow>[]): ReadonlyMap<string, WorkHoursWindow> => {
+      const map = new Map<string, WorkHoursWindow>();
+      results.forEach((r, i) => {
+        const id = ids[i];
+        if (id && r.data) map.set(id, r.data);
+      });
+      return map;
+    },
+    [ids],
+  );
   return useQueries({
     queries: ids.map(id => ({
       queryKey: workHoursKeys.branch(id),
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchWorkHours(id, signal),
       staleTime: 60_000,
     })),
-    combine: results => {
-      const map = new Map<string, WorkHoursWindow>();
-      results.forEach((r, i) => {
-        if (r.data) map.set(ids[i], r.data);
-      });
-      return map;
-    },
+    combine,
   });
 }
