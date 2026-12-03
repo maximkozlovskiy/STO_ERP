@@ -4,6 +4,21 @@
 
 ---
 
+## [2026-12-03] Два `nest --watch` на один `dist/` → API «падає щогодини»; новий код сторожа не підхоплюється
+
+Повний E2E двічі зламався посеред прогону (`ECONNREFUSED 127.0.0.1:3000`). Причина — поруч зі сторожевим
+API жив другий `pnpm --filter @sto/api dev`, запущений із Git Bash (батько-термінал уже закритий). Поки
+порт тримав один, сторож нічого не бачив; на зміні коду обидва спостерігачі перезбирали той самий `dist/`
+і перезапускались наввипередки — `EADDRINUSE`, «порт 3000 не слухає», перезапуск (16:36, 18:01, 19:01,
+20:02). Сторож тепер зупиняє дерево-дубль, лишаючи те, що тримає порт (`Stop-Duplicates`). Перевірка:
+`Get-CimInstance Win32_Process | ? CommandLine -match 'nest\.js"? start --watch'` — має бути ОДИН.
+Друге: `Stop-ScheduledTask 'STO Dev Servers'` вбиває лише `conhost`, а `powershell` сторожа живе далі й
+тримає mutex — нова версія `dev-watchdog.ps1` не стартує. Оновлення скрипта: зупинити сам процес сторожа
+(`… CommandLine -match 'dev-watchdog\.ps1'` → `Stop-Process`, без `/T`, сервери лишаються) і
+`Start-ScheduledTask`.
+
+---
+
 ## [2026-12-03] Prisma 7 `migrate deploy` виконує міграцію БЕЗ транзакції
 
 Перевірено на scratch-базі (Prisma 7.10.1): міграція `DISABLE TRIGGER; DELETE; <збій>; ENABLE TRIGGER`

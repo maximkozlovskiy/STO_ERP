@@ -23,6 +23,9 @@
 #     заново. Так лікується, зокрема, «усі сторінки 500» після зіпсованого кешу Tailwind (GOTCHAS
 #     2026-10-30) і завислий після сну процес.
 #  4. Після запуску сервер має -GraceSec секунд на першу компіляцію — у цей час його не чіпають.
+#  5. Порт здоровий, але поруч живе ДРУГИЙ dev-процес того ж сервера (`nest --watch`, запущений
+#     вручну чи кимось ще) → зупиняє дерево-дубль, лишаючи те, що тримає порт: два спостерігачі на
+#     один dist/ перезапускаються наввипередки й валять сервер на першій зміні коду.
 #
 # Межі: чіпає ЛИШЕ порти 3000 і 3001. :3002 (Playwright), :3010/:3012 (агенти) — ніколи.
 param(
@@ -142,6 +145,41 @@ function Stop-Server($svc) {
   $st.RootPid = 0
 }
 
+# Дубль dev-сервера: другий `nest --watch` / `next dev` того ж сервісу, що не є предком власника порту.
+# 2026-12-03: поруч зі сторожевим API жив другий, запущений з Git Bash. Поки порт тримав один, сторож
+# нічого не бачив; на зміні коду обидва спостерігачі перезбирали той самий dist/ і перезапускались
+# наввипередки (EADDRINUSE, «порт не слухає» щогодини) — повний E2E падав посеред прогону.
+# Лишаємо дерево, яке тримає порт; решту зупиняємо.
+function Stop-Duplicates($svc) {
+  $owners = @(Get-NetTCPConnection -LocalPort $svc.Port -State Listen -ErrorAction SilentlyContinue |
+    ForEach-Object { [int]$_.OwningProcess } | Select-Object -Unique)
+  if ($owners.Count -eq 0) { return }
+  $all = @{}
+  Get-CimInstance Win32_Process | ForEach-Object { $all[[int]$_.ProcessId] = $_ }
+  # Власник порту і всі його предки — це дерево, що обслуговує порт.
+  $serving = @{}
+  foreach ($o in $owners) {
+    $cur = $o
+    for ($i = 0; $i -lt 32 -and $all.ContainsKey($cur) -and -not $serving.ContainsKey($cur); $i++) {
+      $serving[$cur] = $true
+      $cur = [int]$all[$cur].ParentProcessId
+    }
+  }
+  $repoRe = [regex]::Escape($repo)
+  $dupRoots = @($all.Values |
+    Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -match $svc.Signature -and
+      ($_.CommandLine -match $repoRe -or $_.CommandLine -match 'pnpm') -and
+      -not $serving.ContainsKey([int]$_.ProcessId) } |
+    ForEach-Object { Get-ServerRoot ([int]$_.ProcessId) } |
+    Where-Object { -not $serving.ContainsKey([int]$_) } | Select-Object -Unique)
+  foreach ($p in $dupRoots) {
+    if ($DryRun) { Write-Log "[$($svc.Name)] зупинив би дубль dev-сервера, дерево PID $p"; continue }
+    cmd /c "taskkill /T /F /PID $p >nul 2>&1"
+    Write-Log "[$($svc.Name)] дубль dev-сервера (порт тримає інше дерево) — зупинено дерево PID $p"
+    if ($state[$svc.Name].RootPid -eq $p) { $state[$svc.Name].RootPid = 0 }
+  }
+}
+
 function Start-Server($svc) {
   $st = $state[$svc.Name]
   if ($DryRun) { Write-Log "[$($svc.Name)] запустив би pnpm --filter $($svc.Filter) dev"; return }
@@ -194,6 +232,7 @@ function Invoke-Pass {
     if (Test-Health $svc.Health) {
       if ($st.Fails -gt 0) { Write-Log "[$($svc.Name)] знову відповідає" }
       $st.Fails = 0
+      if (-not $inGrace) { Stop-Duplicates $svc }
       continue
     }
     if ($inGrace) { continue }
