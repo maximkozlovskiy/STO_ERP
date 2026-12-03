@@ -98,8 +98,8 @@ export function CalendarDayGridHours({ state, tasks = NO_TASKS, onOpenTask = noo
                 <LiftInfo
                   key={lift.id}
                   lift={lift}
-                  loadHours={loadByLift.get(lift.id) ?? 0}
-                  totalHours={totalHours}
+                  loadHours={loadByLift.get(lift.id)?.booked ?? 0}
+                  totalHours={loadByLift.get(lift.id)?.total ?? totalHours}
                   next={state.nextSlotByLift.get(lift.id)}
                   // `last:` тут не діє — за шапкою в тій самій сітці йде тіло; межу прибирає індекс,
                   // інакше остання колонка шапки на 1 px ширша за колонку тіла.

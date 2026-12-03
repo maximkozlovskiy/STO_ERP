@@ -1,6 +1,7 @@
 'use client';
 
-import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { DEFAULT_WORK_DAYS } from '@sto/shared';
 import {
@@ -115,4 +116,29 @@ export function useBranchWorkHours(
   opts: { mainBranch?: boolean; enabled?: boolean } = {},
 ): WorkHoursWindow {
   return useBranchWorkHoursQuery(branchId, opts) ?? DEFAULT_WORK_HOURS_WINDOW;
+}
+
+/**
+ * Робочі години кількох філій — той самий кеш і запит, що й `useBranchWorkHoursQuery`, по запиту на
+ * філію. У мапі лише ті, що вже прочитано; решту місце виклику бере за своїми запасними годинами
+ * («N год з M» у «Дні» — за годинами основної філії, BR-CAL-011).
+ */
+export function useBranchesWorkHours(
+  branchIds: readonly string[],
+): ReadonlyMap<string, WorkHoursWindow> {
+  const ids = useMemo(() => [...new Set(branchIds)].sort(), [branchIds]);
+  return useQueries({
+    queries: ids.map(id => ({
+      queryKey: workHoursKeys.branch(id),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchWorkHours(id, signal),
+      staleTime: 60_000,
+    })),
+    combine: results => {
+      const map = new Map<string, WorkHoursWindow>();
+      results.forEach((r, i) => {
+        if (r.data) map.set(ids[i], r.data);
+      });
+      return map;
+    },
+  });
 }

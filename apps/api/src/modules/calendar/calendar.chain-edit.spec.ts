@@ -639,6 +639,32 @@ describe('CalendarService.updateSlot — розпочатий ручний за�
   });
 
   // guards: BR-CAL-020
+  it('початок із секундами (запис через API) — форма шле ту саму хвилину без секунд: це не зсув', async () => {
+    vi.setSystemTime(kyiv(FRI, '17:00'));
+    const rows = oneDay({ startAt: new Date(kyiv(FRI, '16:00').getTime() + 30_000) });
+    const { svc } = service(rows);
+
+    await svc.updateSlot(ORG, 'a', { startAt: iso(FRI, '16:00'), endAt: iso(FRI, '19:00') });
+    expect(liveChain(rows)).toEqual([['a', null, ...span(FRI, '16:00', '19:00')]]);
+
+    const e = await rejection(
+      svc.updateSlot(ORG, 'a', { startAt: iso(FRI, '16:01'), endAt: iso(FRI, '19:00') }),
+    );
+    expect((e as Error).message).toBe(msg('err.calendar.chainStarted'));
+  });
+
+  // guards: BR-CAL-020
+  it('внутрішня межа ланцюжка із секундами — та сама хвилина без секунд не є зміною межі', async () => {
+    const rows = chain();
+    rows[0]!.endAt = new Date(kyiv(FRI, '20:00').getTime() + 45_000);
+    const { svc } = service(rows);
+
+    await svc.updateSlot(ORG, 'a', { startAt: iso(FRI, '15:00'), endAt: iso(FRI, '20:00') });
+
+    expect(liveChain(rows)[0]).toEqual(['a', null, ...span(FRI, '15:00', '20:00')]);
+  });
+
+  // guards: BR-CAL-020
   it('запис, що ще не почався, — початок змінюється (межа «зараз» — початок першої частини)', async () => {
     vi.setSystemTime(kyiv(FRI, '15:59'));
     const rows = oneDay();

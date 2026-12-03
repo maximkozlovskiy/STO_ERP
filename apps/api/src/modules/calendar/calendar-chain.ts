@@ -9,6 +9,13 @@ import type { TimeSegment } from '../../common/utils/work-hours';
  */
 
 /**
+ * Межі запису — з точністю до хвилини: форма й онлайн-запис секунд не пишуть, а запис, створений
+ * через API з секундами (10:00:30), форма повертає як 10:00 — це не зсув межі.
+ */
+const sameMinute = (a: Date, b: Date): boolean =>
+  Math.floor(a.getTime() / 60_000) === Math.floor(b.getTime() / 60_000);
+
+/**
  * Межі ланцюжка (якір і продовження), коли запис `editedId` отримав проміжок `edited`:
  * найраніший початок і найпізніше завершення. Тому зміна меж крайнього запису змінює тривалість
  * ланцюжка (для наряду — його планові дати). Внутрішню межу багатоденного ланцюжка (кінець не
@@ -23,11 +30,11 @@ export function chainBounds(
   const stored = chain.find(s => s.id === editedId);
   if (stored && chain.length > 1) {
     const outer = bounds(chain);
-    const startMoved = edited.startAt.getTime() !== stored.startAt.getTime();
-    const endMoved = edited.endAt.getTime() !== stored.endAt.getTime();
+    const startMoved = !sameMinute(edited.startAt, stored.startAt);
+    const endMoved = !sameMinute(edited.endAt, stored.endAt);
     if (
-      (startMoved && stored.startAt.getTime() !== outer.start.getTime()) ||
-      (endMoved && stored.endAt.getTime() !== outer.end.getTime())
+      (startMoved && !sameMinute(stored.startAt, outer.start)) ||
+      (endMoved && !sameMinute(stored.endAt, outer.end))
     )
       throw new BadRequestException(err('err.calendar.chainInnerEdge'));
   }
@@ -41,7 +48,7 @@ export function chainBounds(
  * `now` — мить перевірки (спеки підміняють час `vi.useFakeTimers`).
  */
 export function assertChainStartKept(storedStart: Date, nextStart: Date, now = new Date()): void {
-  if (nextStart.getTime() !== storedStart.getTime() && storedStart.getTime() < now.getTime())
+  if (!sameMinute(nextStart, storedStart) && storedStart.getTime() < now.getTime())
     throw new BadRequestException(err('err.calendar.chainStarted'));
 }
 

@@ -16,7 +16,8 @@ import { fmtQty } from '@/lib/format';
 
 import type { BookingSlot, CalendarSlot, GhostSlot, Lift, PendingSlot } from './calendar.types';
 import { decimalHoursToHHMM, fmtTime } from './calendar.utils';
-import { chainStarted, daySlotCategory, liftLoadHours } from './calendar-day';
+import { useBranchesWorkHours } from '@/hooks/useBranchWorkHours';
+import { chainStarted, daySlotCategory, liftDayLoads } from './calendar-day';
 import type { CalendarState } from './useCalendarState';
 import { BookingSlotBlock, DraggableSlot, PendingSlotBlock, axisPos } from './CalendarDayBlocks';
 
@@ -193,14 +194,24 @@ export function useLiftLanes(state: CalendarState) {
     return map;
   }, [bookingSlots]);
 
-  // Завантаження кожного підйомника за день — зі збережених записів дня (BR-CAL-011).
-  const loadByLift = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const lift of lifts) {
-      map.set(lift.id, liftLoadHours(slots, lift.id, date, windowStart, windowEnd));
-    }
-    return map;
-  }, [lifts, slots, date, windowStart, windowEnd]);
+  // Завантаження кожного підйомника за день — зі збережених записів дня, за годинами його філії
+  // (BR-CAL-011, BR-CAL-017); сітка лишається на годинах основної.
+  const liftBranchIds = useMemo(
+    () => lifts.flatMap(l => (l.branchId ? [l.branchId] : [])),
+    [lifts],
+  );
+  const hoursByBranch = useBranchesWorkHours(liftBranchIds);
+  const loadByLift = useMemo(
+    () =>
+      liftDayLoads(
+        slots,
+        lifts,
+        date,
+        { startHour: windowStart, endHour: windowEnd },
+        hoursByBranch,
+      ),
+    [lifts, slots, date, windowStart, windowEnd, hoursByBranch],
+  );
 
   const laneData = useCallback(
     (liftId: string): LiftLaneData => ({

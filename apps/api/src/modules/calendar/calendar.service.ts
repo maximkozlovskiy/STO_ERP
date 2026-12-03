@@ -495,7 +495,7 @@ export class CalendarService {
     });
     const members = new Map<string, { anchor: string; startMs: number; endMs: number }>();
     const wanted = new Set(anchors);
-    for (const m of [...(Array.isArray(fetched) ? fetched : []), ...slots]) {
+    for (const m of [...fetched, ...slots]) {
       const anchor = m.parentSlotId ?? m.id;
       if (wanted.has(anchor))
         members.set(m.id, {

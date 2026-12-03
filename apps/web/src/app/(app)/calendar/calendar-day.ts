@@ -201,3 +201,32 @@ export function liftLoadHours(
   }
   return Math.round((ms / HOUR_MS) * 2) / 2;
 }
+
+/** Завантаження підйомника за день у «Дні»: заброньовано й усього робочих годин. */
+export interface LiftDayLoad {
+  booked: number;
+  total: number;
+}
+
+/**
+ * «N год з M» кожного підйомника (BR-CAL-011) — за робочими годинами ЙОГО філії (BR-CAL-017):
+ * підйомник філії 09–18 у сітці основної 08–20 — «N год з 9», і записи поза 09–18 не рахуються.
+ * Філії немає чи її годин ще не прочитано — години сітки (`grid`, основна філія).
+ */
+export function liftDayLoads(
+  slots: Parameters<typeof liftLoadHours>[0],
+  lifts: readonly { id: string; branchId?: string | undefined }[],
+  date: string,
+  grid: { startHour: number; endHour: number },
+  hoursByBranch: ReadonlyMap<string, { startHour: number; endHour: number }>,
+): Map<string, LiftDayLoad> {
+  const out = new Map<string, LiftDayLoad>();
+  for (const lift of lifts) {
+    const h = (lift.branchId && hoursByBranch.get(lift.branchId)) || grid;
+    out.set(lift.id, {
+      booked: liftLoadHours(slots, lift.id, date, h.startHour, h.endHour),
+      total: Math.max(0, h.endHour - h.startHour),
+    });
+  }
+  return out;
+}

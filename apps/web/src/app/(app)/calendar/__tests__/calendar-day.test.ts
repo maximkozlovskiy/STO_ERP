@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import i18n from '@/i18n/config';
 import {
   daySlotCategory,
+  liftDayLoads,
   liftLoadHours,
   nowLinePercent,
   pastPercent,
@@ -203,6 +204,33 @@ describe('liftLoadHours — завантаження підйомника (BR-CA
   ])('округлення до 0,5 год: %s–%s → %s', (from, to, hours) => {
     const s = slot('a', `2026-10-15T${from}`, `2026-10-15T${to}`);
     expect(liftLoadHours([s], 'L1', DAY, 8, 18)).toBe(hours);
+  });
+});
+
+describe('liftDayLoads — «N год з M» за годинами філії підйомника (BR-CAL-011, BR-CAL-017)', () => {
+  const grid = { startHour: 8, endHour: 20 };
+  const slots = [
+    slot('a', '2026-10-15T08:00', '2026-10-15T10:00'),
+    slot('b', '2026-10-15T08:00', '2026-10-15T10:00', { liftId: 'L2' }),
+  ];
+
+  // guards: BR-CAL-011
+  it('підйомник іншої філії — її години: «з 9», запис до її відкриття не рахується', () => {
+    const loads = liftDayLoads(
+      slots,
+      [{ id: 'L1' }, { id: 'L2', branchId: 'B2' }],
+      DAY,
+      grid,
+      new Map([['B2', { startHour: 9, endHour: 18 }]]),
+    );
+    expect(loads.get('L1')).toEqual({ booked: 2, total: 12 });
+    expect(loads.get('L2')).toEqual({ booked: 1, total: 9 });
+  });
+
+  // guards: BR-CAL-011
+  it('години філії ще не прочитано чи філії немає — години сітки', () => {
+    const loads = liftDayLoads(slots, [{ id: 'L2', branchId: 'B2' }], DAY, grid, new Map());
+    expect(loads.get('L2')).toEqual({ booked: 2, total: 12 });
   });
 });
 

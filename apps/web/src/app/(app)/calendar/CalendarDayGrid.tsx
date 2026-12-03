@@ -98,8 +98,8 @@ export function CalendarDayGrid({
                   >
                     <LiftInfo
                       lift={lift}
-                      loadHours={loadByLift.get(lift.id) ?? 0}
-                      totalHours={totalHours}
+                      loadHours={loadByLift.get(lift.id)?.booked ?? 0}
+                      totalHours={loadByLift.get(lift.id)?.total ?? totalHours}
                       next={state.nextSlotByLift.get(lift.id)}
                       className="px-3 py-3 min-h-20 justify-center border-r"
                     />
