@@ -272,6 +272,8 @@ export function StatusLabelsTab<T extends StatusLabel>({
                               size="sm"
                               onClick={() => openEdit(s)}
                               className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                              title={labels.editTitle}
+                              aria-label={labels.editTitle}
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
