@@ -37,6 +37,8 @@ grep -rn "new Date()\|Date\.now()" apps/web/src/app/ --include="*.tsx" | grep -v
 grep -rn "key={i}\|key={index}" apps/web/src/app/ --include="*.tsx" | head -10
 # Per-item fan-out: Promise.all(days/ids.map(apiFetch)) без cap і без AbortController
 grep -rnE "Promise\.all\(\s*[a-zA-Z]+\.map\(" apps/web/src/app/ --include="*.tsx" -A2 | grep -i "apiFetch" | head -10
+# useQueries з вбудованим combine, що повертає Map/Set/клас — нове посилання щорендер
+grep -rn "combine:" apps/web/src/ --include="*.ts" --include="*.tsx" | grep -v "__tests__"
 ```
 
 - [ ] `new Date()` у render → `useState('')` + `useEffect(() => setX(new Date()), [])`
@@ -44,6 +46,7 @@ grep -rnE "Promise\.all\(\s*[a-zA-Z]+\.map\(" apps/web/src/app/ --include="*.tsx
 - [ ] Важкі обчислення у render → `useMemo`
 - [ ] `createPortal` → `mounted` guard
 - [ ] `Promise.all(arr.map(apiFetch))` fan-out → cap(`MAX_N`) + `AbortController`-ref: `.abort()` попередню партію; `if (signal.aborted) return` перед setState
+- [ ] `useQueries({ combine })`: вбудований `combine` TanStack викликає щорендер, а `replaceEqualDeep` зберігає посилання лише для масивів і простих об'єктів — `Map`/`Set` щорендеру нові й ламають `useMemo` нижче → `combine` через `useCallback` (journal/perf-queue.md, 2026-12-03)
 
 ---
 

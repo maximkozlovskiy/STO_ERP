@@ -49,3 +49,14 @@
 умова — за базовою сумою для іновалютного документа і за сумою документа для базового (базова
 сума рахунку може лишатись зі старого курсу) (`cb6f44ccb`). **Severity:** IMPORTANT (гроші в
 повідомленні клієнту).
+
+### 2026-12-03 — useQueries з вбудованим combine, що повертає Map, — нова мапа щорендер — §7.2
+
+**Сигнал:** `useBranchesWorkHours` (години філій підйомників у «Дні») віддавав `combine: results => new Map(...)`
+inline; `loadByLift` у `CalendarDayLane` мав мапу в залежностях `useMemo` і перераховувався щорендер.
+TanStack v5 перезапускає `combine`, коли змінилось його посилання (inline — щорендер), а результат
+пропускає через `replaceEqualDeep`, який стабілізує лише масиви й прості об'єкти — `Map` щоразу нова.
+**Grep:** `grep -rn "combine:" apps/web/src/ --include="*.ts" --include="*.tsx" | grep -v __tests__`
+**Фікс:** `combine` через `useCallback` із залежністю від списку ключів (`5ce80e01f`); тест —
+`rerender()` → `expect(result.current).toBe(first)` зі стабільним `QueryClient` (wrapper, що
+створює клієнт у тілі, при `rerender` дає новий кеш). **Severity:** SUGGESTION (зайві перерахунки).
