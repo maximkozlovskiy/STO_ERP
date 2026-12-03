@@ -59,6 +59,7 @@ export class UnitsController {
 
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN', 'STOREKEEPER')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Відновити видалену одиницю виміру' })
   @ApiResponse({ status: 200, type: UnitResponseDto })
   restore(@OrgContext() orgId: string, @Param('id', ParseUUIDPipe) id: string) {

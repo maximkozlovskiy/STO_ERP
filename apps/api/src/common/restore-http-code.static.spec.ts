@@ -1,0 +1,61 @@
+/**
+ * Статичний сторож: кожен `POST …/restore` відповідає 200, а не типовими для POST 201.
+ *
+ * Чому. Відновлення повертає наявний запис, нічого не створює. Без `@HttpCode(HttpStatus.OK)` Nest
+ * відповідає 201: у брендах, статусах товарів і контрагентів, одиницях Swagger обіцяв 200, а сервер
+ * давав 201 (TECH-DEBT, tester блоку 4, 2026-11-15); довідник марок уже відповідав 200. Виправлено
+ * в усіх контролерах разом — тому й перевіряється весь каталог, а не перелік відомих.
+ *
+ * Mutation-verify: прибрати `@HttpCode(HttpStatus.OK)` з будь-якого restore → кейс падає й називає файл.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { describe, it, expect } from 'vitest';
+
+const MODULES_DIR = join(__dirname, '..', 'modules');
+
+function controllers(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...controllers(full));
+    else if (entry.endsWith('.controller.ts')) out.push(full);
+  }
+  return out;
+}
+
+/** Блоки декораторів над кожним `@Post('…restore')`: від нього до першого рядка, що не декоратор. */
+function restoreBlocks(source: string): string[][] {
+  const lines = source.split(/\r?\n/).map(l => l.trim());
+  const blocks: string[][] = [];
+  lines.forEach((line, i) => {
+    if (!/^@Post\(\s*['"][^'"]*restore['"]\s*\)/.test(line)) return;
+    const block = [line];
+    for (let j = i + 1; j < lines.length && lines[j]!.startsWith('@'); j++) block.push(lines[j]!);
+    blocks.push(block);
+  });
+  return blocks;
+}
+
+describe('POST …/restore відповідає 200', () => {
+  const files = controllers(MODULES_DIR);
+  const rel = (f: string) => relative(MODULES_DIR, f).replace(/\\/g, '/');
+  const sites = files.flatMap(f =>
+    restoreBlocks(readFileSync(f, 'utf8')).map(block => ({ file: rel(f), block })),
+  );
+
+  it('сторож справді бачить restore-маршрути', () => {
+    expect(sites.length).toBeGreaterThan(10);
+  });
+
+  it('кожен restore має @HttpCode(HttpStatus.OK), а Swagger не обіцяє 201', () => {
+    const offenders = sites
+      .filter(
+        ({ block }) =>
+          !block.some(l => /^@HttpCode\(\s*HttpStatus\.OK\s*\)/.test(l)) ||
+          block.some(l => /^@ApiResponse\(.*status:\s*201/.test(l)),
+      )
+      .map(({ file, block }) => `${file}: ${block[0]}`);
+    expect(offenders).toEqual([]);
+  });
+});

@@ -352,9 +352,8 @@ export class PricingRulesService {
     });
     if (!existing)
       throw new NotFoundException(translateError('err.pricingRule.notFound', getLocale()));
-    const { updated, noRule } = await this.pricingService.applyRuleToGoods(orgId, id);
-    const tail = noRule > 0 ? `; без правила — ${noRule} (ціну не змінено)` : '';
-    return { updated, noRule, message: `Перераховано ${updated} товарів${tail}` };
+    // Текст для людини складає клієнт своєю мовою з цих двох чисел — рядка сервер не віддає.
+    return this.pricingService.applyRuleToGoods(orgId, id);
   }
 
   /**

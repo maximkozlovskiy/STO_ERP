@@ -65,7 +65,7 @@ beforeEach(() => {
     if (path === '/pricing-rules') return Promise.resolve({ items: [RULE], total: 1 });
     if (path === '/brands') return Promise.resolve({ items: [], total: 0 });
     if (path === `/pricing-rules/${RULE.id}/apply-all`)
-      return Promise.resolve({ updated: 4, noRule: 2, message: 'server text' });
+      return Promise.resolve({ updated: 4, noRule: 2 });
     return Promise.reject(new Error(`unexpected ${path}`));
   });
 });

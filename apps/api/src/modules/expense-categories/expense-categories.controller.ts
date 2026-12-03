@@ -47,6 +47,7 @@ export class ExpenseCategoriesController {
 
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Відновити видалену статтю витрат' })
   restore(@OrgContext() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.restore(orgId, id);

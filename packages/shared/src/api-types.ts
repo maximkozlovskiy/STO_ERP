@@ -7809,8 +7809,6 @@ export interface components {
             updated: number;
             /** @description Товари області без жодного правила: ціну не змінено, історії немає (№17) */
             noRule: number;
-            /** @description Повідомлення для користувача (українською) */
-            message: string;
         };
         GoodStatusResponseDto: {
             id: string;

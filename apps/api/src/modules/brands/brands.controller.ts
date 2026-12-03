@@ -43,6 +43,7 @@ export class BrandsController {
 
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN', 'STOREKEEPER')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Відновити видалений бренд',
     description:

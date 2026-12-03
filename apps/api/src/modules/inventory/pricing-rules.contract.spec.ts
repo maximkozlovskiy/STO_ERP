@@ -506,20 +506,15 @@ describe('PricingRules — HTTP Contract', () => {
 
   describe('POST /pricing-rules/:id/apply-all', () => {
     // guards: BR-GOOD-011
-    it('повертає 200 + { updated, noRule, message } — «без правила» названо в повідомленні', async () => {
+    it('повертає 200 + { updated, noRule } — числа без рядка для людини (текст складає клієнт)', async () => {
       prismaMock.pricingRule.findFirst.mockResolvedValueOnce({ id: 'rule-uuid' });
       pricingServiceMock.applyRuleToGoods.mockResolvedValueOnce({ updated: 42, noRule: 3 });
       const res = await (app as NestFastifyApplication).inject({
         method: 'POST',
         url: '/pricing-rules/00000000-0000-4000-8000-000000000001/apply-all',
       });
-      expect(res.statusCode).toBe(201);
-      const body = res.json();
-      expect(body).toEqual({
-        updated: 42,
-        noRule: 3,
-        message: 'Перераховано 42 товарів; без правила — 3 (ціну не змінено)',
-      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ updated: 42, noRule: 3 });
     });
 
     it('повертає 404 для неіснуючого правила', async () => {

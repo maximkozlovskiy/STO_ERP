@@ -319,7 +319,7 @@ describe('Counterparties — HTTP Contract', () => {
 
   // Bug #605: regression-guard для нового restore-endpoint.
   describe('POST :id/contracts/:contractId/restore', () => {
-    it('повертає 201 при валідному call + викликає service.restoreContract з path-params', async () => {
+    it('повертає 200 (відновлення — не створення) + викликає service.restoreContract з path-params', async () => {
       jwtAllow = true;
       serviceMock.restoreContract.mockResolvedValueOnce({
         id: 'con-1',
@@ -341,7 +341,7 @@ describe('Counterparties — HTTP Contract', () => {
         method: 'POST',
         url: '/counterparties/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/contracts/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb/restore',
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       // orgId (з JWT `orgId: 'org-1'`) + path params (cpId, contractId) — саме у цьому порядку
       expect(serviceMock.restoreContract).toHaveBeenCalledWith(
         'org-1',

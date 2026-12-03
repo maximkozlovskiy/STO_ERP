@@ -333,5 +333,4 @@ export class ApplyPricingRuleResultDto {
     description: 'Товари області без жодного правила: ціну не змінено, історії немає (№17)',
   })
   noRule!: number;
-  @ApiProperty({ description: 'Повідомлення для користувача (українською)' }) message!: string;
 }

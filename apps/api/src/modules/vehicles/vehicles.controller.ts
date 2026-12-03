@@ -91,8 +91,9 @@ export class VehiclesController {
 
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Відновити видалене авто' })
-  @ApiResponse({ status: 201, type: VehicleResponseDto })
+  @ApiResponse({ status: 200, type: VehicleResponseDto })
   restore(@OrgContext() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.restore(orgId, id);
   }

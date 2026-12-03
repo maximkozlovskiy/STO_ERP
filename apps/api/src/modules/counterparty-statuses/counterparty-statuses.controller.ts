@@ -47,6 +47,7 @@ export class CounterpartyStatusesController {
 
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Відновити видалений статус' })
   @ApiResponse({ status: 200, type: CounterpartyStatusResponseDto })
   restore(@OrgContext() orgId: string, @Param('id', ParseUUIDPipe) id: string) {

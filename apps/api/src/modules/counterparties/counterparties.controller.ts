@@ -284,8 +284,9 @@ export class CounterpartiesController {
 
   @Post(':id/contracts/:contractId/restore')
   @Roles('OWNER', 'ADMIN')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Відновити видалений договір' })
-  @ApiResponse({ status: 201, type: ContractResponseDto })
+  @ApiResponse({ status: 200, type: ContractResponseDto })
   restoreContract(
     @OrgContext() orgId: string,
     @Param('id', ParseUUIDPipe) id: string,

@@ -136,6 +136,7 @@ export class GoodsController {
 
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN', 'STOREKEEPER')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Відновити видалений товар' })
   restore(
     @OrgContext() orgId: string,

@@ -82,6 +82,13 @@ function isFastifyFileTooLarge(e: unknown): boolean {
   return (e as { code?: unknown }).code === 'FST_REQ_FILE_TOO_LARGE';
 }
 
+/**
+ * Тексти вбудованих Parse*Pipe Nest: `Validation failed (uuid v 4 is expected)`,
+ * `(numeric string is expected)`; відсутній параметр у `ParseUUIDPipe` — `… UUID is not a string`.
+ */
+const NEST_PIPE_MESSAGE =
+  /^(?:Validation failed \((.+) is expected\)|The value passed as (UUID) is not a string)$/;
+
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
@@ -147,6 +154,15 @@ export class HttpExceptionFilter implements ExceptionFilter {
       // клієнт бачить КЛАС помилки, а не «внутрішня».
       const httpCode = (response as { code?: unknown } | null)?.code;
       code = typeof httpCode === 'string' ? httpCode : `err.http.${status}`;
+      // Вбудовані пайпи Nest (`ParseUUIDPipe` — 460 місць, `ParseIntPipe`) пишуть англійське
+      // «Validation failed (uuid is expected)» і на кривий id, і на відсутній обов'язковий параметр.
+      // Перекладаємо тут, а не через `exceptionFactory` у кожному з них.
+      const pipe = status === HttpStatus.BAD_REQUEST ? NEST_PIPE_MESSAGE.exec(message) : null;
+      if (pipe) {
+        const expected = (pipe[1] ?? pipe[2] ?? '').toLowerCase();
+        code = expected.startsWith('uuid') ? 'err.prisma.badId' : 'err.badRequest';
+        message = translateError(code, locale);
+      }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       // Prisma помилки конвертуємо у 4xx БЕЗ Sentry alert (P2002 = conflict, P2025 = not found)
       const mapped = mapPrismaErrorToHttp(exception);

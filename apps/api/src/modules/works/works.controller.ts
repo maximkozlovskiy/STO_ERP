@@ -69,6 +69,7 @@ export class WorksController {
 
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Відновити видалену роботу' })
   restore(
     @OrgContext() orgId: string,

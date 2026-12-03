@@ -10,6 +10,7 @@ import {
   ParseUUIDPipe,
   UseGuards,
   HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -120,6 +121,7 @@ export class PricingRulesController {
 
   @Post(':id/apply-all')
   @Roles(UserRole.OWNER, UserRole.ADMIN)
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Застосувати правило до всіх відповідних товарів' })
   @ApiOkResponse({ type: ApplyPricingRuleResultDto })
   async applyAll(

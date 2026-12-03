@@ -77,6 +77,7 @@ export class ServicesController {
 
   @Post(':id/restore')
   @Roles('OWNER', 'ADMIN')
+  @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Відновити видалену послугу' })
   restore(
     @OrgContext() orgId: string,

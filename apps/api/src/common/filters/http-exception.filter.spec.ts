@@ -1,5 +1,12 @@
 import type { ArgumentsHost } from '@nestjs/common';
-import { BadRequestException, HttpException, HttpStatus, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  NotFoundException,
+  ParseIntPipe,
+  ParseUUIDPipe,
+} from '@nestjs/common';
 import { ThrottlerException } from '@nestjs/throttler';
 import { Prisma } from '@prisma/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -320,6 +327,65 @@ describe('HttpExceptionFilter', () => {
   // Машинно-читабельний `code` у тілі відповіді (Крок 4 аудиту). Раніше клієнт мав ЛИШЕ
   // локалізований текст і міг розрізняти причини тільки за HTTP-статусом — тобто будь-яка
   // обробка на фронті мусила б порівнювати рядки українською.
+  describe('вбудовані пайпи Nest — текст мовою запиту, не «Validation failed»', () => {
+    async function pipeError(pipe: ParseUUIDPipe | ParseIntPipe, value: unknown): Promise<unknown> {
+      return pipe.transform(value as string, { type: 'param' }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+    }
+
+    it('ParseUUIDPipe на кривий id → 400 «Некоректний формат ідентифікатора»', async () => {
+      const { host, reply } = makeHost();
+      filter.catch(await pipeError(new ParseUUIDPipe(), 'not-a-uuid'), host);
+
+      expect(reply.status).toHaveBeenCalledWith(400);
+      expect(reply.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Некоректний формат ідентифікатора',
+          code: 'err.prisma.badId',
+        }),
+      );
+    });
+
+    it("ParseUUIDPipe на відсутній обов'язковий параметр → той самий текст", async () => {
+      const { host, reply } = makeHost();
+      filter.catch(await pipeError(new ParseUUIDPipe(), undefined), host);
+
+      expect(reply.send).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Некоректний формат ідентифікатора' }),
+      );
+    });
+
+    it('ParseUUIDPipe з версією → той самий текст; англійською — з Accept-Language: en', async () => {
+      const { host, reply } = makeHost();
+      const e = await pipeError(new ParseUUIDPipe({ version: '4' }), 'x');
+      runWithTenant({ orgId: 'o', locale: 'en' }, () => filter.catch(e, host));
+
+      expect(reply.send).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Invalid identifier format' }),
+      );
+    });
+
+    it('ParseIntPipe → 400 «Некоректні дані запиту»', async () => {
+      const { host, reply } = makeHost();
+      filter.catch(await pipeError(new ParseIntPipe(), 'abc'), host);
+
+      expect(reply.send).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Некоректні дані запиту', code: 'err.badRequest' }),
+      );
+    });
+
+    it('сервісний 400 із власним текстом не перекладається', () => {
+      const { host, reply } = makeHost();
+      filter.catch(new BadRequestException('Validation failed: інша причина'), host);
+
+      expect(reply.send).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Validation failed: інша причина' }),
+      );
+    });
+  });
+
   describe('code — машинний код помилки', () => {
     it('HttpException без власного code → стабільний err.http.<status>', () => {
       const { host, reply } = makeHost();
