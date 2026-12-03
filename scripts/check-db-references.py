@@ -34,6 +34,9 @@ RELATION_FIELDS_RE = re.compile(r"@relation\([^)]*fields:\s*\[([^\]]*)\]")
 NO_FK_RE = re.compile(r"//\s*no-fk:\s*(\S.*)$")
 
 
+CHECKED = [0]  # скільки полів-посилань перевірено — для підсумку «N passed (N)» (verdict.sh)
+
+
 def violations(source, filename="<schema>"):
     """Повертає список рядків «файл: Модель.поле — причина» для полів без FK і без позначки."""
     out = []
@@ -47,6 +50,7 @@ def violations(source, filename="<schema>"):
             if not fm:
                 continue
             field = fm.group(1)
+            CHECKED[0] += 1
             if field in related or field in EXEMPT_FIELDS or "@id" in line.split("//")[0]:
                 continue
             nm = NO_FK_RE.search(line)
@@ -102,7 +106,9 @@ def main():
             print(f"  {v}")
         print(f"Разом: {len(found)}. Додайте @relation (onDelete: Restrict | SetNull) або `// no-fk: <причина>`.")
         return 1
-    print("OK: кожне поле-посилання має FK або позначку no-fk з причиною")
+    n = CHECKED[0]
+    print("✅ FK: кожне поле-посилання має FK або позначку no-fk з причиною")
+    print(f"{n} passed ({n})")
     return 0
 
 
