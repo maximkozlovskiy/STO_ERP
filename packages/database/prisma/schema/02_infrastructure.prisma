@@ -123,6 +123,9 @@ model GarageBranch {
   bookingRequests  BookingRequest[]
   bankAccounts     BankAccount[]
   cashRegisters    CashRegister[]
+  providerConfigs BranchProviderConfig[] @relation("BranchProviderConfigBranch")
+  cashShifts CashShift[] @relation("CashShiftBranch")
+  payrollPeriods PayrollPeriod[] @relation("PayrollPeriodBranch")
 
   @@index([orgId, deletedAt])
   @@index([orgId, syncVersion])
@@ -173,6 +176,7 @@ model Lift {
   calendarSlots  CalendarSlot[]
   workOrderLines WorkOrderLine[]
   workOrders     WorkOrder[]
+  bookingRequests BookingRequest[] @relation("BookingRequestLift")
 
   @@index([orgId, deletedAt])
   @@index([orgId, syncVersion])

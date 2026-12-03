@@ -180,6 +180,10 @@ model Good {
   pricingRuleLinks    PricingRuleGood[]
   priceHistory        PriceHistory[]
   statusLinks         GoodStatusLink[]
+  batchConsumptions BatchConsumption[] @relation("BatchConsumptionGood")
+  replacedInListItems PurchaseListItem[] @relation("PurchaseListItemOriginalGood")
+  supplierOfferRequests SupplierOfferRequest[] @relation("SupplierOfferRequestGood")
+  matchedSupplierOffers SupplierOffer[] @relation("SupplierOfferMatchedGood")
 
   @@unique([orgId, internalCode])
   @@index([orgId, deletedAt])

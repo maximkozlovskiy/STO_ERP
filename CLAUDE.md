@@ -638,6 +638,10 @@ python scripts/check-skill-size.py --list   # усі файли з розмір�
 4. **Кожна таблиця** має: `id` (UUID), `orgId`, `createdAt`, `updatedAt`, `deletedAt`, `syncVersion`
 5. **Soft delete скрізь** — ніколи `prisma.X.delete()`, тільки `{ deletedAt: new Date() }`
 6. **Кожен запит** фільтрується по `orgId` (tenant isolation)
+   6a. **Цілісність тримає база, не soft delete** (рішення власника 2026-12-03): кожне поле-посилання `…Id` —
+   з `@relation` (FK, `Restrict` або `SetNull`); без ключа — лише `// no-fk: <причина>` (поліморфне,
+   зовнішній id, журнал, знімок). Тримає гейт `scripts/check-db-references.py` (CI `quality`, prepush);
+   запити до рядків документа фільтрують `deletedAt` самого документа; тести не лишають посилань у нікуди
 
 ### Бізнес-логіка
 

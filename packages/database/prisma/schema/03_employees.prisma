@@ -1,7 +1,7 @@
 model Employee {
   id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId       String         @db.Uuid
-  userId      String?        @db.Uuid
+  userId      String?        @db.Uuid // no-fk: застаріле, не заповнюється (обліковий запис — auth_accounts.employeeId)
   firstName   String
   lastName    String
   phone       String?
@@ -36,6 +36,15 @@ model Employee {
   bankTransactions       BankTransaction[]
   assignedTasks          Task[]                 @relation("TaskAssignee")
   createdTasks           Task[]                 @relation("TaskCreator")
+  calendarSlots CalendarSlot[] @relation("CalendarSlotEmployee")
+  cashOperations CashOperation[] @relation("CashOperationEmployee")
+  openedCashShifts CashShift[] @relation("CashShiftOpenedBy")
+  marketingConsentsSet Counterparty[] @relation("CounterpartyMarketingConsentBy")
+  createdAutomationRules AutomationRule[] @relation("AutomationRuleCreatedBy")
+  notifications EmployeeNotification[] @relation("EmployeeNotificationEmployee")
+  telegramSubscriptions TelegramSubscription[] @relation("TelegramSubscriptionEmployee")
+  createdTelegramLinkCodes TelegramLinkCode[] @relation("TelegramLinkCodeCreatedBy")
+  telegramLinkCodes TelegramLinkCode[] @relation("TelegramLinkCodeEmployee")
 
   @@index([orgId, deletedAt])
   @@index([orgId, syncVersion])
@@ -96,7 +105,7 @@ model Comment {
   id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId       String   @db.Uuid
   entityType  String
-  entityId    String   @db.Uuid
+  entityId    String   @db.Uuid // no-fk: поліморфне — тип документа/сутності в сусідньому полі
   body        String
   authorId    String   @db.Uuid
   createdAt   DateTime @default(now())

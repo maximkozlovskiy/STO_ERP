@@ -3,6 +3,17 @@
 > Архів реальних випадків (дата — назва — §N + Сигнал / Grep / Фікс / Severity).
 > Не читати цілком — шукати за ключовим словом. Чекліст секції: `../sections/database.md`.
 
+### 2026-12-03 — 79 полів-посилань без FK: soft delete не тримав цілісність (§6)
+
+**Сигнал:** аудит на питання власника. SQL по dev-базі: `calendar_slots.employeeId` 170,
+`price_history.batchId` 2411, `supplier_offers.matchedGoodId` 541, `employee_notifications.employeeId` 59 —
+посилання на рядки, яких немає. Джерело — `DELETE FROM work_orders/employees/goods` у прибиранні
+`*.integration.spec.ts`; рядки, які застосунок створив під час тесту, лишались. Ключа не було — база мовчала.
+**Grep:** `python scripts/check-db-references.py` (поле `…Id` без `@relation` і без `// no-fk:`).
+**Фікс:** 40 FK (`20261203120000_reference_foreign_keys`: сироти → NULL / видалення рядка без власника,
+`NOT VALID` + `VALIDATE` у `DO`-блоці), 40 позначок `no-fk`, гейт у CI `quality` і prepush, кейс
+`convalidated` у `schema-integrity.integration.spec.ts`. **Severity:** IMPORTANT (data integrity).
+
 ### 2026-10-30 — Змінна шаблону отримала одиницю, а типовий текст шаблону вже її дописує — §6
 
 **Сигнал:** рев'ю `af5bc5e68`. `{{totalAmount}}` кошторису перейшов з `toFixed(2)` на `formatMoney`

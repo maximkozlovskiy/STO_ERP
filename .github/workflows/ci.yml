@@ -267,6 +267,12 @@ jobs:
       - name: Schema drift guard self-test
         run: python3 scripts/check-schema-drift.py --self-test
 
+      # Цілісність тримає база (рішення власника 2026-12-03): кожне поле-посилання `…Id` у схемі —
+      # з @relation (FK) або з `// no-fk: <причина>`. Soft delete FK не замінює: 79 полів без ключа
+      # дали понад три тисячі посилань у нікуди в dev-базі.
+      - name: DB references gate
+        run: python3 scripts/check-db-references.py --self-test && python3 scripts/check-db-references.py
+
       # Скіл, який агент мусить прочитати, має влазити в один Read. Без гейта файли
       # тихо роздуваються (sto-tester/SKILL.md доріс до 364 КБ, і його читали на 5–10%).
       - name: Skill size gate

@@ -107,6 +107,7 @@ model OrganisationSettings {
   updatedAt                        DateTime        @updatedAt
 
   org Organisation @relation(fields: [orgId], references: [id])
+  defaultVatRate TaxRate? @relation("OrganisationSettingsDefaultVatRate", fields: [defaultVatRateId], references: [id], onDelete: SetNull)
 
   @@map("organisation_settings")
 }
@@ -122,7 +123,7 @@ model BranchSettings {
   checkboxApiUrl         String?
   checkboxLicenseKey     String?
   checkboxPinCode        String?
-  checkboxCashRegisterId String?
+  checkboxCashRegisterId String? // no-fk: зовнішній id провайдера, не рядок нашої бази
   shiftMode              ShiftMode @default(MANUAL) // ручне vs авто-відкриття зміни
   monobankToken          String? // X-Token merchant-еквайрингу monobank (шифрується at-rest)
   monobankApiUrl         String? // база API monobank (не секрет)
@@ -174,7 +175,7 @@ model NotificationChannelConfig {
   senderName  String?
   // ID готового шаблону в кабінеті провайдера (напр. eSputnik Viber/Telegram через smartsend).
   // Для inline-каналів (SMS усіх провайдерів) — null. НЕ секрет (не шифрується, віддається у GET).
-  externalTemplateId String?
+  externalTemplateId String? // no-fk: зовнішній id провайдера, не рядок нашої бази
   syncVersion BigInt              @default(0)
   createdAt   DateTime            @default(now())
   updatedAt   DateTime            @updatedAt
@@ -193,21 +194,21 @@ model NotificationChannelConfig {
 model NotificationLog {
   id                String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId             String                     @db.Uuid
-  branchId          String?                    @db.Uuid
+  branchId          String?                    @db.Uuid // no-fk: журнал: запис переживає джерело й чиститься за терміном
   // null — повідомлення правила автоматизації (ruleId); зашиті події мають eventType.
   eventType         NotificationEventType?
   channel           NotificationChannel
   provider          String
   recipient         String // отримувач: телефон (SMS/Viber/TG) або email (EMAIL)
-  providerMessageId String?
+  providerMessageId String? // no-fk: зовнішній id провайдера, не рядок нашої бази
   status            NotificationDeliveryStatus @default(QUEUED)
   error             String?
   attempt           Int                        @default(1)
   // Автоматизація (BR-AUT-050, 051): правило, документ, контрагент, тест, причина пропуску.
-  ruleId            String?                    @db.Uuid
+  ruleId            String?                    @db.Uuid // no-fk: журнал: запис переживає джерело й чиститься за терміном
   documentType      AutomationDocumentType?
-  documentId        String?                    @db.Uuid
-  counterpartyId    String?                    @db.Uuid
+  documentId        String?                    @db.Uuid // no-fk: журнал: запис переживає джерело й чиститься за терміном
+  counterpartyId    String?                    @db.Uuid // no-fk: журнал: запис переживає джерело й чиститься за терміном
   isTest            Boolean                    @default(false)
   skipReason        String?
   createdAt         DateTime                   @default(now())
@@ -227,14 +228,14 @@ model NotificationLog {
 model IntegrationLog {
   id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId        String   @db.Uuid
-  branchId     String?  @db.Uuid
+  branchId     String?  @db.Uuid // no-fk: журнал: запис переживає джерело й чиститься за терміном
   provider     String // код провайдера: liqpay/monobank/checkbox/vchasno/novaposhta
   operation    String // ім'я методу: getStatus/createInvoice/sellReceipt/openShift/closeShift/signIn/verifyCredentials
   ok           Boolean // true=успіх, false=помилка/timeout
   httpStatus   Int? // HTTP-статус (парситься з error-тексту на fail; null на успіху)
   durationMs   Int? // тривалість обміну, мс
   documentType String? // WorkOrder/PurchaseOrder/Payment/OnlinePaymentIntent тощо
-  documentId   String?  @db.Uuid
+  documentId   String?  @db.Uuid // no-fk: журнал: запис переживає джерело й чиститься за терміном
   error        String? // короткий текст помилки (response body провайдера, truncate 500; без секретів)
   createdAt    DateTime @default(now())
 
@@ -259,7 +260,7 @@ model DeadLetterJob {
   orgId        String?   @db.Uuid // best-effort з job.data.orgId; null для org-agnostic черг
   queueName    String // 'checkbox' | 'sms' | 'outbound-webhook' | ...
   jobName      String // job.name ('send-sms', 'purge', ...)
-  bullJobId    String // job.id у Redis (діагностика / можливий re-enqueue)
+  bullJobId    String // no-fk: id задачі BullMQ у Redis (job.id у Redis (діагностика / можливий re-enqueue))
   attemptsMade Int
   maxAttempts  Int // job.opts.attempts ?? 1
   failedReason String    @db.Text // err.message (truncate ~1000)
@@ -309,6 +310,7 @@ model TaxRate {
   updatedAt   DateTime @updatedAt
 
   org Organisation @relation(fields: [orgId], references: [id])
+  defaultForOrgSettings OrganisationSettings[] @relation("OrganisationSettingsDefaultVatRate")
 
   @@unique([orgId, rate])
   // sto-optimize: @@index([orgId]) is redundant — @@unique([orgId, rate]) covers
@@ -340,6 +342,8 @@ model PaymentMethodConfig {
   deletedAt      DateTime?
 
   org Organisation @relation(fields: [orgId], references: [id])
+  defaultBankAccount BankAccount? @relation("PaymentMethodConfigDefaultBankAccount", fields: [defaultBankAccountId], references: [id], onDelete: SetNull)
+  defaultCashRegister CashRegister? @relation("PaymentMethodConfigDefaultCashRegister", fields: [defaultCashRegisterId], references: [id], onDelete: SetNull)
 
   @@unique([orgId, code])
   // sto-optimize: @@index([orgId]) is redundant — @@unique([orgId, code]) covers
@@ -351,7 +355,7 @@ model AuditEvent {
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId      String   @db.Uuid
   entityType String
-  entityId   String   @db.Uuid
+  entityId   String   @db.Uuid // no-fk: поліморфне — тип документа/сутності в сусідньому полі; журнал аудиту
   action     String
   userId     String   @db.Uuid
   diff       Json     @default("{}")

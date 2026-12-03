@@ -32,6 +32,8 @@ let raw: PrismaClient;
 let guarded: PrismaClient;
 let dbAvailable = false;
 let counterpartyId = '';
+// Автор посилання — справжній працівник: `telegram_link_codes.createdById` має FK на employees.
+let actorId = '';
 
 const getUpdates = vi.fn();
 const enqueueChain = vi.fn().mockResolvedValue(undefined);
@@ -79,6 +81,10 @@ beforeAll(async () => {
     data: { orgId: ORG, type: 'CLIENT', firstName: 'Тест', lastName: '000 TST' },
   });
   counterpartyId = cp.id;
+  const actor = await raw.employee.create({
+    data: { orgId: ORG, firstName: 'Тест', lastName: '000 TST', role: 'ADMIN', rateScheme: {} },
+  });
+  actorId = actor.id;
 }, 30_000);
 
 afterAll(async () => {
@@ -87,6 +93,7 @@ afterAll(async () => {
     await raw.telegramSubscription.deleteMany(where).catch(() => undefined);
     await raw.telegramLinkCode.deleteMany(where).catch(() => undefined);
     await raw.counterparty.deleteMany(where).catch(() => undefined);
+    await raw.employee.deleteMany(where).catch(() => undefined);
     await raw.organisationSettings.deleteMany(where).catch(() => undefined);
     await raw.organisation.deleteMany({ where: { id: ORG } }).catch(() => undefined);
   }
@@ -99,7 +106,7 @@ describe('Telegram-бот — підписка на живій БД', () => {
     if (!dbAvailable) return;
     const bot = service();
     const link = await inOrg(() =>
-      bot.createLink(ORG, { kind: 'counterparty', id: counterpartyId }, ORG),
+      bot.createLink(ORG, { kind: 'counterparty', id: counterpartyId }, actorId),
     );
     expect(link.url).toBe(`https://t.me/sto_integration_bot?start=${link.code}`);
 

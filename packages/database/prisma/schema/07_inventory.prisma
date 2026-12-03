@@ -31,7 +31,7 @@ model StockMovement {
   quantity        Float
   price           Decimal?          @db.Decimal(12, 2)
   documentType    String?
-  documentId      String?           @db.Uuid
+  documentId      String?           @db.Uuid // no-fk: поліморфне — тип документа/сутності в сусідньому полі; ledger append-only
   batchId         String?           @db.Uuid
   notes           String?
   createdAt       DateTime          @default(now())
@@ -84,6 +84,7 @@ model StockBatch {
   movements         StockMovement[]    @relation("BatchMovements")
 
   // [orgId,goodId,warehouseId,isActive] надлишковий — префікс 5-колонкового індексу нижче
+  priceHistory PriceHistory[] @relation("PriceHistoryBatch")
   @@index([orgId, warehouseId, isActive, createdAt])
   @@index([orgId, goodId, expiryDate])
   @@index([orgId, syncVersion])
@@ -109,12 +110,13 @@ model BatchConsumption {
   goodId         String   @db.Uuid
   quantity       Float
   documentType   String
-  documentId     String   @db.Uuid
-  documentLineId String?  @db.Uuid
+  documentId     String   @db.Uuid // no-fk: поліморфне — тип документа/сутності в сусідньому полі
+  documentLineId String?  @db.Uuid // no-fk: поліморфне — тип документа/сутності в сусідньому полі
   createdAt      DateTime @default(now())
   createdBy      String?  @db.Uuid
 
   batch StockBatch @relation(fields: [batchId], references: [id])
+  good Good @relation("BatchConsumptionGood", fields: [goodId], references: [id], onDelete: Restrict)
 
   // [orgId,batchId] надлишковий — префікс [orgId,batchId,createdAt] нижче
   @@index([orgId, documentType, documentId])
@@ -208,6 +210,7 @@ model PriceHistory {
 
   good        Good         @relation(fields: [goodId], references: [id])
   pricingRule PricingRule? @relation(fields: [pricingRuleId], references: [id])
+  batch StockBatch? @relation("PriceHistoryBatch", fields: [batchId], references: [id], onDelete: SetNull)
 
   @@index([orgId, goodId, createdAt])
   @@map("price_history")
@@ -360,7 +363,7 @@ model PurchaseListItem {
   // offerPrice / offerCurrencyCode — як у постачальника. Копіюється при розділенні позиції.
   offerConnectionId   String?        @db.Uuid
   offerKey            String?
-  offerSupplierItemId String?
+  offerSupplierItemId String? // no-fk: зовнішній id провайдера, не рядок нашої бази
   offerArticle        String?
   offerBrand          String?
   offerWarehouseCode  String?
@@ -387,6 +390,9 @@ model PurchaseListItem {
   workOrderPart WorkOrderPart? @relation(fields: [workOrderPartId], references: [id])
   supplier      Counterparty?  @relation(fields: [supplierId], references: [id])
   purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  offerConnection SupplierConnection? @relation("PurchaseListItemOfferConnection", fields: [offerConnectionId], references: [id], onDelete: SetNull)
+  originalGood Good? @relation("PurchaseListItemOriginalGood", fields: [originalGoodId], references: [id], onDelete: SetNull)
+  offerRequests SupplierOfferRequest[] @relation("SupplierOfferRequestPurchaseListItem")
 
   @@index([orgId, listId, deletedAt])
   @@index([orgId, status, deletedAt, createdAt])

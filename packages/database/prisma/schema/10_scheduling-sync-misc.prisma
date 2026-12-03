@@ -23,6 +23,8 @@ model CalendarSlot {
   vehicle      Vehicle?       @relation(fields: [vehicleId], references: [id])
   parent       CalendarSlot?  @relation("SlotContinuation", fields: [parentSlotId], references: [id])
   continuation CalendarSlot[] @relation("SlotContinuation")
+  employee Employee? @relation("CalendarSlotEmployee", fields: [employeeId], references: [id], onDelete: Restrict)
+  bookingRequests BookingRequest[] @relation("BookingRequestConfirmedSlot")
 
   @@index([orgId, deletedAt])
   @@index([orgId, startAt, deletedAt])
@@ -82,7 +84,7 @@ model SyncJob {
   id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId       String        @db.Uuid
   tableName   String
-  recordId    String        @db.Uuid
+  recordId    String        @db.Uuid // no-fk: поліморфне — тип документа/сутності в сусідньому полі
   operation   String // INSERT | UPDATE | DELETE
   syncVersion BigInt
   payload     Json
@@ -115,6 +117,8 @@ model BookingRequest {
 
   org    Organisation @relation(fields: [orgId], references: [id])
   branch GarageBranch @relation(fields: [branchId], references: [id])
+  confirmedSlot CalendarSlot? @relation("BookingRequestConfirmedSlot", fields: [confirmedSlotId], references: [id], onDelete: SetNull)
+  lift Lift? @relation("BookingRequestLift", fields: [liftId], references: [id], onDelete: SetNull)
 
   // Covering index: findAll сортує по createdAt DESC + filter deletedAt. Existing
   // (orgId, createdAt) покривав unfiltered scan; для findAll з deletedAt=null фільтром

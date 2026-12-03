@@ -66,6 +66,7 @@ model WorkOrder {
   inspectionReport InspectionReport?
 
   // +createdAt хвостом: list-page фільтрує по status + сортує createdAt desc → covering (без Sort node)
+  onlinePaymentIntents OnlinePaymentIntent[] @relation("OnlinePaymentIntentWorkOrder")
   @@index([orgId, status, deletedAt, createdAt])
   @@index([orgId, status, branchId, deletedAt])
   @@index([orgId, syncVersion])
@@ -111,6 +112,7 @@ model WorkOrderLine {
   employee        Employee                @relation(fields: [employeeId], references: [id])
   lift            Lift?                   @relation(fields: [liftId], references: [id])
   assistEmployees WorkOrderLineEmployee[]
+  warranties Warranty[] @relation("WarrantyWorkOrderLine")
 
   @@index([orgId, workOrderId, deletedAt])
   @@index([orgId, employeeId])
@@ -152,6 +154,7 @@ model WorkOrderPart {
   batch         StockBatch?    @relation(fields: [batchId], references: [id])
   unitOfMeasure UnitOfMeasure? @relation("WorkOrderPartUoM", fields: [unitOfMeasureId], references: [id])
   purchaseListItems PurchaseListItem[]
+  warranties Warranty[] @relation("WarrantyWorkOrderPart")
 
   @@index([orgId, workOrderId, deletedAt])
   @@index([orgId, syncVersion]) // T5: delta-pull курсор
@@ -282,6 +285,8 @@ model Warranty {
   workOrder    WorkOrder    @relation(fields: [workOrderId], references: [id])
   counterparty Counterparty @relation(fields: [counterpartyId], references: [id])
   claimWo      WorkOrder?   @relation("WarrantyClaim", fields: [claimWoId], references: [id])
+  workOrderLine WorkOrderLine? @relation("WarrantyWorkOrderLine", fields: [workOrderLineId], references: [id], onDelete: Restrict)
+  workOrderPart WorkOrderPart? @relation("WarrantyWorkOrderPart", fields: [workOrderPartId], references: [id], onDelete: Restrict)
 
   @@index([orgId, deletedAt])
   @@index([orgId, syncVersion])

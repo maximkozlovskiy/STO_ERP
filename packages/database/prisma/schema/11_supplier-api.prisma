@@ -44,6 +44,7 @@ model SupplierConnection {
   offers         SupplierOffer[]
   catalogItems   SupplierCatalogItem[]
   supplierOrders SupplierOrder[]
+  offeredListItems PurchaseListItem[] @relation("PurchaseListItemOfferConnection")
 
   @@index([orgId, enabled, deletedAt])
   @@index([orgId, syncVersion])
@@ -98,10 +99,14 @@ model SupplierOfferRequest {
 
   batch      SupplierOfferBatch? @relation(fields: [batchId], references: [id])
   connection SupplierConnection  @relation(fields: [connectionId], references: [id])
+  cacheOf SupplierOfferRequest? @relation("SupplierOfferRequestCacheOf", fields: [cacheOfId], references: [id], onDelete: SetNull)
   offers     SupplierOffer[]
 
   // status — для completeBatchIfDone («чи лишився відкритий запит batch-у» без перебору batch-у);
   // префікс (orgId, batchId) обслуговує й читання batch-у.
+  cachedCopies SupplierOfferRequest[] @relation("SupplierOfferRequestCacheOf")
+  good Good? @relation("SupplierOfferRequestGood", fields: [goodId], references: [id], onDelete: SetNull)
+  purchaseListItem PurchaseListItem? @relation("SupplierOfferRequestPurchaseListItem", fields: [purchaseListItemId], references: [id], onDelete: SetNull)
   @@index([orgId, batchId, status])
   // Пропозиції позиції (`GET /purchase-list-items/:id/offers`, вибір пропозиції): без індексу — повний скан
   // таблиці з видаленими за retention рядками; EXPLAIN на 450 тис. рядків — 25 мс → 0.09 мс (optimize 2026-10-18).
@@ -119,7 +124,7 @@ model SupplierOffer {
   orgId             String    @db.Uuid
   requestId         String    @db.Uuid
   connectionId      String    @db.Uuid
-  supplierItemId    String
+  supplierItemId    String // no-fk: зовнішній id провайдера, не рядок нашої бази
   article           String
   articleNormalized String
   brand             String?
@@ -147,6 +152,7 @@ model SupplierOffer {
 
   request    SupplierOfferRequest @relation(fields: [requestId], references: [id])
   connection SupplierConnection   @relation(fields: [connectionId], references: [id])
+  matchedGood Good? @relation("SupplierOfferMatchedGood", fields: [matchedGoodId], references: [id], onDelete: SetNull)
 
   @@index([orgId, requestId])
   @@index([orgId, connectionId, articleNormalized])
@@ -161,7 +167,7 @@ model SupplierCatalogItem {
   id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   orgId             String    @db.Uuid
   connectionId      String    @db.Uuid
-  supplierItemId    String
+  supplierItemId    String // no-fk: зовнішній id провайдера, не рядок нашої бази
   article           String
   articleNormalized String
   brand             String?
@@ -197,8 +203,8 @@ model SupplierOrder {
   supplierWarehouseCode String?
   status                SupplierOrderStatus @default(QUEUED)
   step                  String?
-  externalCartId        String?
-  externalOrderId       String?
+  externalCartId        String? // no-fk: зовнішній id провайдера, не рядок нашої бази
+  externalOrderId       String? // no-fk: зовнішній id провайдера, не рядок нашої бази
   externalNumber        String?
   externalStatusRaw     String?
   reference             String
@@ -230,14 +236,14 @@ model SupplierOrderLine {
   supplierOrderId String    @db.Uuid
   goodId          String    @db.Uuid
   offerKey        String
-  supplierItemId  String
+  supplierItemId  String // no-fk: зовнішній id провайдера, не рядок нашої бази
   warehouseCode   String?
   qtyRequested    Float
   qtyConfirmed    Float?
   priceRequested  Decimal   @db.Decimal(12, 2)
   priceConfirmed  Decimal?  @db.Decimal(12, 2)
   currencyCode    String    @default("UAH")
-  externalLineId  String?
+  externalLineId  String? // no-fk: зовнішній id провайдера, не рядок нашої бази
   statusRaw       String?
   syncVersion     BigInt    @default(0)
   createdAt       DateTime  @default(now())

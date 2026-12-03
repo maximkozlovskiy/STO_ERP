@@ -2380,6 +2380,16 @@ instead of rejecting`), окремо — 5 із 5 зелені. `purchase-lists.
    (`provider-upsert-dto.contract.spec.ts`). Канали сповіщень (`UpsertChannelDto.enabled`) — інша модель
    (кілька каналів із пріоритетом), не чіпано.
 
+## 20. FK `orgId` → `organisations` (цілісність посилань, 2026-12-03) — наступний блок
+
+Аудит цілісності 2026-12-03 закрив 40 полів-посилань без FK (міграція
+`20261203120000_reference_foreign_keys`, гейт `scripts/check-db-references.py`). Лишилось `orgId`:
+77 таблиць без ключа на `organisations` — розділення організацій тримає лише tenant-guard у Prisma,
+база цього не перевіряє. У dev-базі 2 рядки `stock_movements` з `orgId` неіснуючої організації
+(append-only — ключ лише `NOT VALID`, або прибрати з вимкненим тригером). Ціна: 77 зворотних зв'язків у
+моделі `Organisation` (інакше `check-schema-drift.py` побачить FK без схеми як дрейф). Рішення власника —
+окремим блоком; доти `orgId` — єдиний виняток у `EXEMPT_FIELDS` гейта.
+
 ## Що НЕ є боргом, хоч виглядає так
 
 **2730 eslint-попереджень в `apps/api`.** З них **2529 — у spec-файлах**: `any`-мокі, що

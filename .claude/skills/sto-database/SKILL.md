@@ -58,6 +58,25 @@ model WorkOrder {
 }
 ```
 
+## Цілісність посилань — тримає БАЗА (рішення власника 2026-12-03)
+
+Soft delete прибирає фізичне видалення, але посилання на неіснуючий рядок база ловить ЛИШЕ FK.
+
+- Кожне поле-посилання `xxxId` → `@relation("ModelField", fields: [xxxId], references: [id], onDelete: …)`
+  - `Restrict` — документи, довідники, історія (касова операція → працівник, гарантія → рядок наряду);
+  - `SetNull` — необов'язковий вказівник: налаштування за замовчуванням, кеш, «звідки взято».
+- Без FK — лише з `// no-fk: <причина>` у рядку поля: поліморфне (`documentId` + `documentType`),
+  зовнішній id провайдера, журнал, свідомий знімок (`payroll_line_work_orders.workOrderId`).
+- Гейт: `python scripts/check-db-references.py` (CI `quality`, prepush). `orgId` — тимчасовий виняток
+  (FK на organisations — окремий блок, `docs/TECH-DEBT.md`).
+- FK на ІСНУЮЧУ таблицю: спершу прибрати сиріт (`SET NULL` / видалити рядок без власника), ключ
+  `NOT VALID`, потім `VALIDATE` у `DO`-блоці з `EXCEPTION WHEN foreign_key_violation THEN RAISE WARNING`
+  — аномалія в базі клієнта не зупиняє інсталятор. Взірець: `20261203120000_reference_foreign_keys`.
+- Soft delete батька НЕ каскадить на рядки: кожен запит до рядків фільтрує `deletedAt` документа.
+- `prisma format` НЕ запускати на всю теку — файли не відформатовані ним, diff роздувається на сотні
+  рядків; частина файлів у git із CRLF — програмна правка зберігає закінчення рядків файла.
+- Генерація SQL без бази (Prisma 7): `prisma migrate diff --from-schema <тека схеми HEAD> --to-schema prisma/schema --script`.
+
 ---
 
 ## Naming Conventions

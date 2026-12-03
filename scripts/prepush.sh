@@ -80,6 +80,8 @@ bg "skill-before-edit hook contract" $PY scripts/hooks/test-require-skill.py
 bg "test selector contract" $PY scripts/test-affected-tests.py
 bg "agent scopes contract" $PY scripts/test-agent-scopes.py
 bg "schema drift self-test" $PY scripts/check-schema-drift.py --self-test
+# Поле-посилання без FK і без `// no-fk: <причина>` (цілісність тримає база, 2026-12-03).
+bg "db references (FK)" bash -c "$PY scripts/check-db-references.py --self-test && $PY scripts/check-db-references.py"
 bg "skill size" $PY scripts/check-skill-size.py
 bg "doc links" $PY scripts/check-doc-links.py
 # Подвійно закодований UTF-8 (UTF-8, прочитаний як cp1251) — 2026-10-18 жив у DTO й Swagger місяцями.

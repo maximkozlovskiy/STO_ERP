@@ -34,6 +34,8 @@ grep -rn "ALTER TYPE.*ADD VALUE" packages/database/prisma/migrations/ | tail -5
 - [ ] `$queryRaw` → LIMIT N у SQL (Prisma `take:` не впливає)
 - [ ] Raw SQL ідентифікатори — camelCase у лапках: `"orgId"`, `"deletedAt"` (не `org_id`)
 - [ ] Кожне нове FK поле → `@@index([orgId, fkId])`
+- [ ] **Нове поле-посилання `…Id` → `@relation` з `onDelete: Restrict` (документи, довідники, історія) або `SetNull` (вказівник, налаштування за замовчуванням, кеш); без FK — лише `// no-fk: <причина>` у тому ж рядку (поліморфне `documentId`+тип, зовнішній id провайдера, журнал, свідомий знімок).** Soft delete FK не замінює: 2026-12-03 79 полів без ключа дали понад три тисячі посилань у нікуди в dev-базі (сирий `DELETE` у спеках), база мовчала. Механіка: `python scripts/check-db-references.py` (CI `quality`, prepush). Міграція з FK на наявну таблицю — спершу прибрати сиріт, ключ `NOT VALID` + `VALIDATE` у `DO`-блоці з `EXCEPTION WHEN foreign_key_violation` (взірець — `20261203120000_reference_foreign_keys`), щоб аномалія в базі клієнта не зупинила оновлення. Severity: IMPORTANT (data integrity)
+- [ ] **Сирий `DELETE FROM` у `*.integration.spec.ts` прибирає дітей ТЕСТУ раніше за батька; помилка FK під час прибирання — баг тесту, не привід послабити ключ** (`journal/database.md`, 2026-12-03)
 - [ ] `@@index([orgId, syncVersion])` для sync-ready таблиць
 - [ ] `prisma.$transaction` при зміні ≥ 2 таблиць
 - [ ] **`updateMany` за ПЕРЕЛІКОМ статусів, замінений на «вибірка → CAS за прочитаним статусом» у циклі

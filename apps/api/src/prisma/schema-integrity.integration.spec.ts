@@ -349,6 +349,24 @@ describe('Schema integrity — manual-SQL конструкти живі у БД 
     expect(missing, 'Втрачено PG-розширення — trgm/exclusion індекси не збудуються').toEqual([]);
   });
 
+  it('усі зовнішні ключі перевірені на наявних рядках (convalidated) — посилань у нікуди немає', async () => {
+    if (!dbAvailable) return;
+    // Міграція 20261203120000_reference_foreign_keys ставить ключі NOT VALID і валідує їх так, щоб
+    // аномалія в базі клієнта не зупинила оновлення (лише WARNING). Тоді ключ захищає нові записи,
+    // але старі рядки можуть посилатись у нікуди — цей тест робить такий стан видимим.
+    // Перевірений ключ гарантує 0 сиріт, тож окремий пошук сиріт не потрібен.
+    const rows = await raw.$queryRawUnsafe<{ fk: string }[]>(
+      `SELECT conrelid::regclass::text || '.' || conname AS fk
+         FROM pg_constraint
+        WHERE contype = 'f' AND connamespace = 'public'::regnamespace AND NOT convalidated
+        ORDER BY 1`,
+    );
+    expect(
+      rows.map(r => r.fk),
+      'Ключі, що не пройшли перевірку наявних рядків (у таблиці є посилання на неіснуючий рядок):',
+    ).toEqual([]);
+  });
+
   // guards: BR-INV-016
   it('джерело платежу: FK payments.bankAccountId / cashRegisterId — ON DELETE SET NULL', async () => {
     if (!dbAvailable) return;

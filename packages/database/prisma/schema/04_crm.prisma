@@ -53,6 +53,11 @@ model Counterparty {
   tasks              Task[]
   statusLinks        CounterpartyStatusLink[]
   bankTransactions   BankTransaction[]
+  cashOperations CashOperation[] @relation("CashOperationCounterparty")
+  marketingConsentBy Employee? @relation("CounterpartyMarketingConsentBy", fields: [marketingConsentById], references: [id], onDelete: Restrict)
+  onlinePaymentIntents OnlinePaymentIntent[] @relation("OnlinePaymentIntentCounterparty")
+  telegramSubscriptions TelegramSubscription[] @relation("TelegramSubscriptionCounterparty")
+  telegramLinkCodes TelegramLinkCode[] @relation("TelegramLinkCodeCounterparty")
 
   @@index([orgId, deletedAt])
   @@index([orgId, type, deletedAt])

@@ -22,7 +22,7 @@ model Task {
   automationRuleId String?         @db.Uuid
   // Документ, до якого прив'язана задача (BR-AUT-030): тип + id, як Comment. workOrderId лишається.
   entityType     String?
-  entityId       String?           @db.Uuid
+  entityId       String?           @db.Uuid // no-fk: поліморфне — тип документа/сутності в сусідньому полі
   syncVersion    BigInt            @default(0)
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
@@ -34,6 +34,7 @@ model Task {
   workOrder    WorkOrder?    @relation(fields: [workOrderId], references: [id])
   vehicle      Vehicle?      @relation(fields: [vehicleId], references: [id])
   counterparty Counterparty? @relation(fields: [counterpartyId], references: [id])
+  automationRule AutomationRule? @relation("TaskAutomationRule", fields: [automationRuleId], references: [id], onDelete: SetNull)
 
   @@index([orgId, deletedAt])
   @@index([orgId, assigneeId, status, deletedAt])
