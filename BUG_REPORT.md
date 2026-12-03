@@ -6613,3 +6613,42 @@ BR-CAL-020 / план №98). У формі запису це досяжно, л
 Спостереження поза межами FK (не виправлялось): `PATCH /settings/organisation` приймає
 `defaultVatRateId` деактивованої ставки (`isActive=false`), а `deleteTaxRate` не перевіряє, чи ставка
 стоїть у налаштуваннях організації — поведінка була й до FK.
+
+## Session 2026-12-03 — tester: FK orgId → organisations (77) і полів автора → employees (15) (`109f18349..96af8412f`)
+
+Нових багів не знайдено. Що перевірено (рантайм-регресії, яких unit із мок-Prisma не бачить):
+
+- **Звідки береться автор.** Усі 15 полів автора пишуться з `user.id` контролера (`JwtStrategy.validate`
+  повертає лише `employee.id` чинного, не видаленого, не звільненого працівника; soft-deleted → 401, до
+  запису не доходить) або `?? null`. Фонові задачі (20 `@Processor`/`@Cron`: payment-polling,
+  bank-statement-pull, reconciliation, supplier-*, automation-events, loyalty…) полів автора не пишуть
+  (`undefined` → NULL); жодна черга не носить `userId` у `job.data`; системних «акторів» на кшталт
+  `00000000-…` у коді немає; DTO запиту поля автора не приймають (лише відповідь report-builder).
+- **E2E через браузер (:3002), що пишуть автора під новими FK:** bank-allocation, bank-outgoing,
+  cash-reversal, payment-reversal, payroll, report-builder, crud-stock-document,
+  supplier-payment-reverse, crud-settlement — 41 passed; supplier-api — 6 passed (verdict.sh: чисто).
+  У dev-базі за ці прогони записано з непорожнім автором: `bank_transactions.createdBy/matchedBy/
+unmatchedBy` 9/1/6, `payments.reversedBy` 3, `payroll_periods.computedBy/paidBy` 3/1,
+  `stock_documents.confirmedBy` 1, `settlement_transactions.createdBy` 21, `cash_operations.createdBy` 7,
+  `stock_movements.createdBy` 1, `supplier_offer_batches.requestedBy` 5. Лог api після міграції: 0 відповідей
+  5xx, 0 згадок FK; 14 відповідей 400 — бізнес-охорона статусу (видалення CONFIRMED/ORDERED/CANCELLED
+  документів у прибиранні E2E, повторний compute), soft delete FK не зачіпає.
+- **Майстер першого запуску на живій БД з новими FK:** `SetupService.init` прогнано в транзакції
+  dev-бази з відкатом (`organisation.count` → 0 підмінено): організація створюється першою, усі 14+
+  дочірніх рядків (налаштування, валюта, нумерація, правила автоматизації, філія, склад, власник,
+  обліковий запис) — після неї; `organisations.orgId` — `no-fk`. Проходить; рядків не лишилось.
+  Друга організація застосунком не створюється (`err.setup.alreadyConfigured`).
+- **Restrict проти жорсткого видалення:** `employee.delete*`/`organisation.delete*`/сирий
+  `DELETE FROM employees|organisations` у `apps/api/src` поза спеками — немає. У спеках — лише
+  інтеграційні (automation-engine, record-document-event, telegram-bot, payroll.accrual) з прибиранням
+  дочірніх рядків перед батьком; залишків `PAYR-IT` у dev-базі 0. `scripts/dev/purge-e2e-data.sql` бере
+  FK з каталогу: тестовий працівник тягне в замикання рядки, де він автор (у dev-базі — 3 soft-deleted
+  `bank_transactions` спека single-tx, усі тестові).
+
+Спостереження поза diff-ом (не виправлялось): у dev-базі живе організація-привид «000 TST автоматизація»
+(`b389977a…`, 2026-10-31) з 3 типовими правилами автоматизації та `organisation_settings` — залишок старого
+прогону automation-engine (правила дописано через 11 хв після організації — типові правила, не спековий рядок; що саме заблокувало видалення тоді, не встановлено), а `.catch(() => undefined)` у
+`afterAll` це сховав. Тепер, з FK `orgId` на 77 таблицях, будь-який рядок, який живий api (:3000) допише
+тестовій організації між прибиранням і видаленням (типові правила при старті, лінивий
+`organisation_settings`), так само мовчки лишить привида. Прибрати — `purge-e2e-data.sql` організацій не
+чіпає; потрібен ручний SQL або доповнення скрипта.
