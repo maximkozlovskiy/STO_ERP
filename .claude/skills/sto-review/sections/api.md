@@ -229,8 +229,14 @@ grep -rn "toCamel\|snakeToCamel\|snake_to_camel" apps/api/src/ --include="*.ts" 
 
 ```bash
 # vi.mock спільного модуля фабрикою БЕЗ importOriginal — підозра на витік у чужі спеки
-grep -rn "vi.mock('\.\./\.\./common/" apps/api/src --include="*.spec.ts" | grep -v importOriginal
+grep -rnE "vi\.mock\(['\"](\.\./)+common/" apps/api/src --include="*.spec.ts" | grep -v importOriginal
 ```
+
+<!-- 2026-12-03: `dead-letter.service.spec.ts` (повний мок tenant-context, ще з Bug #764) пережив цей пункт —
+     у повному прогоні впали 30 кейсів field-encryption. Детектор — на ВЕСЬ репозиторій, не лише diff. -->
+
+- [ ] Детектор вище запускати по всьому `apps/api/src`, а не лише по файлах diff-у: витік б'є по
+      ЧУЖОМУ файлу, і старий повний мок спрацьовує, коли новий імпорт змінює розклад файлів по воркерах.
 
 - [ ] `vi.mock` модуля з `common/` (особливо `tenant/tenant-context`) — лише частковий
       (`async importOriginal => ({ ...(await importOriginal()), … })`) або відсутній, якщо типова

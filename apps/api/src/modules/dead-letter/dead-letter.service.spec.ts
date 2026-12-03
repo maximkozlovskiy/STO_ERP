@@ -4,10 +4,17 @@ import { DeadLetterService, sanitizePayload, isSensitiveKey } from './dead-lette
 import type { PrismaService } from '../../prisma/prisma.service';
 
 // runUnscoped просто виконує callback — стабимо, щоб unit-тест не тягнув ALS.
-vi.mock('../../common/tenant/tenant-context', () => ({
-  runUnscoped: (fn: () => unknown) => fn(),
-  getLocale: () => 'uk',
-}));
+// Частковий мок (importOriginal), не повна заміна: проєкт `shared` іде з isolate:false, і мок без
+// isTenantBypassed протікав у сусідній файл воркера — tenant-guard у field-encryption.extension.spec
+// падав «No "isTenantBypassed" export» (30 кейсів, повний прогін 2026-12-03).
+vi.mock('../../common/tenant/tenant-context', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../common/tenant/tenant-context')>();
+  return {
+    ...actual,
+    runUnscoped: <T>(fn: () => T): T => fn(),
+    getLocale: () => 'uk',
+  };
+});
 
 function makeJob(over: Record<string, unknown> = {}) {
   return {
