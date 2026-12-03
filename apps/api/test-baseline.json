@@ -3118,6 +3118,7 @@
    "DeadLetterService.capture — integration (жива БД, tenant-exempt) пише DeadLetterJob БЕЗ ambient tenant-контексту (TENANT_EXEMPT + runUnscoped)"
   ],
   "apps/api/src/modules/dead-letter/dead-letter.service.spec.ts": [
+   "DeadLetterService.capture FK orgId (P2003: організації вже немає) → рядок пишеться з orgId=null, а не губиться",
    "DeadLetterService.capture fail-open: помилка create НЕ кидається назовні (не зриває обробку черги)",
    "DeadLetterService.capture failedReason truncate до 1000; stacktrace до 4000",
    "DeadLetterService.capture maxAttempts дефолтиться до 1 коли opts.attempts не задано",
@@ -3125,6 +3126,7 @@
    "DeadLetterService.capture orgId null коли job.data не має orgId (org-agnostic scheduler-job)",
    "DeadLetterService.capture маппить job → DeadLetterJob-рядок (orgId з job.data, queueName, attempts, payload)",
    "DeadLetterService.capture редагує sensitive-ключі у payload перед записом (webhooks secret leak)",
+   "DeadLetterService.capture інша помилка запису — без повтору з orgId=null",
    "DeadLetterService.findAll NaN page/limit (raw ?page=abc → +\"abc\"=NaN) → безпечні дефолти, НЕ Prisma-crash",
    "DeadLetterService.findAll page<1 клампиться до 1 (skip не стає відʼємним)",
    "DeadLetterService.findAll resolved=undefined → фільтр НЕ додається (показує всі)",

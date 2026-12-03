@@ -5,6 +5,19 @@
 
 ---
 
+### feat(database): цілісність посилань, блок 2 — FK `orgId` (77 таблиць) і полів автора → employees (2026-12-03)
+
+- `c0259b28` `orgId` → `organisations` (Restrict) на 77 таблицях; поля автора (`createdBy`, `paidBy`, `confirmedBy`,
+  `reversedBy`, `matchedBy`, `unmatchedBy`, `computedBy`, `requestedBy`) → `employees` (Restrict). Міграція
+  `20261203180000_org_and_author_foreign_keys`: автор-сирота → NULL; тестове сміття в ledger прибирається між
+  `DISABLE`/`ENABLE TRIGGER`; ключі `NOT VALID` + `VALIDATE` у `DO`-блоці. Гейт перевіряє будь-яке `String @db.Uuid`,
+  виняток `orgId` знято (TECH-DEBT §20 закрито). Інтеграційні спеки пишуть справжню організацію/працівника.
+- Review `96af8412`: `seed-catalog.ts` сам створює демо-організацію (на чистій базі `run seed` падав P2003); Prisma 7
+  не загортає міграцію в транзакцію → прибирання ledger разом із `DISABLE TRIGGER` в одному `DO`-блоці; DLQ при P2003
+  на `orgId` із job.data пише запис з `orgId = null`. Tester `d5496162` — регресій немає.
+- `f8503ce0` повний api-прогін: старий повний `vi.mock` tenant-context у `dead-letter.service.spec` (isolate:false)
+  протік у `field-encryption.extension.spec` (30 падінь) — частковий мок через `importOriginal`; детектор sto-review — по всьому репо.
+
 ### feat(database): цілісність посилань — 40 зовнішніх ключів + гейт check-db-references (2026-12-03)
 
 - `c2a27c6d` питання власника «soft delete мав вирішити цілісність» — ні: 79 полів `…Id` без FK, у dev-базі
