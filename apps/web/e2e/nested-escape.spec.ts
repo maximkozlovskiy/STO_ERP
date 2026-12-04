@@ -226,7 +226,44 @@ test.describe('Escape у вкладених вікнах закриває лиш
     await expect(addToList).toBeHidden();
     await expect(card).toBeVisible();
 
-    // Нічого не змінено — наступний Escape закриває саму картку, без запиту.
+    // Незбережена кількість (рішення власника 2026-12-04): «До списку купівлі» спершу питає
+    // «Зберегти зміни й продовжити?» — запит над карткою; Escape закриває лише його, без збереження.
+    // guards: BR-PL-003
+    await card.getByRole('button', { name: 'Редагувати товар' }).click();
+    const editRow = card.locator('tr', { has: page.getByTitle('Зберегти', { exact: true }) });
+    await editRow.getByPlaceholder('0').first().fill('3');
+    await editRow.getByTitle('Зберегти', { exact: true }).click();
+    await card.getByRole('button', { name: 'До списку купівлі' }).click();
+    const saveFirst = page.getByRole('dialog').filter({ hasText: 'Зберегти зміни й продовжити?' });
+    await expect(saveFirst).toContainText('Незбережених товарів: 1');
+    await page.keyboard.press('Escape');
+    await expect(saveFirst).toBeHidden();
+    await expect(addToList).toBeHidden();
+    await expect(card).toBeVisible();
+    const partQty = async () => {
+      const wo = await api<{ parts: Array<{ quantity: number | string }> }>(
+        page,
+        'GET',
+        `/work-orders/${state.wo!.id}`,
+      );
+      return Number(wo.body.parts[0]!.quantity);
+    };
+    expect(await partQty()).toBe(1);
+
+    // Згода: наряд збережено, картка лишилась відкритою, діалог — уже з нестачею за 3 шт.
+    await card.getByRole('button', { name: 'До списку купівлі' }).click();
+    await saveFirst.getByRole('button', { name: 'Зберегти й продовжити' }).click();
+    await expect(addToList.getByLabel(`Кількість для ${GOOD}`)).toHaveValue('3', {
+      timeout: 15_000,
+    });
+    await expect(card).toBeVisible();
+    expect(await partQty()).toBe(3);
+    await addToList.screenshot({ path: test.info().outputPath('b5_save_first_dialog.png') });
+    await page.keyboard.press('Escape');
+    await expect(addToList).toBeHidden();
+    await expect(card).toBeVisible();
+
+    // Усе збережено — наступний Escape закриває саму картку, без запиту.
     await page.keyboard.press('Escape');
     await expect(card).toBeHidden();
     await expect(dirtyPrompt(page)).toBeHidden();
