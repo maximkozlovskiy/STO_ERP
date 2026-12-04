@@ -11,7 +11,14 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiAcceptedResponse,
+  ApiBearerAuth,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import {
   SUPPLIER_CONNECTION_ADMIN_ROLES,
   supplierConnectionCreateSchema,
@@ -73,7 +80,7 @@ export class SupplierConnectionsController {
   @Post()
   @Roles(...SUPPLIER_CONNECTION_ADMIN_ROLES)
   @ApiOperation({ summary: 'Нове підключення (BR-SCON-001…003)' })
-  @ApiOkResponse({ type: SupplierConnectionResponseDto })
+  @ApiCreatedResponse({ type: SupplierConnectionResponseDto })
   create(
     @OrgContext() orgId: string,
     @Body(new ZodValidationPipe(supplierConnectionCreateSchema))
@@ -86,7 +93,7 @@ export class SupplierConnectionsController {
   @Roles(...SUPPLIER_CONNECTION_ADMIN_ROLES)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Перевірити підключення — через чергу (BR-SCON-004)' })
-  @ApiOkResponse({ type: SupplierQueuedResponseDto })
+  @ApiAcceptedResponse({ type: SupplierQueuedResponseDto })
   verify(@OrgContext() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
     return this.service.requestVerify(orgId, id);
   }
@@ -95,7 +102,7 @@ export class SupplierConnectionsController {
   @Roles(...SUPPLIER_CONNECTION_ADMIN_ROLES)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Синхронізувати дзеркало каталогу (AVD) — через чергу (BR-SCON-015)' })
-  @ApiOkResponse({ type: SupplierQueuedResponseDto })
+  @ApiAcceptedResponse({ type: SupplierQueuedResponseDto })
   async catalogSync(@OrgContext() orgId: string, @Param('id', ParseUUIDPipe) id: string) {
     const { queued } = await this.catalog.requestSync(orgId, id);
     return { connection: await this.service.findOne(orgId, id), queueUnavailable: !queued };

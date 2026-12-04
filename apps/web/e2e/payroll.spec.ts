@@ -362,7 +362,7 @@ test.describe('Зарплата — життєвий цикл періоду (FS
       // Порожнє вікно: guard-у наряди не потрібні, а широкий діапазон забрав би їх у цю відомість.
       { API, t, FROM: EMPTY_FROM, TO: EMPTY_TO },
     );
-    expect([200, 201]).toContain(res.first); // перший compute успішний (POST → 201 default)
+    expect(res.first).toBe(200); // перший compute успішний (дія над періодом — 200)
     expect(res.second).toBe(400); // повторний compute заборонено (не-DRAFT)
     expect(res.deleted).toBe(204);
   });

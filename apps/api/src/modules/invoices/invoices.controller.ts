@@ -163,6 +163,7 @@ export class InvoicesController {
 
   // Fastify route ordering: specific sub-routes BEFORE the base :workOrderId route.
   @Post('from-work-order/:workOrderId/refresh')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST')
   @ApiOperation({ summary: 'Перезаписати існуючий рахунок рядками з наряду' })
   @ApiOkResponse({ type: InvoiceResponseDto })
@@ -209,6 +210,7 @@ export class InvoicesController {
   }
 
   @Post(':id/transition')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST')
   @ApiOperation({ summary: 'Змінити статус рахунку (FSM)' })
   @ApiOkResponse({ type: InvoiceResponseDto })

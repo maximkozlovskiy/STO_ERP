@@ -71,6 +71,7 @@ export class PayrollController {
   }
 
   @Post('periods/:id/compute')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
   @ApiOperation({ summary: 'Розрахувати нарахування (DRAFT → COMPUTED)' })
   @ApiResponse({ status: 200, type: PayrollPeriodResponseDto })
@@ -83,6 +84,7 @@ export class PayrollController {
   }
 
   @Post('periods/:id/pay')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN')
   @ApiOperation({ summary: 'Провести виплату (COMPUTED → PAID)' })
   @ApiResponse({ status: 200, type: PayrollPeriodResponseDto })

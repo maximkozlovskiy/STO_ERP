@@ -3,19 +3,15 @@ import {
   Controller,
   Get,
   Post,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   UseGuards,
   BadRequestException,
   ConflictException,
 } from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiTags,
-  ApiConsumes,
-  ApiCreatedResponse,
-} from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags, ApiConsumes, ApiOkResponse } from '@nestjs/swagger';
 import { FastifyRequest } from 'fastify';
 import { MultipartFile } from '@fastify/multipart';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
@@ -323,12 +319,13 @@ export class XlsxController {
   }
 
   @Post('pricing-rule-goods/resolve')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'XLSX_MANAGER')
   @ApiOperation({
     summary: 'Розпізнати товари з файла для списку правила ціноутворення (нічого не пише)',
   })
   @ApiConsumes('multipart/form-data')
-  @ApiCreatedResponse({ type: ResolveGoodsFileResponseDto })
+  @ApiOkResponse({ type: ResolveGoodsFileResponseDto })
   async resolvePricingRuleGoods(
     @OrgContext() orgId: string,
     @Request() req: FastifyRequest,

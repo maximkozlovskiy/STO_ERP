@@ -270,7 +270,7 @@ describe('Xlsx — HTTP Contract', () => {
           'sku\r\n' +
           `--${BOUNDARY}--\r\n`,
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       expect(xlsxServiceMock.resolvePricingRuleGoods).toHaveBeenCalledWith(
         'org-1',
         expect.any(Buffer),

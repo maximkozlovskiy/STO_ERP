@@ -158,6 +158,7 @@ export class StockDocumentsController {
   }
 
   @Post(':id/transition')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'STOREKEEPER')
   @ApiOperation({ summary: 'Змінити статус документа (FSM)' })
   @ApiOkResponse({ type: StockDocumentResponseDto })

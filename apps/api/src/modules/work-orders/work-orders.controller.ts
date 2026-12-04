@@ -236,6 +236,7 @@ export class WorkOrdersController {
   }
 
   @Post(':id/transition')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'RECEPTIONIST', 'MECHANIC')
   @ApiOperation({ summary: 'Змінити статус наряду (FSM)' })
   @ApiOkResponse({ type: WorkOrderResponseDto })
@@ -264,6 +265,7 @@ export class WorkOrdersController {
   // ─── Estimate Share ──────────────────────────────────────
 
   @Post(':id/share-token')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'RECEPTIONIST')
   @ApiOperation({ summary: 'Отримати або створити share-токен для кошторису' })
   @ApiOkResponse({ type: WorkOrderShareTokenResponseDto })
@@ -281,6 +283,7 @@ export class WorkOrdersController {
   }
 
   @Post(':id/send-estimate-sms')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'RECEPTIONIST')
   @ApiOperation({ summary: 'Надіслати кошторис клієнту через SMS' })
   @ApiOkResponse({ description: 'SMS поставлено у чергу (тіло порожнє)' })

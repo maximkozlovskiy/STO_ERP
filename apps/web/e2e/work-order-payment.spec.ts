@@ -76,7 +76,7 @@ async function getWo(page: Page, token: string, id: string): Promise<WorkOrderDt
 
 async function transition(page: Page, token: string, id: string, status: string) {
   const res = await api(page, token, 'POST', `/work-orders/${id}/transition`, { status });
-  expect(res.status, `перехід у ${status}: ${JSON.stringify(res.body)}`).toBe(201);
+  expect(res.status, `перехід у ${status}: ${JSON.stringify(res.body)}`).toBe(200);
 }
 
 /** Наряд клієнта спеку з однією роботою (1 год × 1000), доведений до `upTo`. */
@@ -443,7 +443,7 @@ test.describe('Оплата наряду з документа наряду', ()
     const sent = await api(page, token, 'POST', `/invoices/${created.body.id}/transition`, {
       status: 'SENT',
     });
-    expect(sent.status, `відправка рахунку: ${JSON.stringify(sent.body)}`).toBe(201);
+    expect(sent.status, `відправка рахунку: ${JSON.stringify(sent.body)}`).toBe(200);
 
     await page.goto('/invoices');
     await expect(page.locator('h1:has-text("Рахунки")')).toBeVisible({ timeout: 20_000 });

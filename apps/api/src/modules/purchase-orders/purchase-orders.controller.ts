@@ -180,6 +180,7 @@ export class PurchaseOrdersController {
   }
 
   @Post(':id/transition')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'STOREKEEPER')
   @ApiOperation({ summary: 'Змінити статус замовлення (FSM)' })
   @ApiOkResponse({ type: PurchaseOrderResponseDto })
@@ -196,6 +197,7 @@ export class PurchaseOrdersController {
   }
 
   @Post(':id/receive')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'STOREKEEPER')
   // BR-PO-014: повтор прийому з тим самим ключем (подвійний клік, обрив відповіді) віддає збережену
   // відповідь, а не приймає товар удруге; справжній другий прийом — нове відкриття вікна, новий ключ.
@@ -213,6 +215,7 @@ export class PurchaseOrdersController {
   }
 
   @Post(':id/apply-pricing')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'STOREKEEPER')
   @ApiOperation({ summary: 'Розцінити товари замовлення за правилами ціноутворення' })
   @ApiOkResponse({ type: ApplyPricingResponseDto })

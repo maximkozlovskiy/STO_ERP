@@ -347,7 +347,7 @@ describe('Invoices — HTTP Contract', () => {
         headers: { 'content-type': 'application/json' },
         payload: JSON.stringify({ status: 'SENT' }),
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       // req.user = { id: 'emp-1', ... } (див. beforeEach). 4-й аргумент — userId.
       expect(serviceMock.transition).toHaveBeenCalledWith('org-1', VALID_UUID, 'SENT', 'emp-1');
     });
@@ -485,7 +485,7 @@ describe('Invoices — HTTP Contract', () => {
         method: 'POST',
         url: `/invoices/from-work-order/${VALID_UUID}/refresh`,
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       expect(serviceMock.refreshFromWorkOrder).toHaveBeenCalledWith('org-1', VALID_UUID);
     });
 

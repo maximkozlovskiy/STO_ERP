@@ -94,7 +94,7 @@ describe('PurchaseOrders — HTTP Contract', () => {
         method: 'POST',
         url: `/purchase-orders/${VALID_UUID}/apply-pricing`,
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       const body = res.json();
       expect(body).toMatchObject({
         updated: 2,
@@ -143,7 +143,7 @@ describe('PurchaseOrders — HTTP Contract', () => {
         method: 'POST',
         url: `/purchase-orders/${VALID_UUID}/apply-pricing`,
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ updated: 0, details: [] });
     });
 
@@ -417,27 +417,27 @@ describe('PurchaseOrders — HTTP Contract', () => {
       });
     });
 
-    it('Bug #482: POST з valid status → 201, service.transition отримує (orgId, id, status)', async () => {
+    it('Bug #482: POST з valid status → 200, service.transition отримує (orgId, id, status)', async () => {
       const res = await (app as NestFastifyApplication).inject({
         method: 'POST',
         url: `/purchase-orders/${VALID_UUID}/transition`,
         payload: { status: 'ORDERED' },
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       expect(serviceMock.transition).toHaveBeenCalledWith('org-1', VALID_UUID, 'ORDERED', {
         force: false,
         actorId: 'emp-1',
       });
     });
 
-    it('Bug #482: POST з status=CANCELLED → 201 (термінальний з DRAFT)', async () => {
+    it('Bug #482: POST з status=CANCELLED → 200 (термінальний з DRAFT)', async () => {
       serviceMock.transition.mockResolvedValueOnce({ id: VALID_UUID, status: 'CANCELLED' });
       const res = await (app as NestFastifyApplication).inject({
         method: 'POST',
         url: `/purchase-orders/${VALID_UUID}/transition`,
         payload: { status: 'CANCELLED' },
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       expect(serviceMock.transition).toHaveBeenCalledWith('org-1', VALID_UUID, 'CANCELLED', {
         force: false,
         actorId: 'emp-1',
@@ -452,7 +452,7 @@ describe('PurchaseOrders — HTTP Contract', () => {
         url: `/purchase-orders/${VALID_UUID}/transition`,
         payload: { status: 'CANCELLED', force: true },
       });
-      expect(ok.statusCode).toBe(201);
+      expect(ok.statusCode).toBe(200);
       expect(serviceMock.transition).toHaveBeenLastCalledWith('org-1', VALID_UUID, 'CANCELLED', {
         force: true,
         actorId: 'emp-1',
@@ -465,14 +465,14 @@ describe('PurchaseOrders — HTTP Contract', () => {
       expect(bad.statusCode).toBe(400);
     });
 
-    it('Bug #482: POST з status=RECEIVED → 201 (Bug #481 ORDERED→RECEIVED FSM happy-path)', async () => {
+    it('Bug #482: POST з status=RECEIVED → 200 (Bug #481 ORDERED→RECEIVED FSM happy-path)', async () => {
       serviceMock.transition.mockResolvedValueOnce({ id: VALID_UUID, status: 'RECEIVED' });
       const res = await (app as NestFastifyApplication).inject({
         method: 'POST',
         url: `/purchase-orders/${VALID_UUID}/transition`,
         payload: { status: 'RECEIVED' },
       });
-      expect(res.statusCode).toBe(201);
+      expect(res.statusCode).toBe(200);
       expect(serviceMock.transition).toHaveBeenCalledWith('org-1', VALID_UUID, 'RECEIVED', {
         force: false,
         actorId: 'emp-1',

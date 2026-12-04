@@ -101,7 +101,7 @@ describe('Employees — HTTP Contract (assignment endpoints)', () => {
   ];
 
   describe.each(cases)('POST /employees/:id/$suffix', ({ suffix, key, method }) => {
-    it(`повертає 200/201 при валідному body { ${key}: [uuid] }`, async () => {
+    it(`повертає 200 при валідному body { ${key}: [uuid] }`, async () => {
       serviceMock[method].mockResolvedValueOnce(okEmployee);
       const res = await (app as NestFastifyApplication).inject({
         method: 'POST',
@@ -109,7 +109,7 @@ describe('Employees — HTTP Contract (assignment endpoints)', () => {
         headers: { 'content-type': 'application/json' },
         payload: JSON.stringify({ [key]: [FK_A, FK_B] }),
       });
-      expect([200, 201]).toContain(res.statusCode);
+      expect(res.statusCode).toBe(200);
       expect(serviceMock[method]).toHaveBeenCalledWith(
         'org-1',
         EMP_ID,
@@ -125,7 +125,7 @@ describe('Employees — HTTP Contract (assignment endpoints)', () => {
         headers: { 'content-type': 'application/json' },
         payload: JSON.stringify({ [key]: [] }),
       });
-      expect([200, 201]).toContain(res.statusCode);
+      expect(res.statusCode).toBe(200);
     });
 
     it(`відхиляє невалідний UUID у ${key} з 400`, async () => {
@@ -162,7 +162,7 @@ describe('Employees — HTTP Contract (assignment endpoints)', () => {
   });
 
   describe('POST /employees/:id/branches', () => {
-    it('повертає 200/201 при { branchIds: [uuid], allBranches: false }', async () => {
+    it('повертає 200 при { branchIds: [uuid], allBranches: false }', async () => {
       serviceMock.assignBranches.mockResolvedValueOnce(okEmployee);
       const res = await (app as NestFastifyApplication).inject({
         method: 'POST',
@@ -170,7 +170,7 @@ describe('Employees — HTTP Contract (assignment endpoints)', () => {
         headers: { 'content-type': 'application/json' },
         payload: JSON.stringify({ branchIds: [FK_A], allBranches: false }),
       });
-      expect([200, 201]).toContain(res.statusCode);
+      expect(res.statusCode).toBe(200);
       expect(serviceMock.assignBranches).toHaveBeenCalledWith(
         'org-1',
         EMP_ID,
@@ -186,7 +186,7 @@ describe('Employees — HTTP Contract (assignment endpoints)', () => {
         headers: { 'content-type': 'application/json' },
         payload: JSON.stringify({ branchIds: [], allBranches: true }),
       });
-      expect([200, 201]).toContain(res.statusCode);
+      expect(res.statusCode).toBe(200);
     });
 
     it('відхиляє невалідний UUID у branchIds з 400', async () => {
@@ -229,7 +229,7 @@ describe('Employees — HTTP Contract (assignment endpoints)', () => {
         headers: { 'content-type': 'application/json' },
         payload: JSON.stringify({ ...baseBody, status: 'ON_LEAVE' }),
       });
-      expect([200, 201]).toContain(res.statusCode);
+      expect(res.statusCode).toBe(201);
       expect(serviceMock.create).toHaveBeenCalledWith(
         'org-1',
         expect.objectContaining({ status: 'ON_LEAVE' }),
@@ -244,7 +244,7 @@ describe('Employees — HTTP Contract (assignment endpoints)', () => {
         headers: { 'content-type': 'application/json' },
         payload: JSON.stringify({ ...baseBody, dateOfFire: '2026-05-01' }),
       });
-      expect([200, 201]).toContain(res.statusCode);
+      expect(res.statusCode).toBe(201);
       expect(serviceMock.create).toHaveBeenCalledWith(
         'org-1',
         expect.objectContaining({ dateOfFire: '2026-05-01' }),
@@ -263,7 +263,7 @@ describe('Employees — HTTP Contract (assignment endpoints)', () => {
           password: 'secret123',
         }),
       });
-      expect([200, 201]).toContain(res.statusCode);
+      expect(res.statusCode).toBe(201);
       expect(serviceMock.create).toHaveBeenCalledWith(
         'org-1',
         expect.objectContaining({ loginEmail: 'ivan@sto.local', password: 'secret123' }),

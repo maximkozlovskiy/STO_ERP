@@ -9,7 +9,13 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiAcceptedResponse,
+  ApiBearerAuth,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { PROCUREMENT_WRITE_ROLES, SUPPLIER_API_READ_ROLES } from '@sto/shared';
 import { JwtAuthGuard } from '../../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../auth/guards/roles.guard';
@@ -48,7 +54,7 @@ export class SupplierOrdersController {
   @ApiOperation({
     summary: 'Відправити замовлення в API постачальника — через чергу (BR-SCON-009)',
   })
-  @ApiOkResponse({ type: PurchaseOrderSupplierApiDto })
+  @ApiAcceptedResponse({ type: PurchaseOrderSupplierApiDto })
   send(
     @OrgContext() orgId: string,
     @Param('id', ParseUUIDPipe) id: string,
@@ -61,7 +67,7 @@ export class SupplierOrdersController {
   @Roles(...PROCUREMENT_WRITE_ROLES)
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Оновити статус у постачальника — через чергу (BR-SCON-012)' })
-  @ApiOkResponse({ type: PurchaseOrderSupplierApiDto })
+  @ApiAcceptedResponse({ type: PurchaseOrderSupplierApiDto })
   poll(
     @OrgContext() orgId: string,
     @Param('id', ParseUUIDPipe) id: string,

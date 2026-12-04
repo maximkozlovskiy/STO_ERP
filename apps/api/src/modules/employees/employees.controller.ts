@@ -139,6 +139,7 @@ export class EmployeesController {
   }
 
   @Post(':id/zones')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN')
   @ApiOperation({ summary: 'Призначити зони співробітнику (замінює поточні)' })
   @ApiResponse({ status: 200, type: EmployeeResponseDto })
@@ -151,6 +152,7 @@ export class EmployeesController {
   }
 
   @Post(':id/lifts')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN')
   @ApiOperation({ summary: 'Призначити підйомники співробітнику (замінює поточні)' })
   @ApiResponse({ status: 200, type: EmployeeResponseDto })
@@ -163,6 +165,7 @@ export class EmployeesController {
   }
 
   @Post(':id/work-categories')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN')
   @ApiOperation({ summary: 'Призначити категорії робіт (замінює поточні)' })
   @ApiResponse({ status: 200, type: EmployeeResponseDto })
@@ -175,6 +178,7 @@ export class EmployeesController {
   }
 
   @Post(':id/branches')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN')
   @ApiOperation({ summary: 'Призначити філії співробітнику (замінює поточні)' })
   @ApiResponse({ status: 200, type: EmployeeResponseDto })

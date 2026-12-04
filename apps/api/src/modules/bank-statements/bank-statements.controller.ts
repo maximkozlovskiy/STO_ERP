@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
@@ -12,7 +13,14 @@ import {
   Request,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiConsumes, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiCreatedResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { FastifyRequest } from 'fastify';
 import { MultipartFile } from '@fastify/multipart';
 import { translateError } from '@sto/shared';
@@ -62,6 +70,7 @@ export class BankStatementsController {
   // ─── Import: raw preview (сира сітка для column-mapping) ────────────────────────
 
   @Post('import/raw-preview')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
   @ApiOperation({ summary: 'Сирий передперегляд виписки (перші рядки як текстова сітка)' })
   @ApiOkResponse({ type: RawPreviewResponseDto })
@@ -77,6 +86,7 @@ export class BankStatementsController {
   // ─── Import: preview (авто-матч) ────────────────────────────────────────────────
 
   @Post('import/preview')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
   @ApiOperation({ summary: 'Прев’ю імпорту виписки з авто-матчем контрагентів' })
   @ApiOkResponse({ type: PreviewImportResponseDto })
@@ -103,6 +113,7 @@ export class BankStatementsController {
   // ─── Import: apply (створення staging-транзакцій) ───────────────────────────────
 
   @Post('import/apply')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
   @ApiOperation({ summary: 'Застосувати імпорт виписки (створити банк-транзакції)' })
   @ApiOkResponse({ type: ApplyImportResultDto })
@@ -128,7 +139,7 @@ export class BankStatementsController {
   // другий платіж; з тим самим ключем — повертає перший.
   @RequireIdempotencyKey()
   @ApiOperation({ summary: 'Внести банківський платіж вручну (вхідний або вихідний)' })
-  @ApiOkResponse({ type: BankTransactionResponseDto })
+  @ApiCreatedResponse({ type: BankTransactionResponseDto })
   async createManual(
     @OrgContext() orgId: string,
     @Body() dto: CreateBankTransactionDto,
@@ -161,6 +172,7 @@ export class BankStatementsController {
   }
 
   @Post('transactions/:id/reconcile')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
   @ApiOperation({
     summary:
@@ -177,6 +189,7 @@ export class BankStatementsController {
   }
 
   @Post('transactions/:id/unreconcile')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
   @ApiOperation({ summary: 'Скасувати рознесення платежу (причина обов’язкова)' })
   @ApiOkResponse({ type: BankTransactionResponseDto })
@@ -192,6 +205,7 @@ export class BankStatementsController {
   // ─── Match / Ignore ─────────────────────────────────────────────────────────
 
   @Post('transactions/:id/match')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
   @ApiOperation({ summary: 'Рознести транзакцію на контрагента (створити платіж)' })
   @ApiOkResponse({ type: BankTransactionResponseDto })
@@ -205,6 +219,7 @@ export class BankStatementsController {
   }
 
   @Post('transactions/:id/ignore')
+  @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
   @ApiOperation({ summary: 'Позначити транзакцію нерелевантною (ігнорувати)' })
   @ApiOkResponse({ type: BankTransactionResponseDto })

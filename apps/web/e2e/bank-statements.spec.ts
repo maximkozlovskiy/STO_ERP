@@ -228,7 +228,7 @@ test.describe('Банківські платежі', () => {
     expect(
       seed.applyStatus,
       `apply має створити транзакцію: ${JSON.stringify(seed.applyBody)}`,
-    ).toBe(201);
+    ).toBe(200);
 
     // Перезавантажуємо список, щоб побачити щойно створену транзакцію.
     await page.reload();
