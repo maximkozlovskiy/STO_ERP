@@ -52,6 +52,23 @@ export const kyivOffsetMs = (d: Date): number => {
   return kyivDate.getTime() - Math.floor(d.getTime() / 1000) * 1000;
 };
 
+/**
+ * Мить, обрізана до хвилини (секунди й мілісекунди — 0): межі запису календаря й планові дати
+ * наряду зберігаються з точністю до хвилини (BR-CAL-021, BR-WO-041). Зсув Києва — цілі години,
+ * тож хвилина UTC збігається з київською. Невалідна дата лишається невалідною (перевіряє виклик).
+ */
+export const toMinute = (d: Date): Date => new Date(Math.floor(d.getTime() / 60_000) * 60_000);
+
+/**
+ * Рядок-мить зі зміни, обрізаний до хвилини (`toMinute`); `undefined` / `null` і нерозбірний рядок —
+ * як є: їх відхиляє (чи пропускає) та сама перевірка, що й без обрізання.
+ */
+export function minuteIso<T extends string | null | undefined>(value: T): T | string {
+  if (value == null) return value;
+  const at = new Date(value);
+  return Number.isNaN(at.getTime()) ? value : toMinute(at).toISOString();
+}
+
 /** Earliest instant Postgres accepts in an ISO timestamp: 0001-01-01T00:00:00Z. */
 export const EARLIEST_DB_INSTANT_MS = new Date('0001-01-01T00:00:00.000Z').getTime();
 

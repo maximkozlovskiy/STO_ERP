@@ -340,6 +340,49 @@ describe('Час і підйомник запису наряду — лише в
     expect(slotOf(h, 'anchor')).toMatchObject({ employeeId: MECH_1, notes: 'Клієнт чекає' });
   });
 
+  // Рішення власника 2026-12-04: межі — до хвилини ДО порівняння, тож секунди планшета (10:00:30)
+  // не «змінюють» час запису 10:00 і примітка «В роботі» зберігається без 400.
+  // guards: BR-CAL-021, BR-WO-027
+  it('наряд «В роботі»: примітка з межами 10:00:30–12:00:45 (секунди) → записано, без 400', async () => {
+    const h = planned({ wo: { status: 'IN_PROGRESS' } });
+    const before = structuredClone(woOf(h));
+    const withSeconds = (hm: string, s: number) =>
+      new Date(kyiv(D, hm).getTime() + s * 1000).toISOString();
+
+    await h.service.updateCalendarSlot(ORG, 'anchor', {
+      liftId: LIFT_1,
+      startAt: withSeconds('10:00', 30),
+      endAt: withSeconds('12:00', 45),
+      notes: 'Клієнт чекає',
+      workOrderId: WO_ID,
+    });
+
+    expect(woOf(h)).toEqual(before);
+    expect(slotOf(h, 'anchor')).toMatchObject({ notes: 'Клієнт чекає' });
+  });
+
+  // Сценарій review 2026-12-04: запис наряду змінено через API з секундами, далі наряд «В роботі»,
+  // форма шле ті самі межі без секунд і нову примітку — раніше 400 workOrderSlotLocked.
+  // guards: BR-CAL-021, BR-WO-041
+  it('межі з секундами зберігаються як :00 (запис і наряд), примітка «В роботі» потім — без 400', async () => {
+    const h = planned();
+    await h.service.updateCalendarSlot(ORG, 'anchor', {
+      endAt: new Date(kyiv(D, '13:00').getTime() + 30_000).toISOString(),
+    });
+    expect(slotOf(h, 'anchor')?.endAt).toEqual(kyiv(D, '13:00'));
+    expect(woOf(h)).toMatchObject({ dueDate: kyiv(D, '13:00') });
+
+    woOf(h).status = 'IN_PROGRESS';
+    await h.service.updateCalendarSlot(ORG, 'anchor', {
+      liftId: LIFT_1,
+      startAt: iso(D, '10:00'),
+      endAt: iso(D, '13:00'),
+      notes: 'Після API',
+      workOrderId: WO_ID,
+    });
+    expect(slotOf(h, 'anchor')).toMatchObject({ notes: 'Після API' });
+  });
+
   /** Форма дводенного запису (`twoDays`): час і підйомник якоря ті самі, примітка й механік нові. */
   const chainNoteForm = {
     liftId: LIFT_1,

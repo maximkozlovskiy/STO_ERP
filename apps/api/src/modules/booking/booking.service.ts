@@ -3,7 +3,12 @@ import { Prisma, CalendarSlotStatus } from '@prisma/client';
 import { TRANSACTION_TIMEOUT_MS, translateError } from '@sto/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { getLocale, runUnscoped } from '../../common/tenant/tenant-context';
-import { kyivDayEnd, kyivDayStart, kyivWallTimeToUtc } from '../../common/utils/kyiv-date';
+import {
+  kyivDayEnd,
+  kyivDayStart,
+  kyivWallTimeToUtc,
+  toMinute,
+} from '../../common/utils/kyiv-date';
 import { slotEndFromWorkHours, workDaysOf } from '../../common/utils/work-hours';
 import { CalendarService } from '../calendar/calendar.service';
 import { recordDocumentEvent } from '../automation/record-document-event';
@@ -463,7 +468,7 @@ export class BookingService {
         this.resolveDurationMinutes(orgId, req.branchId, req.serviceIds),
         this.calendar.liftWorkHours(orgId, req.liftId),
       ]);
-      const startAt = new Date(req.requestedDate);
+      const startAt = toMinute(new Date(req.requestedDate));
       // BR-CAL-007: кінець за робочими годинами філії підйомника, як форма запису — довга послуга
       // ввечері переходить на наступний робочий день, а не впирається в 400 `endOutsideWorkHours`.
       const endAt =

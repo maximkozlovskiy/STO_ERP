@@ -11,7 +11,13 @@ import { formatPersonName, TRANSACTION_TIMEOUT_MS } from '@sto/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { err } from '../../common/utils/err';
 import { throwIfExclusionConflict } from '../../common/utils/prisma-errors';
-import { isCalendarDate, kyivDayEnd, kyivDayStart, kyivYmd } from '../../common/utils/kyiv-date';
+import {
+  isCalendarDate,
+  kyivDayEnd,
+  kyivDayStart,
+  kyivYmd,
+  toMinute,
+} from '../../common/utils/kyiv-date';
 import {
   DEFAULT_BRANCH_HOURS,
   isWorkDay,
@@ -39,7 +45,13 @@ import {
   type MechanicRejectReason,
 } from './calendar-mechanic';
 import { assertServiceSlotUnlinked } from './calendar-slot-type';
-import { assertChainStartKept, bounds, chainBounds, changesTimeOrLift } from './calendar-chain';
+import {
+  assertChainStartKept,
+  bounds,
+  chainBounds,
+  changesTimeOrLift,
+  withMinuteBounds,
+} from './calendar-chain';
 
 /** Новий запис календаря без наряду (`createSlot`): запис наряду створює наряд (BR-WO-028). */
 export type FreeSlotInput = Omit<CreateCalendarSlotDto, 'workOrderId'> & { workOrderId?: never };
@@ -584,8 +596,9 @@ export class CalendarService {
    * BR-WO-028), тож `workOrderId` сюди не передається — це тримає тип `FreeSlotInput`.
    */
   async createSlot(orgId: string, dto: FreeSlotInput): Promise<CreateCalendarSlotResponseDto> {
-    const startAt = new Date(dto.startAt);
-    const endAt = new Date(dto.endAt);
+    // BR-CAL-021: межі запису — з точністю до хвилини.
+    const startAt = toMinute(new Date(dto.startAt));
+    const endAt = toMinute(new Date(dto.endAt));
 
     if (endAt <= startAt) throw new BadRequestException(err('err.calendar.endBeforeStart'));
     assertServiceSlotUnlinked(dto.type, dto);
@@ -694,8 +707,10 @@ export class CalendarService {
   async updateSlot(
     orgId: string,
     id: string,
-    dto: CalendarSlotEdit,
+    edit: CalendarSlotEdit,
   ): Promise<CalendarSlotResponseDto> {
+    // BR-CAL-021: межі — до хвилини ДО порівнянь зі збереженими (`changesTimeOrLift`).
+    const dto = withMinuteBounds(edit);
     // Продовження запису — він якір багатоденного ланцюжка (BR-CAL-020).
     const continuation = await this.prisma.calendarSlot.findFirst({
       where: { parentSlotId: id, orgId, deletedAt: null },
@@ -1132,11 +1147,13 @@ export class CalendarService {
   ): Promise<{ mechanicDroppedReason: MechanicRejectReason | null }> {
     const { orgId, workOrderId, liftId } = args;
     const hours = args.hours ?? (await this.resolveWorkHours(orgId, args.branchId));
-    const split = splitByWorkHours(args.startAt, args.endAt, hours);
+    // BR-CAL-021 / BR-WO-041: межі запису наряду — до хвилини, як і планові дати.
+    const startAt = toMinute(args.startAt);
+    const endAt = toMinute(args.endAt);
+    const split = splitByWorkHours(startAt, endAt, hours);
     // Поза робочими годинами бувають лише старі незмінені дати (BR-WO-019 їх не перевіряє, а
     // запис переноситься, бо змінився підйомник) — такий запис лишається одним відрізком.
-    const segments: TimeSegment[] =
-      split.length > 0 ? split : [{ startAt: args.startAt, endAt: args.endAt }];
+    const segments: TimeSegment[] = split.length > 0 ? split : [{ startAt, endAt }];
     const [first, ...rest] = segments as [TimeSegment, ...TimeSegment[]];
 
     const own = args.isNew

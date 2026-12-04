@@ -143,6 +143,48 @@ describe('CalendarService.updateSlot — ручний ланцюжок як ці
     });
   });
 
+  // Рішення власника 2026-12-04: межі до хвилини ДО порівняння — секунди планшета межу не «змінюють».
+  // guards: BR-CAL-021, BR-CAL-020
+  it('ті самі межі з секундами (пт 16:00:30 → нд 10:00:45) і примітка → без перебудови, примітка всім частинам', async () => {
+    const rows = chain();
+    const before = liveChain(rows);
+    const { prisma, svc } = service(rows);
+    const sec = (ymd: string, hm: string, s: number) =>
+      new Date(kyiv(ymd, hm).getTime() + s * 1000).toISOString();
+
+    await svc.updateSlot(ORG, 'a2', {
+      startAt: sec(FRI, '16:00', 30),
+      endAt: sec(SUN, '10:00', 45),
+      chainSpan: true,
+      notes: 'Секунди планшета',
+    });
+
+    expect(liveChain(rows)).toEqual(before);
+    expect(prisma.calendarSlot.create).not.toHaveBeenCalled();
+    expect(rows.filter(r => r.deletedAt === null).map(r => r.notes)).toEqual([
+      'Секунди планшета',
+      'Секунди планшета',
+      'Секунди планшета',
+    ]);
+  });
+
+  // guards: BR-CAL-021, BR-CAL-020
+  it('нові межі з секундами (пт 16:00:30 → сб 12:00:59) → частини з точністю до хвилини', async () => {
+    const rows = chain();
+    const { svc } = service(rows);
+
+    await svc.updateSlot(ORG, 'a3', {
+      startAt: new Date(kyiv(FRI, '16:00').getTime() + 30_000).toISOString(),
+      endAt: new Date(kyiv(SAT, '12:00').getTime() + 59_000).toISOString(),
+      chainSpan: true,
+    });
+
+    expect(liveChain(rows)).toEqual([
+      ['a', null, ...span(FRI, '16:00', '20:00')],
+      ['a2', 'a', ...span(SAT, '08:00', '12:00')],
+    ]);
+  });
+
   // guards: BR-CAL-020
   it('chainSpan: кінець раніше — зайва частина soft delete, відповідь — якір, якщо змінену прибрано', async () => {
     const rows = chain();

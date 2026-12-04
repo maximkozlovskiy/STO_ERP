@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from '../../redis/cache.service';
 import { SyncRecord } from '@sto/shared';
 import { err } from '../../common/utils/err';
+import { toMinute } from '../../common/utils/kyiv-date';
 import {
   canWriteCalendar,
   findMechanicOnLift,
@@ -341,6 +342,16 @@ export class SyncService {
     if (whitelist) {
       for (const key of whitelist) {
         if (key in rawPayload) safePayload[key] = rawPayload[key];
+      }
+    }
+    // BR-CAL-021: межі запису з планшета — до хвилини, ДО порівнянь зі збереженими й запису.
+    // Нерозбірна дата лишається як є: її відхиляє перевірка зміни з перекладеною причиною.
+    if (rec.table === 'calendar_slots') {
+      for (const key of ['startAt', 'endAt'] as const) {
+        const v = safePayload[key];
+        if (v == null) continue;
+        const at = new Date(v as string | number | Date);
+        if (!Number.isNaN(at.getTime())) safePayload[key] = toMinute(at);
       }
     }
 

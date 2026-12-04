@@ -415,3 +415,71 @@ describe('SyncService.push calendar_slots — частина ручного ла
     expect(h.prisma.calendarSlot.update).toHaveBeenCalledTimes(1);
   });
 });
+
+// Рішення власника 2026-12-04: межі запису з планшета — до хвилини, ДО порівняння зі збереженими
+// й запису: секунди не «змінюють» час і не йдуть у базу.
+describe('SyncService.push calendar_slots — межі до хвилини (BR-CAL-021)', () => {
+  // guards: BR-CAL-021
+  it('новий запис 07:00:30–08:00:59.999 → створено з 07:00–08:00', async () => {
+    const h = harness();
+    const res = await h.service.push(
+      ORG,
+      [
+        record({
+          payload: slotPayload({
+            startAt: '2026-06-15T07:00:30.000Z',
+            endAt: '2026-06-15T08:00:59.999Z',
+          }),
+        }),
+      ],
+      'ADMIN',
+    );
+    expect(res).toEqual({ accepted: 1, conflicts: 0 });
+    const data = h.prisma.calendarSlot.create.mock.calls[0]![0] as {
+      data: { startAt: Date; endAt: Date };
+    };
+    expect([data.data.startAt.toISOString(), data.data.endAt.toISOString()]).toEqual([
+      '2026-06-15T07:00:00.000Z',
+      '2026-06-15T08:00:00.000Z',
+    ]);
+  });
+
+  // guards: BR-CAL-021
+  it('той самий час із секундами й нова примітка → прямий update, не перебудова через API', async () => {
+    const h = harness({
+      id: SLOT_ID,
+      syncVersion: 1n,
+      deletedAt: null,
+      workOrderId: null,
+      parentSlotId: null,
+      liftId: LIFT_1,
+      employeeId: null,
+      startAt: new Date('2026-06-15T07:00:00.000Z'),
+      endAt: new Date('2026-06-15T08:00:00.000Z'),
+    });
+    const res = await h.service.push(
+      ORG,
+      [
+        record({
+          operation: 'UPDATE',
+          payload: {
+            startAt: '2026-06-15T07:00:30.000Z',
+            endAt: '2026-06-15T08:00:15.000Z',
+            liftId: LIFT_1,
+            notes: 'Перевірити гальма',
+          },
+        }),
+      ],
+      'ADMIN',
+    );
+    expect(res).toEqual({ accepted: 1, conflicts: 0 });
+    expect(h.workOrders.updateCalendarSlot).not.toHaveBeenCalled();
+    const write = h.prisma.calendarSlot.update.mock.calls[0]![0] as {
+      data: { startAt: Date; endAt: Date };
+    };
+    expect([write.data.startAt.toISOString(), write.data.endAt.toISOString()]).toEqual([
+      '2026-06-15T07:00:00.000Z',
+      '2026-06-15T08:00:00.000Z',
+    ]);
+  });
+});

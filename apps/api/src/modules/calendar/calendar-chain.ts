@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { err } from '../../common/utils/err';
+import { minuteIso } from '../../common/utils/kyiv-date';
 import type { TimeSegment } from '../../common/utils/work-hours';
 
 /**
@@ -14,6 +15,21 @@ import type { TimeSegment } from '../../common/utils/work-hours';
  */
 const sameMinute = (a: Date, b: Date): boolean =>
   Math.floor(a.getTime() / 60_000) === Math.floor(b.getTime() / 60_000);
+
+/**
+ * Зміна з межами, обрізаними до хвилини (BR-CAL-021) — на вході, ДО порівнянь зі збереженими
+ * (`changesTime`, `chainBounds`): збережені межі теж до хвилини, тож планшет із 10:00:30 межу
+ * 10:00 не «змінює».
+ */
+export function withMinuteBounds<
+  T extends { startAt?: string | undefined; endAt?: string | undefined },
+>(change: T): T {
+  return {
+    ...change,
+    ...(change.startAt !== undefined && { startAt: minuteIso(change.startAt) }),
+    ...(change.endAt !== undefined && { endAt: minuteIso(change.endAt) }),
+  };
+}
 
 /**
  * Межі ланцюжка (якір і продовження), коли запис `editedId` отримав проміжок `edited`:

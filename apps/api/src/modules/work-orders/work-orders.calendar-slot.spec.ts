@@ -511,4 +511,66 @@ describe('WorkOrdersService — запис календаря наряду (BR-W
       ).rejects.toBe(other);
     });
   });
+
+  // Рішення власника 2026-12-04: планові дати й межі запису — до хвилини при кожному записі, ДО
+  // порівняння зі збереженими (`sameInstant`).
+  describe('планові дати до хвилини (BR-WO-041)', () => {
+    const sec = (hm: string, s: number, ymd = D) => new Date(kyiv(ymd, hm).getTime() + s * 1000);
+
+    // guards: BR-WO-041, BR-CAL-021
+    it('створення з 10:00:30–12:00:59.999 → наряд і запис 10:00–12:00', async () => {
+      const h = planningHarness({ workOrders: [] });
+      const wo = await h.service.create(
+        ORG,
+        createDto({
+          liftId: LIFT_1,
+          plannedAt: sec('10:00', 30).toISOString(),
+          dueDate: sec('12:00', 59.999).toISOString(),
+        }),
+      );
+      const row = h.workOrder.rows.find(w => w.id === wo.id)!;
+      expect([t(row.plannedAt), t(row.dueDate)]).toEqual([
+        t(kyiv(D, '10:00')),
+        t(kyiv(D, '12:00')),
+      ]);
+      const [slot] = h.liveSlots(wo.id);
+      expect([t(slot!.startAt), t(slot!.endAt)]).toEqual([
+        t(kyiv(D, '10:00')),
+        t(kyiv(D, '12:00')),
+      ]);
+    });
+
+    // guards: BR-WO-041, BR-CAL-021
+    it('зміна на 13:00:15–15:00:40 → наряд і запис 13:00–15:00', async () => {
+      const h = plannedWo();
+      await h.service.update(ORG, WO_ID, {
+        plannedAt: sec('13:00', 15, D2).toISOString(),
+        dueDate: sec('15:00', 40, D2).toISOString(),
+        liftId: LIFT_1,
+      });
+      const row = h.workOrder.rows.find(w => w.id === WO_ID)!;
+      expect([t(row.plannedAt), t(row.dueDate)]).toEqual([
+        t(kyiv(D2, '13:00')),
+        t(kyiv(D2, '15:00')),
+      ]);
+      const [slot] = h.liveSlots();
+      expect([t(slot!.startAt), t(slot!.endAt)]).toEqual([
+        t(kyiv(D2, '13:00')),
+        t(kyiv(D2, '15:00')),
+      ]);
+    });
+
+    // guards: BR-WO-041
+    it('ті самі дати з секундами (10:00:30–12:00:10) → не зміна: транзакції немає', async () => {
+      const h = plannedWo();
+      await h.service.update(ORG, WO_ID, {
+        description: 'лише опис',
+        liftId: LIFT_1,
+        plannedAt: sec('10:00', 30).toISOString(),
+        dueDate: sec('12:00', 10).toISOString(),
+      });
+      expect(h.prisma.$transaction).not.toHaveBeenCalled();
+      expect(h.calendarSlot.update).not.toHaveBeenCalled();
+    });
+  });
 });

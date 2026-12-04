@@ -397,6 +397,24 @@ describe('CalendarService', () => {
       ]);
     });
 
+    // Рішення власника 2026-12-04: межі запису — до хвилини при кожному записі.
+    // guards: BR-CAL-021
+    it('запис через API з 10:00:30–11:15:59.999 зберігається як 10:00–11:15', async () => {
+      const prisma = buildCreateMock('18:00');
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const service = new CalendarService(prisma as any);
+      await service.createSlot(orgId, {
+        liftId,
+        startAt: '2026-05-22T07:00:30.000Z',
+        endAt: '2026-05-22T08:15:59.999Z',
+      } as never);
+      const data = prisma._create.mock.calls[0][0].data as { startAt: Date; endAt: Date };
+      expect([data.startAt.toISOString(), data.endAt.toISOString()]).toEqual([
+        '2026-05-22T07:00:00.000Z',
+        '2026-05-22T08:15:00.000Z',
+      ]);
+    });
+
     // Рішення власника 2026-12-04: кінець на ІНШОМУ дні поза робочими годинами — 400, а не
     // мовчки відкинутий хвіст. Філія 08–16 пн–пт; 20.11.2026 — пт, листопад → +02:00.
     describe('кінець на інший день поза робочими годинами (08–16)', () => {

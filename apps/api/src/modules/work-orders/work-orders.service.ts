@@ -2,7 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, Logger } from '@nes
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, type WorkOrder } from '@prisma/client';
 
-import { kyivToday, dateOnlyRangeFilter } from '../../common/utils/kyiv-date';
+import { kyivToday, dateOnlyRangeFilter, toMinute } from '../../common/utils/kyiv-date';
 import { assertMoneyFits, lineAmount, money, moneyFromDecimal } from '../../common/utils/money';
 import { calculatePagination, buildSortOrderBy } from '../../common/utils/pagination';
 import { assertFsmTransition } from '../../common/utils/fsm';
@@ -84,6 +84,7 @@ import type {
   CreateCalendarSlotDto,
   CreateCalendarSlotResponseDto,
 } from '../calendar/calendar.dto';
+import { withMinuteBounds } from '../calendar/calendar-chain';
 import {
   assertChainStartKept,
   bounds,
@@ -252,7 +253,8 @@ type WorkOrderSlotRow = SlotEditRow & { workOrderId: string };
 /** Значення дати після PATCH: `undefined` — без змін, `null` — стерто. */
 function nextDate(value: string | null | undefined, stored: Date | null): Date | null {
   if (value === undefined) return stored;
-  return value === null ? null : new Date(value);
+  // BR-WO-041: планові дати — до хвилини, ДО порівняння зі збереженими (`sameInstant`).
+  return value === null ? null : toMinute(new Date(value));
 }
 
 /**
@@ -605,8 +607,8 @@ export class WorkOrdersService {
 
     // BR-WO-019: планові дати нового наряду — не в минулому й у робочих годинах його філії.
     const planned: PlannedDates = {
-      plannedAt: dto.plannedAt ? new Date(dto.plannedAt) : null,
-      dueDate: dto.dueDate ? new Date(dto.dueDate) : null,
+      plannedAt: dto.plannedAt ? toMinute(new Date(dto.plannedAt)) : null,
+      dueDate: dto.dueDate ? toMinute(new Date(dto.dueDate)) : null,
     };
     // Мультивалюта (Фаза 3): валюта наряду — з DTO або базова org. Тотали ще 0 (рядки додаються
     // пізніше → recalcTotals порахує totalAmountBase по курсу). Тут лише фіксуємо currencyId.
@@ -778,7 +780,8 @@ export class WorkOrdersService {
     if (!slot) throw new NotFoundException(err('err.calendar.slotNotFound'));
     assertSlotTimeEditable(wo.status);
 
-    const shiftMs = new Date(dto.startAt).getTime() - slot.startAt.getTime();
+    // BR-CAL-021: зсув — цілими хвилинами, межі запису збережено до хвилини.
+    const shiftMs = toMinute(new Date(dto.startAt)).getTime() - slot.startAt.getTime();
     const stored = bounds(await this.slotChain(orgId, slot, id));
     assertChainStartKept(stored.start, new Date(stored.start.getTime() + shiftMs));
     const base = wo.plannedAt && wo.dueDate ? { start: wo.plannedAt, end: wo.dueDate } : stored;
@@ -827,9 +830,12 @@ export class WorkOrdersService {
   async updateCalendarSlot(
     orgId: string,
     id: string,
-    dto: CalendarSlotEdit,
+    edit: CalendarSlotEdit,
     userId?: string,
   ): Promise<CalendarSlotResponseDto> {
+    // BR-CAL-021: межі — до хвилини ДО порівнянь зі збереженими (`movesWorkOrderSlot`): секунди
+    // планшета інакше «змінювали» час і давали 400 на збереженні самої примітки (BR-WO-027).
+    const dto = withMinuteBounds(edit);
     const slot = await this.prisma.calendarSlot.findFirst({
       where: { id, orgId, deletedAt: null },
       select: SLOT_EDIT_SELECT,
