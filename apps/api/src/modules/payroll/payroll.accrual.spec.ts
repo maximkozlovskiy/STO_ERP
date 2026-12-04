@@ -116,8 +116,10 @@ describe('PayrollService — наряд входить лише в одну ві
       expect(sql).toContain('pl."employeeId" = wol."employeeId"');
       expect(sql).toContain('pp."deletedAt" IS NULL');
       expect(sql).toContain("ARRAY['COMPUTED','PAID']");
-      // організація і поточна відомість (власний знімок «чужим» не вважається)
-      expect(flat(exclusion(call))).toEqual([ORG, PID]);
+      // організація і поточна відомість (власний знімок «чужим» не вважається); далі — та сама
+      // пара для відомостей без розшифровки (BR-PAYR-018, payroll.overlap.spec.ts) і організація
+      // їхніх рядків.
+      expect(flat(exclusion(call))).toEqual([ORG, PID, ORG, PID, ORG]);
     }
   });
 
@@ -127,7 +129,7 @@ describe('PayrollService — наряд входить лише в одну ві
 
     const sql = exclusion(0).strings.join('?');
     expect(sql).toContain('NOT EXISTS');
-    expect(flat(exclusion(0))).toEqual([ORG]);
+    expect(flat(exclusion(0))).toEqual([ORG, ORG, ORG]);
   });
 
   // guards: BR-PAYR-015
@@ -192,6 +194,7 @@ describe('PayrollService — працівник на окладі без роб�
         rateParams: { fixedMonthly: 30000, bonusPercent: 10 },
         rateDerived: false,
         fixedPart: 7000,
+        salaryDays: 7,
       },
     ]);
     expect(res.totalAccrued).toBe(7000);
@@ -225,15 +228,110 @@ describe('PayrollService — працівник на окладі без роб�
   });
 
   // guards: BR-PAYR-001, BR-PAYR-013
-  it('вибірка: своя організація, не видалені, активні, прийняті до кінця періоду й не звільнені до початку', async () => {
+  it('вибірка: своя організація, не видалені, прийняті до кінця періоду й не звільнені до початку; статус не фільтрує', async () => {
     await f.service.preview(ORG, '2026-09-01', '2026-09-30');
 
     const where = f.prisma.employee.findMany.mock.calls[0][0].where;
-    expect(where).toMatchObject({ orgId: ORG, deletedAt: null, status: 'ACTIVE' });
+    expect(where).toMatchObject({ orgId: ORG, deletedAt: null });
+    // Рішення власника 2026-12-04: «У відпустці» оклад не зупиняє — статус вирішує лише
+    // «FIRED без дати» в калькуляторі, а не фільтр вибірки.
+    expect(where).not.toHaveProperty('status');
     expect(where.AND).toEqual([
       { OR: [{ dateOfHire: null }, { dateOfHire: { lte: new Date('2026-09-30T23:59:59.999Z') } }] },
       { OR: [{ dateOfFire: null }, { dateOfFire: { gte: new Date('2026-09-01T00:00:00.000Z') } }] },
     ]);
+  });
+
+  // guards: BR-PAYR-001
+  it('«У відпустці» (ON_LEAVE) отримує оклад як і активний — статус права на оклад не визначає', async () => {
+    f.prisma.employee.findMany.mockResolvedValueOnce([salaried({ status: 'ON_LEAVE' })]);
+
+    const res = await f.service.preview(ORG, '2026-09-01', '2026-09-30');
+
+    expect(res.lines).toHaveLength(1);
+    expect(res.lines[0]).toMatchObject({
+      accruedAmount: 30_000,
+      fixedPart: 30_000,
+      salaryDays: 30,
+    });
+  });
+
+  // guards: BR-PAYR-001, BR-PAYR-006
+  it('прийнятий 15.11 → у листопадовій відомості 16/30 окладу й «16 днів окладу»', async () => {
+    // @db.Date приходить як північ UTC — так пише employees.service (`new Date('YYYY-MM-DD')`).
+    f.prisma.employee.findMany.mockResolvedValueOnce([
+      salaried({ dateOfHire: new Date('2026-11-15T00:00:00Z') }),
+    ]);
+
+    const res = await f.service.preview(ORG, '2026-11-01', '2026-11-30');
+
+    expect(res.lines[0]).toMatchObject({
+      accruedAmount: 16_000,
+      fixedPart: 16_000,
+      salaryDays: 16,
+    });
+    // Внутрішній знімок днів у відповідь preview не протікає.
+    expect(res.lines[0]).not.toHaveProperty('salaryRanges');
+  });
+
+  // guards: BR-PAYR-001, BR-PAYR-006
+  it('звільнений 10.11 (статус FIRED із датою) → 10/30 окладу', async () => {
+    f.prisma.employee.findMany.mockResolvedValueOnce([
+      salaried({ status: 'FIRED', dateOfFire: new Date('2026-11-10T00:00:00Z') }),
+    ]);
+
+    const res = await f.service.preview(ORG, '2026-11-01', '2026-11-30');
+
+    expect(res.lines[0]).toMatchObject({ accruedAmount: 10_000, salaryDays: 10 });
+  });
+
+  // guards: BR-PAYR-001, BR-PAYR-006
+  it('«Звільнений» без дати звільнення й без робіт — рядка немає (оклад 0)', async () => {
+    f.prisma.employee.findMany.mockResolvedValueOnce([
+      salaried({ status: 'FIRED', dateOfFire: null }),
+    ]);
+
+    const res = await f.service.preview(ORG, '2026-11-01', '2026-11-30');
+
+    expect(res.lines).toEqual([]);
+  });
+
+  // guards: BR-PAYR-006
+  it('«Звільнений» без дати, але з роботами — бонус лишається, оклад 0', async () => {
+    f.prisma.$queryRaw.mockResolvedValueOnce([
+      aggRow({ employeeId: 'e1', rateScheme: SALARY, status: 'FIRED', dateOfFire: null }),
+    ]);
+
+    const res = await f.service.preview(ORG, '2026-11-01', '2026-11-30');
+
+    expect(res.lines).toHaveLength(1);
+    // 10 % від 5 000 = 500, окладу немає.
+    expect(res.lines[0]).toMatchObject({ accruedAmount: 500, fixedPart: 0, salaryDays: 0 });
+  });
+
+  // guards: BR-PAYR-006
+  it('з роботами: дата прийому з агрегату робіт теж обрізає оклад (прийнятий 15.11 → 16 000 + бонус)', async () => {
+    f.prisma.$queryRaw.mockResolvedValueOnce([
+      aggRow({ employeeId: 'e1', rateScheme: SALARY, dateOfHire: new Date('2026-11-15') }),
+    ]);
+
+    const res = await f.service.preview(ORG, '2026-11-01', '2026-11-30');
+
+    expect(res.lines[0]).toMatchObject({
+      accruedAmount: 16_500,
+      fixedPart: 16_000,
+      salaryDays: 16,
+    });
+  });
+
+  // guards: BR-PAYR-001, BR-PAYR-006
+  it('агрегат робіт вибирає дати й статус працівника (інакше обрізати оклад нічим)', async () => {
+    await f.service.preview(ORG, '2026-11-01', '2026-11-30');
+
+    const sql = (f.prisma.$queryRaw.mock.calls[0][0] as string[]).join('?');
+    for (const col of ['e."dateOfHire"', 'e."dateOfFire"', 'e."status"']) {
+      expect(sql.split(col).length - 1, col).toBe(2); // у SELECT і в GROUP BY
+    }
   });
 
   // guards: BR-PAYR-003
@@ -246,7 +344,7 @@ describe('PayrollService — працівник на окладі без роб�
     });
   });
 
-  // guards: BR-PAYR-001
+  // guards: BR-PAYR-001, BR-PAYR-006
   it('розрахунок записує рядок окладника в знімок відомості (без розшифровки по нарядах)', async () => {
     f.prisma.payrollPeriod.findFirst
       .mockResolvedValueOnce(
@@ -265,6 +363,8 @@ describe('PayrollService — працівник на окладі без роб�
         baseAmount: 0,
         linesCount: 0,
         accruedAmount: 7000,
+        fixedAmount: 7000,
+        salaryRanges: [{ from: '2026-09-01', to: '2026-09-07' }],
       }),
       select: { id: true },
     });

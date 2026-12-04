@@ -390,6 +390,68 @@ describe('Payroll — розшифровка по нарядах (drill-down)', 
     );
   });
 
+  // guards: BR-PAYR-006, BR-PAYR-017
+  it('оклад не за всі дні періоду: біля «Оклад за період» — «за 16 дн. з 30»', () => {
+    const line = makeLine({
+      rateSchemeType: 'fixed_plus_bonus',
+      rateParams: { fixedMonthly: 30000, bonusPercent: 10 },
+      baseAmount: 500,
+      accruedAmount: 16050,
+      fixedPart: 16000,
+      salaryDays: 16,
+      workOrders: [makeWo({ baseAmount: 500, accruedAmount: 50 })],
+    });
+    openBreakdown(line);
+    fireEvent.click(screen.getByLabelText('Показати наряди'));
+
+    const hint = screen.getByText('за 16 дн. з 30');
+    const fixedRow = hint.closest('tr')!;
+    expect(fixedRow).toHaveTextContent('Оклад за період');
+    expect(within(fixedRow).getAllByRole('cell').at(-1)?.textContent?.replace(/\s/g, ' ')).toBe(
+      '16 000,00',
+    );
+  });
+
+  // guards: BR-PAYR-006
+  it('оклад за всі дні періоду (або рядок до знімка днів) — підказки «за N дн.» немає', () => {
+    const line = makeLine({
+      rateSchemeType: 'fixed_plus_bonus',
+      rateParams: { fixedMonthly: 30000, bonusPercent: 10 },
+      baseAmount: 500,
+      accruedAmount: 30050,
+      fixedPart: 30000,
+      salaryDays: 30,
+      workOrders: [makeWo({ baseAmount: 500, accruedAmount: 50 })],
+    });
+    openBreakdown(line);
+    fireEvent.click(screen.getByLabelText('Показати наряди'));
+
+    expect(screen.getByText('Оклад за період')).toBeInTheDocument();
+    expect(screen.queryByText(/дн\. з/)).not.toBeInTheDocument();
+  });
+
+  // guards: BR-PAYR-006
+  it('окладник без робіт, прийнятий посеред періоду: пояснення «немає робіт» + «(за 16 дн. з 30)»', () => {
+    const line = makeLine({
+      rateSchemeType: 'fixed_plus_bonus',
+      rateParams: { fixedMonthly: 30000, bonusPercent: 10 },
+      baseAmount: 0,
+      normoHours: 0,
+      linesCount: 0,
+      accruedAmount: 16000,
+      fixedPart: 16000,
+      salaryDays: 16,
+      workOrders: [],
+    });
+    openBreakdown(line);
+    fireEvent.click(screen.getByLabelText('Показати наряди'));
+
+    const note = screen.getByText('(за 16 дн. з 30)');
+    expect(note.closest('p')).toHaveTextContent(
+      'За період немає завершених робіт — нараховано лише оклад за частку періоду.',
+    );
+  });
+
   // guards: BR-PAYR-016
   it('оклад + бонус без знімка (accruedAmount null): колонки «Нараховано» немає, пояснення чому', () => {
     const line = makeLine({

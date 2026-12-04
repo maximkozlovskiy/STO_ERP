@@ -469,3 +469,104 @@ test.describe('Зарплата — період із вікна розраху�
     await expect(row.getByText('Чернетка')).toBeVisible();
   });
 });
+
+// BR-PAYR-006: оклад лише за дні між прийомом і звільненням. Окладник, прийнятий 16.05, у травневій
+// відомості отримує 16/31 окладу, а розшифровка каже «за 16 дн. з 31». Відомість створюється й
+// рахується через інтерфейс; окладник — передумова (API). Вікно 2099-05 не перетинається з іншими
+// тестами файла (2099-01 — виплата, 2099-03 — створення з вікна).
+test.describe('Зарплата — оклад за частину періоду', () => {
+  const FROM_MAY = '2099-05-01';
+  const TO_MAY = '2099-05-31';
+  // Масив, а не одне id: повтор тесту (retry) створює ще одного окладника — прибрати треба всіх.
+  const employeeIds: string[] = [];
+
+  test.afterAll(async ({ browser }) => {
+    const page = await browser.newPage({ storageState: 'e2e/.auth/admin.json' });
+    await page.goto('/payroll');
+    const t = await token(page);
+    const res = await page.evaluate(
+      async ({ API, t, from, employeeIds }) => {
+        const headers = { Authorization: `Bearer ${t}` };
+        const list = (await (
+          await fetch(`${API}/api/v1/payroll/periods?page=1&limit=200`, { headers })
+        ).json()) as { items: { id: string; status: string; periodStart: string }[] };
+        const statuses: number[] = [];
+        // Спершу відомість (тримає рядок працівника), потім сам працівник.
+        for (const p of list.items ?? []) {
+          if (p.periodStart.startsWith(from) && p.status !== 'PAID') {
+            const r = await fetch(`${API}/api/v1/payroll/periods/${p.id}`, {
+              method: 'DELETE',
+              headers,
+            });
+            statuses.push(r.status);
+          }
+        }
+        for (const id of employeeIds) {
+          const r = await fetch(`${API}/api/v1/employees/${id}`, { method: 'DELETE', headers });
+          statuses.push(r.status);
+        }
+        return statuses;
+      },
+      { API, t, from: FROM_MAY, employeeIds },
+    );
+    for (const status of res) expect.soft(status, 'прибирання').toBeLessThan(300);
+    await page.close();
+  });
+
+  // guards: BR-PAYR-006
+  test('прийнятий 16.05 → у розшифровці «(за 16 дн. з 31)» і 16/31 окладу', async ({ page }) => {
+    await page.goto('/payroll');
+    await expect(page.locator('h1:has-text("Зарплата")')).toBeVisible({ timeout: 20_000 });
+    const t = await token(page);
+    const emp = await page.evaluate(
+      async ({ API, t }) => {
+        const r = await fetch(`${API}/api/v1/employees`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
+          body: JSON.stringify({
+            firstName: 'Окладник',
+            lastName: `000 E2E Частина ${Date.now()}`,
+            role: 'MECHANIC',
+            rateScheme: {
+              type: 'fixed_plus_bonus',
+              params: { fixedMonthly: 3100, bonusPercent: 0 },
+            },
+            dateOfHire: '2099-05-16',
+          }),
+        });
+        return { status: r.status, body: (await r.json()) as { id: string } };
+      },
+      { API, t },
+    );
+    expect(emp.status, 'окладника створено').toBeLessThan(300);
+    employeeIds.push(emp.body.id);
+
+    // Відомість — через вікно розрахунку.
+    await page.getByRole('button', { name: 'Розрахувати період' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Розрахунок за період' });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    await fillPeriod(dialog, FROM_MAY, TO_MAY);
+    await dialog.getByRole('button', { name: 'Розрахувати', exact: true }).click();
+    await expect(dialog.getByText('000 E2E Частина').first()).toBeVisible({ timeout: 20_000 });
+    await dialog.getByRole('button', { name: 'Створити період' }).click();
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
+
+    // Розрахунок — кнопкою в рядку відомості.
+    const row = page
+      .locator('[data-testid^="payroll-period-"]')
+      .filter({ hasText: '01.05.2099 — 31.05.2099' });
+    await expect(row).toHaveCount(1, { timeout: 20_000 });
+    await row.getByRole('button', { name: 'Розрахувати' }).click();
+    await expect(row.getByText('Розраховано')).toBeVisible({ timeout: 20_000 });
+
+    await row.getByRole('button', { name: 'Розгорнути' }).click();
+    // Рядок відомості теж містить ім'я (вкладена таблиця) — беремо найглибший, тобто останній.
+    const empRow = page.getByRole('row').filter({ hasText: '000 E2E Частина' }).last();
+    await expect(empRow).toBeVisible({ timeout: 15_000 });
+    // 3 100 × 16/31 = 1 600,00
+    await expect(empRow).toContainText('1 600,00');
+    await empRow.getByRole('button', { name: 'Показати наряди' }).click();
+    await expect(page.getByText('(за 16 дн. з 31)')).toBeVisible({ timeout: 15_000 });
+    await page.screenshot({ path: test.info().outputPath('payroll_salary_days.png') });
+  });
+});

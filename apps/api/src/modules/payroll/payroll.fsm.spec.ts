@@ -81,7 +81,7 @@ describe('PayrollService.compute — DRAFT → COMPUTED і знімок', () => 
     });
   });
 
-  // guards: BR-PAYR-009
+  // guards: BR-PAYR-009, BR-PAYR-017
   it('знімок рядка: співробітник, тип схеми, база, нормо-години, кількість робіт і нараховане', async () => {
     f.prisma.payrollPeriod.findFirst
       .mockResolvedValueOnce(periodRow({ status: 'DRAFT' }))
@@ -115,6 +115,9 @@ describe('PayrollService.compute — DRAFT → COMPUTED і знімок', () => 
         linesCount: 6,
         accruedAmount: 9234.57, // 8000 + 10% × 12345.67 = 9234.567 → 9234.57
         rateParams: { fixedMonthly: 8000, bonusPercent: 10 },
+        // BR-PAYR-006/017: оклад і дні окладу — знімком (працівник без дат → увесь вересень).
+        fixedAmount: 8000,
+        salaryRanges: [{ from: '2026-09-01', to: '2026-09-30' }],
       },
       select: { id: true },
     });

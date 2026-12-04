@@ -125,8 +125,10 @@ tenant-isolation: orgId у WHERE на wol/wo.
   (`allocateAccruedByWorkOrder` у `payroll.calculator.ts`): схема застосовується до СУМИ бази, а
   змінна частина рядка ділиться між нарядами пропорційно базі (нормо-годинам для
   `per_normo_hour`), копійки — найбільшим залишком, тож Σ = нараховане рядка до копійки. Оклад
-  `fixed_plus_bonus` — окремо (`fixedPart`, рядок «Оклад за період»). Без знімка умов
-  `fixed_plus_bonus` нарахованого по нарядах не має (`accruedAmount: null`) — оклад невідомий.
+  `fixed_plus_bonus` — окремо (`fixedPart`, рядок «Оклад за період»): зі знімка
+  `PayrollLine.fixedAmount`, для рядків до 2026-12-04 — `fixedMonthly × частка періоду`; поруч
+  `salaryDays` — днів окладу (`salaryRanges`, fallback — усі дні періоду). Без знімка ні окладу, ні
+  умов `fixed_plus_bonus` нарахованого по нарядах не має (`accruedAmount: null`) — оклад невідомий.
   Наряди читаються в сталому порядку (`baseAmount desc`, далі `workOrderNumber`, `id`): від
   порядку залежить, кому з рівних залишків дістанеться копійка (Bug #993).
 - Σ дочірніх `baseAmount` == `PayrollLine.baseAmount` гарантовано: `WorkOrderLine.amount` — вже
@@ -155,7 +157,8 @@ tenant-isolation: orgId у WHERE на wol/wo.
 **Drill-down розшифровки:** розкриття періоду → `usePayrollPeriod(id)` (детальний запит); розкриття
 рядка співробітника (стан `expandedEmployee = \`${periodId}:${employeeId}\``) → вкладена таблиця
 нарядів: № (Link на картку) · авто · робіт · нормо-год · сума робіт · нараховано (BR-PAYR-016;
-колонки немає, якщо `accruedAmount` null), рядок «Оклад за період» (`fixedPart`), `tfoot` «Разом»
+колонки немає, якщо `accruedAmount` null), рядок «Оклад за період» (`fixedPart`; якщо
+`salaryDays`менше днів періоду — «за N дн. з M», для окладника без робіт — після пояснення),`tfoot` «Разом»
 (база й «Нараховано» рядка). Колонка «Схема» рядка — умови (`rateTerms._`: «% від суми робіт · 40 %»,
 «за нормо-годину · 250,00 ₴/год», «оклад 20 000,00 ₴ + бонус 5 %»); виведені — «≈» і підказка
 «обчислено з нарахування». i18n-ключі `breakdown._`, `rateTerms.*` (uk/en parity).
@@ -178,12 +181,13 @@ tenant-isolation: orgId у WHERE на wol/wo.
 рядок-шапку + розкриту розшифровку під спільним вузлом — E2E скоупить статус-badge, FSM-кнопки й
 drill-down на один `getByTestId`. Декілька `<tbody>` в одній `<table>` — валідний HTML.
 
-**E2E:** `apps/web/e2e/payroll.spec.ts` (8 тестів) — сторінка (статуси над фільтрами, вікно розрахунку)/nav,
+**E2E:** `apps/web/e2e/payroll.spec.ts` (9 тестів) — сторінка (статуси над фільтрами, вікно розрахунку)/nav,
 preview у вікні, створення періоду через вікно (окладник-передумова в межах 2099-03), повний
-FSM через UI (create→compute→pay через модалку виплати), drill-down, FSM-guard. Cleanup-хелпер
+FSM через UI (create→compute→pay через модалку виплати), drill-down, FSM-guard, оклад за частину
+періоду (прийнятий 16.05.2099 → «(за 16 дн. з 31)», BR-PAYR-006). Cleanup-хелпер
 читає `?page=1&limit=200` (список paginated).
-**Component-тести:** `__tests__/PayrollBreakdown.test.tsx` (13 — drill-down, окладник без робіт, умови
-схеми й «Нараховано» по нарядах) +
+**Component-тести:** `__tests__/PayrollBreakdown.test.tsx` (16 — drill-down, окладник без робіт, умови
+схеми й «Нараховано» по нарядах, «за N дн. з M» біля окладу) +
 `__tests__/PayrollListPage.test.tsx` (16 — пагінація/статуси кнопками/колонки/testid, сторінка на весь
 екран, вікно розрахунку: дати, «Створити період», межі дат, «Повторити», умови схеми).
 
@@ -307,21 +311,22 @@ cd apps/api && npx vitest run src/modules/payroll/<файл>.spec.ts
 
 **Модуль:** `apps/api/src/modules/payroll/`
 
-| Аспект                                       | Тест                                  | Кейсів |
-| -------------------------------------------- | ------------------------------------- | ------ |
-| calculator (формули схем, округлення)        | `payroll.calculator.spec.ts`          | 16     |
-| сервісна логіка (розшифровка, список)        | `payroll.service.spec.ts`             | 30     |
-| видалення періоду (BR-PAYR-012)              | `payroll.remove.spec.ts`              | 6      |
-| межі періоду за Києвом, філія                | `payroll.period-bounds.spec.ts`       | 13     |
-| дати періоду у DTO (лише календарна дата)    | `payroll.dto.spec.ts`                 | 45     |
-| життєвий цикл: створення → розрахунок → каса | `payroll.fsm.spec.ts`                 | 26     |
-| ізоляція організацій                         | `payroll.tenant.spec.ts`              | 13     |
-| ролі доступу                                 | `payroll.access.spec.ts`              | 8      |
-| хто у відомості й частка окладу              | `payroll.accrual.spec.ts`             | 24     |
-| умови схеми й нараховане по наряду (016)     | `payroll.rate-terms.spec.ts`          | 24     |
-| нарахування на живій БД (integration)        | `payroll.accrual.integration.spec.ts` | 8      |
+| Аспект                                            | Тест                                  | Кейсів |
+| ------------------------------------------------- | ------------------------------------- | ------ |
+| calculator (формули схем, округлення, дні окладу) | `payroll.calculator.spec.ts`          | 29     |
+| сервісна логіка (розшифровка, список)             | `payroll.service.spec.ts`             | 30     |
+| видалення періоду (BR-PAYR-012)                   | `payroll.remove.spec.ts`              | 6      |
+| межі періоду за Києвом, філія                     | `payroll.period-bounds.spec.ts`       | 13     |
+| дати періоду у DTO (лише календарна дата)         | `payroll.dto.spec.ts`                 | 45     |
+| життєвий цикл: створення → розрахунок → каса      | `payroll.fsm.spec.ts`                 | 26     |
+| ізоляція організацій                              | `payroll.tenant.spec.ts`              | 13     |
+| ролі доступу                                      | `payroll.access.spec.ts`              | 8      |
+| хто у відомості й частка окладу                   | `payroll.accrual.spec.ts`             | 31     |
+| умови схеми й нараховане по наряду (016)          | `payroll.rate-terms.spec.ts`          | 29     |
+| перетин відомостей: оклад (017), старі (018)      | `payroll.overlap.spec.ts`             | 12     |
+| нарахування на живій БД (integration)             | `payroll.accrual.integration.spec.ts` | 12     |
 
-Разом: **213** кейсів (цифри з `vitest --reporter=json`, не з grep).
+Разом: **254** кейси (цифри з `vitest --reporter=json`, не з grep).
 
 Спільна фікстура нових аспектних спеків — `payroll.spec-fixture.ts` (factory `makePayrollFixture()`);
 `payroll.service.spec.ts` лишився на власному `makeMocks()`.

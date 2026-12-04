@@ -16,6 +16,10 @@ import type { CashService } from '../cash/cash.service';
  * агрегат іде по всій організації за датою завершення. Перевірки дивляться лише на СВОЇХ
  * працівників (інші окладники організації теж потрапляють у відомість — це правило, не шум).
  *
+ * Прибирання — лише soft delete (`deletedAt`), без сирого DELETE: посилання на рядки лишаються
+ * цілими (правило цілісності 2026-12-03), а видалені відомості, наряди й працівники в розрахунок
+ * уже не потрапляють.
+ *
  * Умови запуску: жива dev-Postgres на DATABASE_URL. Без БД — SKIP.
  */
 
@@ -33,25 +37,52 @@ const stamp = Date.now();
 const periodIds: string[] = [];
 const workOrderIds: string[] = [];
 const employeeIds: string[] = [];
+const branchIds: string[] = [];
+
+type Template = { branchId: string; vehicleId: string; counterpartyId: string; currencyId: string };
+let template: Template;
+let workId: string;
 
 async function cleanup() {
-  if (!raw) return;
-  const run = (sql: string, ids: string[]) =>
-    ids.length ? raw.$executeRawUnsafe(sql, ids).catch(() => undefined) : Promise.resolve();
-  await run(
-    `DELETE FROM payroll_line_work_orders WHERE "payrollLineId" IN
-       (SELECT id FROM payroll_lines WHERE "periodId" = ANY($1::uuid[]))`,
-    periodIds,
+  if (!raw || !orgId) return;
+  const deletedAt = new Date();
+  const soft = (label: string, op: () => Promise<unknown>) =>
+    op().catch((e: unknown) => console.warn(`[payroll.accrual.integration] cleanup ${label}`, e));
+  // Спершу документи, потім довідники, на які вони посилаються.
+  await soft('periods', () =>
+    raw.payrollPeriod.updateMany({
+      where: { orgId, id: { in: periodIds }, deletedAt: null },
+      data: { deletedAt },
+    }),
   );
-  await run(`DELETE FROM payroll_lines WHERE "periodId" = ANY($1::uuid[])`, periodIds);
-  await run(`DELETE FROM payroll_periods WHERE id = ANY($1::uuid[])`, periodIds);
-  await run(`DELETE FROM work_order_lines WHERE "workOrderId" = ANY($1::uuid[])`, workOrderIds);
-  await run(`DELETE FROM work_orders WHERE id = ANY($1::uuid[])`, workOrderIds);
-  await run(`DELETE FROM employees WHERE id = ANY($1::uuid[])`, employeeIds);
+  await soft('work order lines', () =>
+    raw.workOrderLine.updateMany({
+      where: { orgId, workOrderId: { in: workOrderIds }, deletedAt: null },
+      data: { deletedAt },
+    }),
+  );
+  await soft('work orders', () =>
+    raw.workOrder.updateMany({
+      where: { orgId, id: { in: workOrderIds }, deletedAt: null },
+      data: { deletedAt },
+    }),
+  );
+  await soft('employees', () =>
+    raw.employee.updateMany({
+      where: { orgId, id: { in: employeeIds }, deletedAt: null },
+      data: { deletedAt },
+    }),
+  );
+  await soft('branches', () =>
+    raw.garageBranch.updateMany({
+      where: { orgId, id: { in: branchIds }, deletedAt: null },
+      data: { deletedAt },
+    }),
+  );
 }
 
 async function makeWorkOrder(
-  template: { branchId: string; vehicleId: string; counterpartyId: string; currencyId: string },
+  template: Template,
   workId: string,
   opts: { suffix: string; status: string; completedAt: Date; employeeId: string; amount: number },
 ): Promise<string> {
@@ -83,8 +114,12 @@ async function makeWorkOrder(
   return wo.id;
 }
 
-async function newPeriod(from: string, to: string): Promise<string> {
-  const period = await service.create(orgId, { periodStart: from, periodEnd: to } as never);
+async function newPeriod(from: string, to: string, branchId?: string): Promise<string> {
+  const period = await service.create(orgId, {
+    periodStart: from,
+    periodEnd: to,
+    ...(branchId ? { branchId } : {}),
+  } as never);
   periodIds.push(period.id);
   return period.id;
 }
@@ -124,7 +159,7 @@ beforeAll(async () => {
           }),
         ])
       : [null, null, null];
-    const template =
+    const found =
       branch && vehicle && counterparty && currency
         ? {
             orgId: branch.orgId,
@@ -134,17 +169,19 @@ beforeAll(async () => {
             currencyId: currency.id,
           }
         : null;
-    const work = template
+    const work = found
       ? await raw.work.findFirst({
-          where: { orgId: template.orgId, deletedAt: null },
+          where: { orgId: found.orgId, deletedAt: null },
           select: { id: true },
         })
       : null;
-    if (!template || !work) {
+    if (!found || !work) {
       handleDbUnavailable('у seed немає філії, авто, контрагента, валюти або роботи');
       return;
     }
-    orgId = template.orgId;
+    orgId = found.orgId;
+    template = found;
+    workId = work.id;
 
     const percent = await raw.employee.create({
       data: {
@@ -237,7 +274,7 @@ describe('PayrollService — нарахування на живій БД (integr
     });
   });
 
-  // guards: BR-PAYR-015
+  // guards: BR-PAYR-015, BR-PAYR-017
   it('перетинна відомість (15.03–15.04): той самий наряд удруге НЕ нараховується', async () => {
     if (!dbAvailable) return;
     const overlapId = await newPeriod('2031-03-15', '2031-04-15');
@@ -246,9 +283,10 @@ describe('PayrollService — нарахування на живій БД (integr
 
     // Єдиний наряд працівника вже у березневій відомості → рядка з виробітком немає.
     expect(lineOf(period, percentEmployeeId)).toBeUndefined();
-    // Оклад — лише за свою частку: 17/31 березня + 15/30 квітня.
+    // Оклад — лише за ще не оплачені дні (BR-PAYR-017): 15–31.03 уже оплатила березнева
+    // відомість, лишається 15/30 квітня.
     expect(lineOf(period, salariedEmployeeId)?.accruedAmount).toBe(
-      Math.round(31_000 * (17 / 31 + 15 / 30) * 100) / 100,
+      Math.round(31_000 * (15 / 30) * 100) / 100,
     );
   });
 
@@ -330,5 +368,155 @@ describe('PayrollService — нарахування на живій БД (integr
       hiredAfter: has(hiredAfter),
       firedBefore: has(firedBefore),
     }).toEqual({ hiredLastDay: true, firedFirstDay: true, hiredAfter: false, firedBefore: false });
+  });
+});
+
+/**
+ * Перетин відомостей на живій БД (BR-PAYR-017, BR-PAYR-018). Окремі місяці 2031 року (травень —
+ * серпень), щоб не зачепити березневі кейси вище; філія Б створюється тут і прибирається soft delete.
+ */
+describe('PayrollService — перетин відомостей на живій БД (integration)', () => {
+  let branchB: string;
+  let salariedId: string;
+  let hiredMidMonthId: string;
+
+  const newSalaried = (lastName: string, extra: { dateOfHire?: Date } = {}) =>
+    raw.employee
+      .create({
+        data: {
+          orgId,
+          firstName: 'PAYR-IT',
+          lastName: `${lastName}-${stamp}`,
+          role: 'RECEPTIONIST',
+          // Доступ до всіх філій — інакше у відомість по філії окладник без робіт не потрапляє.
+          allBranches: true,
+          rateScheme: {
+            type: 'fixed_plus_bonus',
+            params: { fixedMonthly: 31_000, bonusPercent: 0 },
+          },
+          ...extra,
+        },
+        select: { id: true },
+      })
+      .then(e => (employeeIds.push(e.id), e.id));
+
+  beforeAll(async () => {
+    if (!dbAvailable) return;
+    const b = await raw.garageBranch.create({
+      data: { orgId, name: `PAYR-IT Б ${stamp}`, address: 'PAYR-IT' },
+      select: { id: true },
+    });
+    branchB = b.id;
+    branchIds.push(b.id);
+    salariedId = await newSalaried('Overlap');
+    // Як пише employees.service: `new Date('YYYY-MM-DD')` у колонку `date`.
+    hiredMidMonthId = await newSalaried('HiredMid', { dateOfHire: new Date('2031-07-15') });
+  });
+
+  // guards: BR-PAYR-017
+  it('тижнева 08–14.07 у філії Б, потім місячна в основній філії → разом рівно один оклад', async () => {
+    if (!dbAvailable) return;
+    const weekId = await newPeriod('2031-07-08', '2031-07-14', branchB);
+    const week = await service.compute(orgId, weekId);
+    const monthId = await newPeriod('2031-07-01', '2031-07-31', template.branchId);
+    const month = await service.compute(orgId, monthId);
+
+    const weekLine = week.lines?.find(l => l.employeeId === salariedId);
+    const monthLine = month.lines?.find(l => l.employeeId === salariedId);
+    expect(weekLine).toMatchObject({ fixedPart: 7000, salaryDays: 7 });
+    expect(monthLine).toMatchObject({ fixedPart: 24_000, salaryDays: 24 });
+    expect((weekLine?.accruedAmount ?? 0) + (monthLine?.accruedAmount ?? 0)).toBe(31_000);
+  });
+
+  // guards: BR-PAYR-017
+  it('третя відомість без філії на той самий місяць — окладнику вже нічого, рядка немає', async () => {
+    if (!dbAvailable) return;
+    const preview = await service.preview(orgId, '2031-07-01', '2031-07-31');
+
+    expect(preview.lines.find(l => l.employeeId === salariedId)).toBeUndefined();
+  });
+
+  // guards: BR-PAYR-006
+  it('прийнятий 15.07 (колонка date) → у липні 17/31 окладу, у серпні — повний', async () => {
+    if (!dbAvailable) return;
+    const preview = await service.preview(orgId, '2031-08-01', '2031-08-31');
+    expect(preview.lines.find(l => l.employeeId === hiredMidMonthId)).toMatchObject({
+      fixedPart: 31_000,
+      salaryDays: 31,
+    });
+    // Липень: тижнева 08–14.07 — до прийому, рядка немає; місячна — 15–31.07, тобто 17/31.
+    const july = await raw.payrollLine.findMany({
+      where: { orgId, employeeId: hiredMidMonthId, periodId: { in: periodIds } },
+      select: { fixedAmount: true, salaryRanges: true },
+    });
+    const total = july.reduce((s, l) => s + Number(l.fixedAmount ?? 0), 0);
+    expect(total).toBe(17_000);
+  });
+
+  // guards: BR-PAYR-018
+  it('стара відомість без розшифровки займає свій період у своїй філії; видалена — звільняє', async () => {
+    if (!dbAvailable) return;
+    const percent = await raw.employee.create({
+      data: {
+        orgId,
+        firstName: 'PAYR-IT',
+        lastName: `Legacy-${stamp}`,
+        role: 'MECHANIC',
+        rateScheme: { type: 'percent_normo', params: { percent: 100 } },
+      },
+      select: { id: true },
+    });
+    employeeIds.push(percent.id);
+    // Стара відомість травня в основній філії: рядок із роботами без жодного рядка розшифровки
+    // (так виглядають відомості до впровадження розшифровки). API таку вже не створить —
+    // передумова пишеться напряму.
+    const legacy = await raw.payrollPeriod.create({
+      data: {
+        orgId,
+        branchId: template.branchId,
+        periodStart: new Date('2031-05-01'),
+        periodEnd: new Date('2031-05-31'),
+        status: 'COMPUTED',
+        note: `PAYR-IT legacy ${stamp}`,
+      },
+      select: { id: true },
+    });
+    periodIds.push(legacy.id);
+    await raw.payrollLine.create({
+      data: {
+        orgId,
+        periodId: legacy.id,
+        employeeId: percent.id,
+        rateSchemeType: 'percent_normo',
+        baseAmount: 0,
+        normoHours: 0,
+        linesCount: 1,
+        accruedAmount: 0,
+      },
+    });
+    const done = (suffix: string, completedAt: string, amount: number, branchId?: string) =>
+      makeWorkOrder({ ...template, ...(branchId ? { branchId } : {}) }, workId, {
+        suffix,
+        status: 'COMPLETED',
+        completedAt: new Date(completedAt),
+        employeeId: percent.id,
+        amount,
+      });
+    // Літо, Київ = UTC+3: 01.05 00:00 Києва = 30.04 21:00 UTC; 31.05 23:59 = 31.05 20:59 UTC.
+    await done('legacy-start', '2031-04-30T21:00:00Z', 200); // 01.05 за Києвом — зайнято
+    await done('legacy-end', '2031-05-31T20:59:00Z', 100); // 31.05 за Києвом — зайнято
+    await done('legacy-next', '2031-05-31T21:00:00Z', 400); // 01.06 за Києвом — вільно
+    await done('legacy-other-branch', '2031-05-15T10:00:00Z', 800, branchB); // інша філія — вільно
+
+    const base = async () =>
+      (await service.preview(orgId, '2031-04-01', '2031-06-30')).lines.find(
+        l => l.employeeId === percent.id,
+      )?.baseAmount;
+
+    expect(await base()).toBe(1200);
+
+    // Видалена стара відомість період звільняє.
+    await service.remove(orgId, legacy.id);
+    expect(await base()).toBe(1500);
   });
 });

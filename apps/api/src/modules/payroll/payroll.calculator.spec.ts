@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { computeAccrued, parseRateScheme } from './payroll.calculator';
+import {
+  computeAccrued,
+  daysInRanges,
+  parseRateScheme,
+  parseSalaryRanges,
+  salaryRangesFor,
+  shareOfRanges,
+} from './payroll.calculator';
 
 describe('parseRateScheme', () => {
   it('percent_normo валідний', () => {
@@ -124,5 +131,129 @@ describe('computeAccrued', () => {
     expect(computeAccrued(perHour, { baseAmount: 999999, normoHours: 2 }, 1)).toBe(300);
     const percent = parseRateScheme({ type: 'percent_normo', params: { percent: 40 } });
     expect(computeAccrued(percent, { baseAmount: 1000, normoHours: 999 }, 1)).toBe(400);
+  });
+});
+
+describe('salaryRangesFor — дні окладу в періоді', () => {
+  const NOV = { from: '2026-11-01', to: '2026-11-30' };
+  const free = { dateOfHire: null, dateOfFire: null, firedWithoutDate: false };
+
+  // guards: BR-PAYR-006
+  it('без дат і без оплачених днів — увесь період', () => {
+    expect(salaryRangesFor(NOV, free, [])).toEqual([NOV]);
+  });
+
+  // guards: BR-PAYR-006
+  it('прийнятий 15.11 → 15–30.11 (16/30 окладу); звільнений 10.11 → 01–10.11 (10/30)', () => {
+    const hired = salaryRangesFor(NOV, { ...free, dateOfHire: '2026-11-15' }, []);
+    expect(hired).toEqual([{ from: '2026-11-15', to: '2026-11-30' }]);
+    expect(shareOfRanges(hired)).toBeCloseTo(16 / 30, 10);
+    expect(daysInRanges(hired)).toBe(16);
+
+    const fired = salaryRangesFor(NOV, { ...free, dateOfFire: '2026-11-10' }, []);
+    expect(fired).toEqual([{ from: '2026-11-01', to: '2026-11-10' }]);
+    expect(shareOfRanges(fired)).toBeCloseTo(10 / 30, 10);
+  });
+
+  // guards: BR-PAYR-006
+  it('прийнятий і звільнений усередині періоду; дата найму/звільнення — день включно', () => {
+    expect(
+      salaryRangesFor(NOV, { ...free, dateOfHire: '2026-11-05', dateOfFire: '2026-11-05' }, []),
+    ).toEqual([{ from: '2026-11-05', to: '2026-11-05' }]);
+    // прийнятий до періоду і звільнений після — межі не обрізають
+    expect(
+      salaryRangesFor(NOV, { ...free, dateOfHire: '2026-01-01', dateOfFire: '2027-01-01' }, []),
+    ).toEqual([NOV]);
+  });
+
+  // guards: BR-PAYR-006
+  it('найнятий після кінця або звільнений до початку періоду → днів немає', () => {
+    expect(salaryRangesFor(NOV, { ...free, dateOfHire: '2026-12-01' }, [])).toEqual([]);
+    expect(salaryRangesFor(NOV, { ...free, dateOfFire: '2026-10-31' }, [])).toEqual([]);
+  });
+
+  // guards: BR-PAYR-006
+  it('«Звільнений» без дати звільнення → оклад 0 (днів немає), навіть без інших обмежень', () => {
+    expect(salaryRangesFor(NOV, { ...free, firedWithoutDate: true }, [])).toEqual([]);
+  });
+
+  // guards: BR-PAYR-017
+  it('мінус оплачений тиждень 08–14.11 → 01–07 і 15–30 (23/30 окладу)', () => {
+    const ranges = salaryRangesFor(NOV, free, [{ from: '2026-11-08', to: '2026-11-14' }]);
+    expect(ranges).toEqual([
+      { from: '2026-11-01', to: '2026-11-07' },
+      { from: '2026-11-15', to: '2026-11-30' },
+    ]);
+    expect(shareOfRanges(ranges)).toBeCloseTo(23 / 30, 10);
+    expect(daysInRanges(ranges)).toBe(23);
+  });
+
+  // guards: BR-PAYR-017
+  it('оплачені діапазони перетинаються між собою й виходять за період — віднімаються один раз', () => {
+    const ranges = salaryRangesFor(NOV, free, [
+      { from: '2026-11-20', to: '2026-12-10' },
+      { from: '2026-10-25', to: '2026-11-03' },
+      { from: '2026-11-02', to: '2026-11-05' },
+      { from: '2026-11-21', to: '2026-11-22' },
+    ]);
+    expect(ranges).toEqual([{ from: '2026-11-06', to: '2026-11-19' }]);
+    expect(daysInRanges(ranges)).toBe(14);
+  });
+
+  // guards: BR-PAYR-017
+  it('увесь період оплачено (зокрема двома суміжними відомостями) → днів немає', () => {
+    expect(
+      salaryRangesFor(NOV, free, [
+        { from: '2026-11-01', to: '2026-11-15' },
+        { from: '2026-11-16', to: '2026-11-30' },
+      ]),
+    ).toEqual([]);
+  });
+
+  // guards: BR-PAYR-006, BR-PAYR-017
+  it('найм обрізає період, оплачене віднімається вже від обрізаного; межа на найм — без зсуву', () => {
+    const ranges = salaryRangesFor(NOV, { ...free, dateOfHire: '2026-11-15' }, [
+      { from: '2026-11-01', to: '2026-11-15' },
+    ]);
+    expect(ranges).toEqual([{ from: '2026-11-16', to: '2026-11-30' }]);
+  });
+
+  // guards: BR-PAYR-006
+  it('через межу місяців: 25.09–05.10 мінус 01.10 → 6/30 + 4/31', () => {
+    const ranges = salaryRangesFor({ from: '2026-09-25', to: '2026-10-05' }, free, [
+      { from: '2026-10-01', to: '2026-10-01' },
+    ]);
+    expect(ranges).toEqual([
+      { from: '2026-09-25', to: '2026-09-30' },
+      { from: '2026-10-02', to: '2026-10-05' },
+    ]);
+    expect(shareOfRanges(ranges)).toBeCloseTo(6 / 30 + 4 / 31, 10);
+  });
+
+  it('невалідні оплачені діапазони (сміття, кінець раніше початку) ігноруються', () => {
+    expect(
+      salaryRangesFor(NOV, free, [
+        { from: 'сміття', to: '2026-11-10' },
+        { from: '2026-11-20', to: '2026-11-10' },
+        { from: '2026-02-30', to: '2026-11-30' },
+      ]),
+    ).toEqual([NOV]);
+  });
+});
+
+describe('parseSalaryRanges — знімок днів окладу з Json', () => {
+  it('валідний масив → діапазони; порожній масив — «жодного дня»', () => {
+    expect(parseSalaryRanges([{ from: '2026-11-01', to: '2026-11-07' }])).toEqual([
+      { from: '2026-11-01', to: '2026-11-07' },
+    ]);
+    expect(parseSalaryRanges([])).toEqual([]);
+  });
+
+  // guards: BR-PAYR-017
+  it('null чи зіпсована форма → null (сервіс тоді вважає оплаченим увесь період рядка)', () => {
+    expect(parseSalaryRanges(null)).toBeNull();
+    expect(parseSalaryRanges({ from: '2026-11-01', to: '2026-11-07' })).toBeNull();
+    expect(parseSalaryRanges([{ from: '2026-11-01' }])).toBeNull();
+    expect(parseSalaryRanges([{ from: '01.11.2026', to: '2026-11-07' }])).toBeNull();
   });
 });

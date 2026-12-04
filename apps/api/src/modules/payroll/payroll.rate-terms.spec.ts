@@ -144,6 +144,41 @@ describe('allocateAccruedByWorkOrder — нараховане по наряда�
     expect(res).toEqual({ fixedPart: 7000, amounts: [100, 300] });
   });
 
+  // guards: BR-PAYR-016, BR-PAYR-017
+  it('оклад + бонус зі знімком окладу: оклад рядка — знімок, а не fixedMonthly × частка періоду', () => {
+    // Прийнятий 16.09: оклад 15 000 (15/30), бонус 400 — розкладається лише бонус.
+    const res = allocateAccruedByWorkOrder({
+      rateSchemeType: 'fixed_plus_bonus',
+      accruedAmount: 15_400,
+      scheme: parseRateScheme({
+        type: 'fixed_plus_bonus',
+        params: { fixedMonthly: 30_000, bonusPercent: 10 },
+      }),
+      fixedAmount: 15_000,
+      periodStart: '2026-09-01',
+      periodEnd: '2026-09-30',
+      workOrders: [
+        { baseAmount: 1000, normoHours: 2 },
+        { baseAmount: 3000, normoHours: 1 },
+      ],
+    });
+    expect(res).toEqual({ fixedPart: 15_000, amounts: [100, 300] });
+  });
+
+  // guards: BR-PAYR-016, BR-PAYR-017
+  it('знімок окладу 0 (усі дні вже оплачено) — уся сума рядка йде нарядам як бонус', () => {
+    const res = allocateAccruedByWorkOrder({
+      rateSchemeType: 'fixed_plus_bonus',
+      accruedAmount: 400,
+      scheme: null,
+      fixedAmount: 0,
+      periodStart: '2026-09-01',
+      periodEnd: '2026-09-30',
+      workOrders: [{ baseAmount: 4000, normoHours: 3 }],
+    });
+    expect(res).toEqual({ fixedPart: 0, amounts: [400] });
+  });
+
   // guards: BR-PAYR-016
   it('оклад + бонус без знімка умов: оклад невідомий → розкладу немає', () => {
     const res = allocateAccruedByWorkOrder({
@@ -406,6 +441,44 @@ describe('PayrollService.findOne — умови схеми й нарахован
     expect(line.fixedPart! * 100 + sumCents(line.workOrders!.map(w => w.accruedAmount))).toBe(
       740_000,
     );
+  });
+
+  // guards: BR-PAYR-006, BR-PAYR-017
+  it('оклад зі знімка рядка й дні окладу зі знімка днів — не з частки всього періоду', async () => {
+    // Вересень; прийнятий 16.09 → оклад 15 000 за 15 днів, бонус 10 % від 4 000 = 400.
+    const line = await findLine(
+      lineRow({
+        rateSchemeType: 'fixed_plus_bonus',
+        accruedAmount: 15_400,
+        rateParams: { fixedMonthly: 30_000, bonusPercent: 10 },
+        fixedAmount: 15_000,
+        salaryRanges: [{ from: '2026-09-16', to: '2026-09-30' }],
+      }),
+    );
+
+    expect(line.fixedPart).toBe(15_000);
+    expect(line.salaryDays).toBe(15);
+    expect(line.workOrders!.map(w => w.accruedAmount)).toEqual([300, 100]);
+  });
+
+  // guards: BR-PAYR-006
+  it('рядок окладника без знімка днів (до 2026-12-04) — оклад і дні за весь період, як раніше', async () => {
+    const line = await findLine(
+      lineRow({
+        rateSchemeType: 'fixed_plus_bonus',
+        accruedAmount: 30_400,
+        rateParams: { fixedMonthly: 30_000, bonusPercent: 10 },
+      }),
+    );
+
+    expect(line.fixedPart).toBe(30_000);
+    expect(line.salaryDays).toBe(30);
+  });
+
+  // guards: BR-PAYR-006
+  it('дні окладу — лише в рядках «оклад + бонус»', async () => {
+    const line = await findLine(lineRow());
+    expect(line).not.toHaveProperty('salaryDays');
   });
 
   // guards: BR-PAYR-016
