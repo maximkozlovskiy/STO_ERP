@@ -165,6 +165,16 @@ export class HttpExceptionFilter implements ExceptionFilter {
         code = expected.startsWith('uuid') ? 'err.prisma.badId' : 'err.badRequest';
         message = translateError(code, locale);
       }
+      // Невідомий маршрут: Nest кидає `Cannot GET /api/v1/nope?x=1` англійською (`registerNotFoundHandler`).
+      // Звіряємо з точним текстом, щоб сервісний 404 зі своїм повідомленням не перекладався; шлях — без query.
+      const url = request.raw?.url ?? request.url;
+      if (status === HttpStatus.NOT_FOUND && message === `Cannot ${request.method} ${url}`) {
+        code = 'err.routeNotFound';
+        message = translateError(code, locale, {
+          method: request.method,
+          path: url.split('?')[0] ?? url,
+        });
+      }
     } else if (exception instanceof Prisma.PrismaClientKnownRequestError) {
       // Prisma помилки конвертуємо у 4xx БЕЗ Sentry alert (P2002 = conflict, P2025 = not found)
       const mapped = mapPrismaErrorToHttp(exception);

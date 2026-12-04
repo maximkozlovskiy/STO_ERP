@@ -400,6 +400,40 @@ describe('HttpExceptionFilter', () => {
     });
   });
 
+  // Nest на невідомий маршрут кидає `NotFoundException('Cannot GET /api/v1/nope?x=1')` англійською.
+  describe('404 невідомого маршруту — текст мовою запиту, шлях без query', () => {
+    it('uk за замовчуванням: «Маршрут не знайдено: GET /api/v1/nope», code err.routeNotFound', () => {
+      const { host, reply } = makeHost('GET', '/api/v1/nope?token=secret&x=1');
+      filter.catch(new NotFoundException('Cannot GET /api/v1/nope?token=secret&x=1'), host);
+
+      expect(reply.status).toHaveBeenCalledWith(404);
+      const body = reply.send.mock.calls[0]![0] as { message: string; code: string };
+      expect(body.message).toBe('Маршрут не знайдено: GET /api/v1/nope');
+      expect(body.code).toBe('err.routeNotFound');
+    });
+
+    it('Accept-Language: en → «Route not found: POST /api/v1/nope»', () => {
+      const { host, reply } = makeHost('POST', '/api/v1/nope', { 'accept-language': 'en' });
+      filter.catch(new NotFoundException('Cannot POST /api/v1/nope'), host);
+
+      expect(reply.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Route not found: POST /api/v1/nope',
+          code: 'err.routeNotFound',
+        }),
+      );
+    });
+
+    it('сервісний 404 зі своїм текстом (навіть схожим) не перекладається', () => {
+      const { host, reply } = makeHost('GET', '/api/v1/goods/1');
+      filter.catch(new NotFoundException('Cannot GET /api/v1/інший'), host);
+
+      expect(reply.send).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Cannot GET /api/v1/інший', code: 'err.http.404' }),
+      );
+    });
+  });
+
   describe('code — машинний код помилки', () => {
     it('HttpException без власного code → стабільний err.http.<status>', () => {
       const { host, reply } = makeHost();
