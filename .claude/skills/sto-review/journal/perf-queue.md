@@ -60,3 +60,13 @@ TanStack v5 перезапускає `combine`, коли змінилось йо
 **Фікс:** `combine` через `useCallback` із залежністю від списку ключів (`5ce80e01f`); тест —
 `rerender()` → `expect(result.current).toBe(first)` зі стабільним `QueryClient` (wrapper, що
 створює клієнт у тілі, при `rerender` дає новий кеш). **Severity:** SUGGESTION (зайві перерахунки).
+
+### 2026-12-04 — Корельований підзапит, що від рядка не залежить — §7
+
+**Сигнал:** `payroll.service.ts` `notAccruedElsewhere` (BR-PAYR-018): «відомість без розшифровки» перевірялась
+`EXISTS (SELECT … FROM payroll_lines ll WHERE ll."periodId" = lp.id AND NOT EXISTS (… lw."payrollLineId" = ll.id))`
+усередині `NOT EXISTS` на кожен рядок робіт × кожну перетинну відомість; `lw` — без `"orgId"`, тож індекс
+`(orgId, payrollLineId)` не годився. **Grep:** `grep -n "NOT EXISTS\|EXISTS (" apps/api/src/modules/*/*.service.ts` →
+для кожного вкладеного підзапиту: чи посилається він на рядок ЗОВНІШНЬОГО запиту, чи лише на проміжну таблицю.
+**Фікс:** `AND lp.id IN (SELECT ll."periodId" … AND NOT EXISTS (… lw."orgId" = $org AND lw."payrollLineId" = ll.id))`
+(`64ed60466`); integration-спек правила лишився зеленим. **Severity:** SUGGESTION (продуктивність, росте з кількістю відомостей).

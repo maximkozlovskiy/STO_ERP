@@ -47,6 +47,7 @@ grep -rn "combine:" apps/web/src/ --include="*.ts" --include="*.tsx" | grep -v "
 - [ ] `createPortal` → `mounted` guard
 - [ ] `Promise.all(arr.map(apiFetch))` fan-out → cap(`MAX_N`) + `AbortController`-ref: `.abort()` попередню партію; `if (signal.aborted) return` перед setState
 - [ ] `useQueries({ combine })`: вбудований `combine` TanStack викликає щорендер, а `replaceEqualDeep` зберігає посилання лише для масивів і простих об'єктів — `Map`/`Set` щорендеру нові й ламають `useMemo` нижче → `combine` через `useCallback` (journal/perf-queue.md, 2026-12-03)
+- [ ] Raw SQL: підзапит, що НЕ залежить від рядка зовнішнього запиту (множина «старих» відомостей, довідник), записаний корельованим `EXISTS (… WHERE x.id = outer.id …)` усередині `NOT EXISTS` на кожен рядок робіт → некорельований `outer.id IN (SELECT …)` (hashed subplan один раз на запит); пошук у дочірній таблиці — з `"orgId"`, інакше індекс `(orgId, fk)` не працює (journal/perf-queue.md, 2026-12-04)
 
 ---
 

@@ -150,10 +150,11 @@ for f in packages/*/package.json apps/*/package.json; do
   dir=$(dirname "$f"); [ -f "$dir/tsconfig.json" ] || echo "MISSING tsconfig: $dir"
 done
 
-# Два JSDoc-блоки впритул: нову функцію вставили між чужим JSDoc і його функцією — старий опис
-# тепер «належить» новій (IDE-підказка бреше). Лише файли diff-у; хіт — звірити, чий це опис.
+# Два описи впритул (`*/` або `//`-рядок, одразу за ним `/**`): нову функцію вставили між чужим
+# описом і його кодом — старий опис тепер «належить» новій (IDE-підказка бреше; 2026-12-04
+# periodDayCount у payroll/page.tsx забрав коментар PERIOD_STATUSES). Хіт — звірити, чий це опис.
 for f in $(git diff HEAD~10 --name-only 2>/dev/null | grep -E "\.(ts|tsx)$"); do
-  [ -f "$f" ] && awk '{sub(/\r$/,"")} p ~ /^[ \t]*\*\/$/ && /^[ \t]*\/\*\*/ {print FILENAME":"FNR} {p=$0}' "$f"
+  [ -f "$f" ] && awk '{sub(/\r$/,"")} p ~ /^[ \t]*(\*\/|\/\/.*)$/ && /^[ \t]*\/\*\*/ {print FILENAME":"FNR} {p=$0}' "$f"
 done
 
 # UTF-8 BOM у .ts/.tsx (Windows-редактор/PowerShell Out-File -Encoding utf8) — неконсистентно з codebase
