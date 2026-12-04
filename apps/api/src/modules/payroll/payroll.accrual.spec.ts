@@ -118,8 +118,8 @@ describe('PayrollService — наряд входить лише в одну ві
       expect(sql).toContain("ARRAY['COMPUTED','PAID']");
       // організація і поточна відомість (власний знімок «чужим» не вважається); далі — та сама
       // пара для відомостей без розшифровки (BR-PAYR-018, payroll.overlap.spec.ts) і організація
-      // їхніх рядків.
-      expect(flat(exclusion(call))).toEqual([ORG, PID, ORG, PID, ORG]);
+      // їхніх рядків і розшифровки.
+      expect(flat(exclusion(call))).toEqual([ORG, PID, ORG, PID, ORG, ORG]);
     }
   });
 
@@ -129,7 +129,7 @@ describe('PayrollService — наряд входить лише в одну ві
 
     const sql = exclusion(0).strings.join('?');
     expect(sql).toContain('NOT EXISTS');
-    expect(flat(exclusion(0))).toEqual([ORG, ORG, ORG]);
+    expect(flat(exclusion(0))).toEqual([ORG, ORG, ORG, ORG]);
   });
 
   // guards: BR-PAYR-015

@@ -95,14 +95,19 @@ function notAccruedElsewhere(orgId: string, periodId?: string): Prisma.Sql {
           -- completedAt — timestamp без зони в UTC; межі — київська північ (BR-PAYR-002).
           AND wo."completedAt" >= (lp."periodStart"::timestamp AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'UTC'
           AND wo."completedAt" < ((lp."periodEnd" + 1)::timestamp AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'UTC'
-          AND EXISTS (
-            SELECT 1
+          -- Множина «старих» відомостей не залежить від рядка роботи: некорельований IN
+          -- рахується один раз на запит (hashed subplan), а не для кожного рядка робіт × відомість.
+          -- lw."orgId" — щоб пошук розшифровки йшов індексом (orgId, payrollLineId).
+          AND lp.id IN (
+            SELECT ll."periodId"
             FROM payroll_lines ll
             WHERE ll."orgId" = ${orgId}::uuid
-              AND ll."periodId" = lp.id
               AND ll."linesCount" > 0
               AND NOT EXISTS (
-                SELECT 1 FROM payroll_line_work_orders lw WHERE lw."payrollLineId" = ll.id
+                SELECT 1
+                FROM payroll_line_work_orders lw
+                WHERE lw."orgId" = ${orgId}::uuid
+                  AND lw."payrollLineId" = ll.id
               )
           )
       )`;
@@ -317,6 +322,8 @@ export class PayrollService {
   ): Promise<Map<string, DateRange[]>> {
     const covered = new Map<string, DateRange[]>();
     if (employeeIds.length === 0) return covered;
+    // Без take свідомо (§1, findMany без take): обрізаний список загубив би оплачені дні — оклад
+    // за них нарахувався б удруге. Рядків — окладники × відомості, що перетинаються з періодом.
     const rows = await db.payrollLine.findMany({
       where: {
         orgId,

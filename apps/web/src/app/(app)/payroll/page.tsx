@@ -58,10 +58,6 @@ const STATUS_BADGE: Record<PayrollPeriod['status'], BadgeVariant> = {
   CANCELLED: 'secondary',
 };
 
-// Module-level frozen дефолти (еталон work-orders): стабільна референція, нуль allocate
-// у render; статуси дзеркалять PAYROLL_PERIOD_STATUSES у payroll.dto.ts.
-// `as const` обов'язковий: без нього Object.freeze дає string[], і STATUS_LABELS[s]
-// не індексується (TS7053).
 /** Календарних днів у періоді `YYYY-MM-DD … YYYY-MM-DD`, обидві межі включно. */
 function periodDayCount(from: string, to: string): number {
   const days = Math.round(
@@ -70,6 +66,10 @@ function periodDayCount(from: string, to: string): number {
   return Number.isFinite(days) ? days + 1 : 0;
 }
 
+// Module-level frozen дефолти (еталон work-orders): стабільна референція, нуль allocate
+// у render; статуси дзеркалять PAYROLL_PERIOD_STATUSES у payroll.dto.ts.
+// `as const` обов'язковий: без нього Object.freeze дає string[], і STATUS_LABELS[s]
+// не індексується (TS7053).
 const PERIOD_STATUSES = Object.freeze(['DRAFT', 'COMPUTED', 'PAID', 'CANCELLED'] as const);
 
 // labelKey idiom — мітки резолвляться через t() у компоненті, persistence по `key`.

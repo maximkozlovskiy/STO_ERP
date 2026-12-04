@@ -371,10 +371,12 @@ describe('BR-PAYR-018 — відомість без розшифровки за�
       `wo."completedAt" < ((lp."periodEnd" + 1)::timestamp AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'UTC'`,
     );
     // «Без розшифровки»: рядок із роботами, у якого немає жодного рядка розшифровки.
-    expect(legacy).toContain('ll."periodId" = lp.id');
+    // Некорельований IN: множина старих відомостей рахується один раз на запит.
+    expect(legacy).toContain('lp.id IN ( SELECT ll."periodId" FROM payroll_lines ll');
     expect(legacy).toContain('ll."linesCount" > 0');
     expect(legacy).toContain('NOT EXISTS ( SELECT 1 FROM payroll_line_work_orders lw');
-    expect(legacy).toContain('lw."payrollLineId" = ll.id');
+    // orgId у пошуку розшифровки — індекс (orgId, payrollLineId).
+    expect(legacy).toContain('lw."orgId" = ?::uuid AND lw."payrollLineId" = ll.id');
   };
 
   // guards: BR-PAYR-018
