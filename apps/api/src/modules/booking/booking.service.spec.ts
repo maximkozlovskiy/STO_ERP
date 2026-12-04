@@ -7,6 +7,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { CalendarService } from '../calendar/calendar.service';
 import { fakeSlot, matchesWhere, type FakeSlot } from '../calendar/calendar.spec-fixture';
 import { domainEventMock } from '../../common/testing/prisma-mock';
+import { DEFAULT_BRANCH_HOURS } from '../../common/utils/work-hours';
 
 /**
  * Bug #254: unit-покриття `BookingService.create` + `confirm` + `cancel`.
@@ -55,7 +56,10 @@ describe('BookingService', () => {
       $transaction: vi.fn((cb: (tx: unknown) => unknown) => cb(prisma)),
     };
     notifications = { send: vi.fn().mockResolvedValue(undefined) };
-    calendar = { createSlot: vi.fn().mockResolvedValue({ slots: [{ id: 'slot-1' }] }) };
+    calendar = {
+      createSlot: vi.fn().mockResolvedValue({ slots: [{ id: 'slot-1' }] }),
+      liftWorkHours: vi.fn().mockResolvedValue(DEFAULT_BRANCH_HOURS),
+    };
     const module = await Test.createTestingModule({
       providers: [
         BookingService,
@@ -813,6 +817,46 @@ describe('BookingService', () => {
       expect(prisma.bookingRequest.updateMany.mock.calls[0][0].data.confirmedSlotId).toBe(
         'new-slot-1',
       );
+    });
+
+    // Рішення власника 2026-12-04: кінець онлайн-запису — за робочими годинами філії підйомника
+    // (`slotEndFromWorkHours`, як форма), а не «початок + тривалість»: інакше довга послуга ввечері
+    // кінчалась би наступної доби поза годинами й підтвердження впиралось у 400 endOutsideWorkHours.
+    // guards: BR-CAL-007
+    it('пн 17:00 + 3 год при 09–18 пн–пт → кінець вт 11:00 за годинами філії підйомника', async () => {
+      const reqDate = new Date('2026-11-23T17:00:00.000+02:00');
+      prisma.bookingRequest.findFirst.mockResolvedValueOnce({
+        status: 'PENDING',
+        liftId: 'lift-1',
+        requestedDate: reqDate,
+        branchId,
+        confirmedSlotId: null,
+        serviceIds: [],
+      });
+      prisma.branchSettings.findUnique.mockResolvedValueOnce({ slotDurationMinutes: 180 });
+      calendar.liftWorkHours.mockResolvedValueOnce({
+        startHour: 9,
+        endHour: 18,
+        workDays: [1, 2, 3, 4, 5],
+      });
+      prisma.bookingRequest.updateMany.mockResolvedValueOnce({ count: 1 });
+      prisma.bookingRequest.findFirstOrThrow.mockResolvedValueOnce({
+        id: bookingId,
+        status: 'CONFIRMED',
+        clientName: 'Тест',
+        clientPhone: '+380501234567',
+        requestedDate: reqDate,
+        branchId,
+        notes: null,
+        createdAt: new Date(),
+      });
+
+      await service.confirm(orgId, bookingId);
+
+      expect(calendar.liftWorkHours).toHaveBeenCalledWith(orgId, 'lift-1');
+      const slotArg = calendar.createSlot.mock.calls[0][1];
+      expect(slotArg.startAt).toBe('2026-11-23T15:00:00.000Z');
+      expect(slotArg.endAt).toBe(new Date('2026-11-24T11:00:00.000+02:00').toISOString());
     });
 
     // Pre-prod audit H3: гонка confirm — CAS на 'PENDING' програв (інший confirm забрав заявку)

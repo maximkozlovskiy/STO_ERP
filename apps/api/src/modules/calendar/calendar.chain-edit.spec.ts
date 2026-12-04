@@ -252,6 +252,31 @@ describe('CalendarService.updateSlot — ручний ланцюжок як ці
     expect(liveChain(rows)).toEqual([['a', null, iso(SAT, '10:00'), iso(MON, '12:00')]]);
   });
 
+  // Рішення власника 2026-12-04: перебудова з кінцем на іншому дні поза годинами нової філії —
+  // 400 до транзакції, ланцюжок не змінено.
+  // guards: BR-CAL-020, BR-CAL-007
+  it('кінець на інший день поза годинами філії (пт 16:00 → сб 02:00 на 09–18) → 400, нічого не записано', async () => {
+    const rows = chain();
+    const before = liveChain(rows);
+    const { prisma, svc } = service(rows);
+
+    const e = await rejection(
+      svc.updateSlot(ORG, 'a2', {
+        liftId: 'lift-b',
+        startAt: iso(FRI, '16:00'),
+        endAt: iso(SAT, '02:00'),
+        chainSpan: true,
+      }),
+    );
+
+    expect(e).toBeInstanceOf(BadRequestException);
+    expect((e as Error).message).toBe(
+      translateError('err.calendar.endOutsideWorkHours', 'uk', { start: '09', end: '18' }),
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(liveChain(rows)).toEqual(before);
+  });
+
   // guards: BR-CAL-020, BR-CAL-005
   it('зайнятість — без власних частин; чужий запис у наступний день → «зайнятий в один із наступних днів»', async () => {
     const rows = chain();

@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import { BadRequestException } from '@nestjs/common';
+import { translateError } from '@sto/shared';
 import { CalendarService } from './calendar.service';
 import { matchesWhere } from './calendar.spec-fixture';
 
@@ -393,6 +395,65 @@ describe('CalendarService', () => {
         ['2026-11-23T15:00:00.000Z', '2026-11-23T16:00:00.000Z'],
         ['2026-11-24T07:00:00.000Z', '2026-11-24T12:00:00.000Z'],
       ]);
+    });
+
+    // Рішення власника 2026-12-04: кінець на ІНШОМУ дні поза робочими годинами — 400, а не
+    // мовчки відкинутий хвіст. Філія 08–16 пн–пт; 20.11.2026 — пт, листопад → +02:00.
+    describe('кінець на інший день поза робочими годинами (08–16)', () => {
+      function svc08to16() {
+        const prisma = buildCreateMock('16:00');
+        prisma.branchSettings.findFirst = vi.fn().mockResolvedValue({
+          workStartTime: '08:00',
+          workEndTime: '16:00',
+          workDays: [1, 2, 3, 4, 5],
+        });
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return { prisma, service: new CalendarService(prisma as any) };
+      }
+
+      // guards: BR-CAL-007
+      it.each([
+        ['пт 14:00 → сб 02:00 (вихідний)', '2026-11-20T12:00:00.000Z', '2026-11-21T00:00:00.000Z'],
+        [
+          'пн 14:00 → вт 20:00 (після закриття)',
+          '2026-11-23T12:00:00.000Z',
+          '2026-11-24T18:00:00.000Z',
+        ],
+        [
+          'пн 14:00 → вт 07:00 (до відкриття)',
+          '2026-11-23T12:00:00.000Z',
+          '2026-11-24T05:00:00.000Z',
+        ],
+      ])('%s → 400 endOutsideWorkHours з годинами філії, нічого не записано', async (_l, s, e) => {
+        const { prisma, service } = svc08to16();
+        const error = await service
+          .createSlot(orgId, { liftId, startAt: s, endAt: e } as never)
+          .then(
+            () => null,
+            (x: unknown) => x,
+          );
+        expect(error).toBeInstanceOf(BadRequestException);
+        expect((error as Error).message).toBe(
+          translateError('err.calendar.endOutsideWorkHours', 'uk', { start: '08', end: '16' }),
+        );
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+        expect(prisma._create).not.toHaveBeenCalled();
+      });
+
+      // guards: BR-CAL-007
+      it.each([
+        ['у робочих годинах (пн 10:00)', '2026-11-23T08:00:00.000Z', 2],
+        ['рівно на відкритті (пн 08:00)', '2026-11-23T06:00:00.000Z', 1],
+        ['рівно на закритті (пн 16:00)', '2026-11-23T14:00:00.000Z', 2],
+      ])('пт 14:00 → кінець %s — ланцюжок без 400', async (_l, e, n) => {
+        const { prisma, service } = svc08to16();
+        await service.createSlot(orgId, {
+          liftId,
+          startAt: '2026-11-20T12:00:00.000Z',
+          endAt: e,
+        } as never);
+        expect(prisma._create).toHaveBeenCalledTimes(n);
+      });
     });
   });
 });

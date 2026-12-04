@@ -229,18 +229,43 @@ function nameOf(employeeId: string | null, names: ReadonlyMap<string, string>): 
   return employeeId ? names.get(employeeId) || null : null;
 }
 
+const pad2 = (h: number): string => String(h).padStart(2, '0');
+
+/**
+ * Кінець запису лежить у робочих годинах свого дня, включно з відкриттям і закриттям: день — той,
+ * якому належить остання мить перед кінцем, тож 24:00 (00:00 наступної доби) — закриття дня, що минув.
+ */
+function endWithinWorkHours(endAt: Date, hours: WorkHours): boolean {
+  const day = kyivYmd(new Date(endAt.getTime() - 1));
+  return (
+    isWorkDay(day, hours) &&
+    endAt >= kyivHourOnDay(day, hours.startHour) &&
+    endAt <= kyivHourOnDay(day, hours.endHour)
+  );
+}
+
 /**
  * Частини нового запису без наряду (BR-CAL-007, BR-CAL-016). Запис, що починається до закриття
  * РОБОЧОГО дня філії й закінчується після нього, ділиться на стільки робочих днів, скільки
  * потрібно (`splitByWorkHours`, як запис наряду BR-WO-020): кінець — справжня мить завершення або
  * «початок + тривалість» на тому ж дні (`overflowEnd`). Початок першої частини — запитаний (запис
  * з 07:00 не обрізається до відкриття). Запис, що починається у вихідний (№86), о закритті чи
- * пізніше, і запис у межах дня — одна частина із запитаним часом.
+ * пізніше, і запис у межах дня — одна частина із запитаним часом. Кінець на ІНШОМУ дні поза
+ * робочими годинами філії (пт 14:00 → сб 02:00) — 400 `endOutsideWorkHours`: поділ відкинув би
+ * хвіст, і запис мовчки закінчився б раніше за запитане (рішення власника 2026-12-04).
  */
 function manualSlotSegments(startAt: Date, endAt: Date, hours: WorkHours): TimeSegment[] {
   const day = kyivYmd(startAt);
   const close = kyivHourOnDay(day, hours.endHour);
   if (!(isWorkDay(day, hours) && startAt < close && endAt > close)) return [{ startAt, endAt }];
+  if (kyivYmd(endAt) !== day && !endWithinWorkHours(endAt, hours)) {
+    throw new BadRequestException(
+      err('err.calendar.endOutsideWorkHours', {
+        start: pad2(hours.startHour),
+        end: pad2(hours.endHour),
+      }),
+    );
+  }
   const parts = splitByWorkHours(startAt, overflowEnd(startAt, endAt, hours), hours);
   if (parts.length === 0) return [{ startAt, endAt }];
   const [head, ...rest] = parts as [TimeSegment, ...TimeSegment[]];
@@ -984,7 +1009,7 @@ export class CalendarService {
   }
 
   /** Робочі години й дні філії підйомника (BR-CAL-016/017); без підйомника чи зони — типові. */
-  private async liftWorkHours(orgId: string, liftId: string | null): Promise<WorkHours> {
+  async liftWorkHours(orgId: string, liftId: string | null): Promise<WorkHours> {
     return this.resolveWorkHours(orgId, await this.liftBranchId(orgId, liftId));
   }
 

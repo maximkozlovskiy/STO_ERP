@@ -4,7 +4,7 @@ import { TRANSACTION_TIMEOUT_MS, translateError } from '@sto/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { getLocale, runUnscoped } from '../../common/tenant/tenant-context';
 import { kyivDayEnd, kyivDayStart, kyivWallTimeToUtc } from '../../common/utils/kyiv-date';
-import { workDaysOf } from '../../common/utils/work-hours';
+import { slotEndFromWorkHours, workDaysOf } from '../../common/utils/work-hours';
 import { CalendarService } from '../calendar/calendar.service';
 import { recordDocumentEvent } from '../automation/record-document-event';
 import {
@@ -459,9 +459,16 @@ export class BookingService {
     let confirmedSlotId = req.confirmedSlotId ?? null;
     let createdSlotThisCall = false;
     if (req.liftId && !confirmedSlotId) {
-      const durationMin = await this.resolveDurationMinutes(orgId, req.branchId, req.serviceIds);
+      const [durationMin, hours] = await Promise.all([
+        this.resolveDurationMinutes(orgId, req.branchId, req.serviceIds),
+        this.calendar.liftWorkHours(orgId, req.liftId),
+      ]);
       const startAt = new Date(req.requestedDate);
-      const endAt = new Date(startAt.getTime() + durationMin * 60_000);
+      // BR-CAL-007: кінець за робочими годинами філії підйомника, як форма запису — довга послуга
+      // ввечері переходить на наступний робочий день, а не впирається в 400 `endOutsideWorkHours`.
+      const endAt =
+        slotEndFromWorkHours(startAt, durationMin / 60, hours) ??
+        new Date(startAt.getTime() + durationMin * 60_000);
       const created = await this.calendar.createSlot(orgId, {
         liftId: req.liftId,
         startAt: startAt.toISOString(),
