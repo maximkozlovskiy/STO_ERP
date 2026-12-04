@@ -218,6 +218,7 @@ export const uk: Record<string, string> = {
   // ── Exception-повідомлення: http-exception.filter власні строки (Prisma/fallback/Fastify) ──
   'err.internal': 'Внутрішня помилка сервера',
   'err.badRequest': 'Некоректні дані запиту',
+  'err.routeNotFound': 'Маршрут не знайдено: {{method}} {{path}}',
   'err.fastifyBadRequest': 'Некоректний запит: перевірте тіло та Content-Type',
   'err.tooManyRequests': 'Забагато запитів, спробуйте за хвилину',
   'err.requestFileTooLarge':
@@ -815,6 +816,8 @@ export const uk: Record<string, string> = {
     'Внутрішню межу багатоденного запису змінити не можна — змініть початок першого дня чи кінець останнього',
   'err.calendar.chainStarted':
     'Запис уже почався — його початок не змінюється; змінюйте кінець останнього дня',
+  'err.calendar.endOutsideWorkHours':
+    'Кінець запису на інший день поза робочими годинами філії ({{start}}:00–{{end}}:00) — вкажіть кінець у робочий час',
   'err.calendar.slotConcurrentChange':
     'Запис календаря змінено паралельною операцією — оновіть календар і повторіть',
   'err.calendar.slotNotFound': 'Слот не знайдено',

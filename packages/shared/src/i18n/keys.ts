@@ -404,6 +404,7 @@ export const VALIDATION_KEYS = [
   // Exception-повідомлення (http-exception.filter власні строки)
   'err.internal',
   'err.badRequest',
+  'err.routeNotFound',
   'err.fastifyBadRequest',
   'err.tooManyRequests',
   'err.requestFileTooLarge',
@@ -870,6 +871,7 @@ export const VALIDATION_KEYS = [
   'err.calendar.employeeBusyNextDay',
   'err.calendar.chainInnerEdge',
   'err.calendar.chainStarted',
+  'err.calendar.endOutsideWorkHours',
   'err.calendar.slotConcurrentChange',
   'err.calendar.slotNotFound',
   'err.calendar.serviceSlotNoClient',

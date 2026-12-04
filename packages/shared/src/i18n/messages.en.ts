@@ -214,6 +214,7 @@ export const en: Record<string, string> = {
   // ── Exception messages: http-exception.filter own strings (Prisma/fallback/Fastify) ──
   'err.internal': 'Internal server error',
   'err.badRequest': 'Invalid request data',
+  'err.routeNotFound': 'Route not found: {{method}} {{path}}',
   'err.fastifyBadRequest': 'Malformed request: check the body and Content-Type',
   'err.tooManyRequests': 'Too many requests, please try again in a minute',
   'err.requestFileTooLarge':
@@ -833,6 +834,8 @@ export const en: Record<string, string> = {
     'An inner edge of a multi-day booking cannot be changed — change the start of the first day or the end of the last one',
   'err.calendar.chainStarted':
     'The booking has already started — its start cannot change; change the end of the last day',
+  'err.calendar.endOutsideWorkHours':
+    'The booking ends on another day outside the branch working hours ({{start}}:00–{{end}}:00) — set the end within working hours',
   'err.calendar.slotConcurrentChange':
     'The calendar booking was changed by a concurrent operation — refresh the calendar and try again',
   'err.calendar.slotNotFound': 'Slot not found',
