@@ -69,14 +69,15 @@ function setup(originalForClone?: Record<string, unknown>) {
       .mockImplementation(() => Promise.resolve(createdRow(create.mock.calls[0]?.[0].data.number))),
   };
   const domainEvent = domainEventMock();
+  // Клієнт транзакції — окремий об'єкт: перевірка `next(..., tx)` відрізняє його від `this.prisma`.
+  const tx = { workOrder, domainEvent };
+  const counterparty = { findFirst: vi.fn().mockResolvedValue({ id: CP }) };
   const prisma = {
     workOrder,
-    $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
-      cb({ workOrder, domainEvent }),
-    ),
+    $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(tx)),
     garageBranch: { findFirst: vi.fn().mockResolvedValue({ id: BRANCH }) },
     vehicle: { findFirst: vi.fn().mockResolvedValue({ id: VEHICLE }) },
-    counterparty: { findFirst: vi.fn().mockResolvedValue({ id: CP }) },
+    counterparty,
     lift: { findFirst: vi.fn().mockResolvedValue(null) },
     counterpartyContract: { findFirst: vi.fn().mockResolvedValue(null) },
   } as unknown as PrismaService;
@@ -98,7 +99,7 @@ function setup(originalForClone?: Record<string, unknown>) {
     null as never, // orgPrintInfo
     null as never, // calendar
   );
-  return { service, create, next };
+  return { service, create, next, tx, workOrder, counterparty };
 }
 
 describe('WorkOrdersService — номер наряду з DocumentNumberService', () => {
@@ -110,7 +111,7 @@ describe('WorkOrdersService — номер наряду з DocumentNumberService
     const res = await service.create(ORG, dto);
 
     expect(next).toHaveBeenCalledTimes(1);
-    expect(next).toHaveBeenCalledWith(ORG, 'WORK_ORDER');
+    expect(next).toHaveBeenCalledWith(ORG, 'WORK_ORDER', expect.anything());
     expect(create.mock.calls[0][0].data.number).toBe('НЗ-2026-000042');
     expect(res.number).toBe('НЗ-2026-000042');
   });
@@ -137,7 +138,73 @@ describe('WorkOrdersService — номер наряду з DocumentNumberService
     await service.clone(ORG, 'wo-orig', undefined as never);
 
     expect(next).toHaveBeenCalledTimes(1);
-    expect(next).toHaveBeenCalledWith(ORG, 'WORK_ORDER');
+    expect(next).toHaveBeenCalledWith(ORG, 'WORK_ORDER', expect.anything());
     expect(create.mock.calls[0][0].data.number).toBe('НЗ-2026-000042');
+  });
+
+  // guards: BR-WO-042
+  it('create(): номер береться в транзакції наряду (`next(..., tx)`) — відкат повертає номер', async () => {
+    const { service, next, tx } = setup();
+    const dto = { branchId: BRANCH, vehicleId: VEHICLE, counterpartyId: CP } as CreateWorkOrderDto;
+
+    await service.create(ORG, dto);
+
+    // Той самий клієнт, що отримав колбек $transaction, — не `this.prisma` і не власна транзакція.
+    expect(next.mock.calls[0]?.[2]).toBe(tx);
+  });
+
+  // guards: BR-WO-042
+  it('create(): збій запису в транзакції — номер узято тим самим tx, що відкочується', async () => {
+    const { service, next, tx, workOrder } = setup();
+    workOrder.create.mockRejectedValueOnce(new Error('tx failed'));
+    const dto = { branchId: BRANCH, vehicleId: VEHICLE, counterpartyId: CP } as CreateWorkOrderDto;
+
+    await expect(service.create(ORG, dto)).rejects.toThrow('tx failed');
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0]?.[2]).toBe(tx);
+  });
+
+  // guards: BR-WO-042
+  it('clone(): номер береться в транзакції клону, а не до неї', async () => {
+    const { service, next, tx } = setup({
+      number: 'НЗ-2026-000001',
+      vehicleId: VEHICLE,
+      counterpartyId: CP,
+      branchId: BRANCH,
+      liftId: null,
+      description: null,
+      inMileage: null,
+      priority: 'NORMAL',
+      repairCategory: null,
+      dueDate: null,
+      plannedHours: null,
+      currencyId: null,
+      lines: [],
+      parts: [],
+    });
+
+    await service.clone(ORG, 'wo-orig', undefined as never);
+
+    expect(next.mock.calls[0]?.[2]).toBe(tx);
+  });
+
+  // guards: BR-WO-042
+  it('clone(): видалений клієнт (404 до транзакції) — номер не береться зовсім', async () => {
+    const { service, next, counterparty } = setup({
+      number: 'НЗ-2026-000001',
+      vehicleId: VEHICLE,
+      counterpartyId: CP,
+      branchId: BRANCH,
+      lines: [],
+      parts: [],
+    });
+    counterparty.findFirst.mockResolvedValueOnce(null);
+
+    await expect(service.clone(ORG, 'wo-orig', undefined as never)).rejects.toThrow(
+      /контрагент|counterparty/i,
+    );
+
+    expect(next).not.toHaveBeenCalled();
   });
 });

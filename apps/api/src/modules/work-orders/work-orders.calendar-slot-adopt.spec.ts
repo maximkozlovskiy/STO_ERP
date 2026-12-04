@@ -199,7 +199,7 @@ describe('WorkOrdersService.create з calendarSlotId — наряд забира
     expect(allLive(h)[0]).toMatchObject({ id: SLOT, workOrderId: null });
   });
 
-  // guards: BR-WO-020
+  // guards: BR-WO-020, BR-WO-042
   it("запис прив'язали до іншого наряду між перевіркою й транзакцією → 400, наряд відкочено", async () => {
     const h = planningHarness({
       workOrders: [woRow({ id: OTHER_WO, number: 'НРД-9' })],
@@ -221,8 +221,9 @@ describe('WorkOrdersService.create з calendarSlotId — наряд забира
     await expect(h.service.create(ORG, adoptDto())).rejects.toThrow(
       msg('err.workOrder.calendarSlotHasWorkOrder'),
     );
-    // Номер узято (перевірка пройшла), але наряд відкочено разом із транзакцією.
+    // Номер узято в транзакції наряду (BR-WO-042) — відкат повертає і наряд, і номер.
     expect(h.docNumbers.next).toHaveBeenCalledTimes(1);
+    expect(h.docNumbers.next.mock.calls[0]?.[2]).toBeDefined();
     expect(h.workOrder.rows).toHaveLength(1);
     expect(h.calendarSlot.rows[0]).toMatchObject({ id: SLOT, workOrderId: OTHER_WO });
   });

@@ -612,17 +612,14 @@ export class WorkOrdersService {
     };
     // Мультивалюта (Фаза 3): валюта наряду — з DTO або базова org. Тотали ще 0 (рядки додаються
     // пізніше → recalcTotals порахує totalAmountBase по курсу). Тут лише фіксуємо currencyId.
-    // Обидві перевірки незалежні й ідуть ДО номера: відмова не спалює номер документа.
-    // BR-WO-020: наряд із форми НАЯВНОГО запису забирає сам запис — перевірка до номера.
+    // BR-WO-020: наряд із форми НАЯВНОГО запису забирає сам запис — перевірка до транзакції.
     const [hours, currencyId, adoptIds] = await Promise.all([
       this.assertPlannedDates(orgId, branchId, planned, null),
       dto.currencyId ?? this.exchangeRates.requireBaseCurrencyId(orgId),
       dto.calendarSlotId ? this.adoptableSlotChain(orgId, dto, dto.calendarSlotId) : null,
     ]);
 
-    const number = await this.docNumbers.next(orgId, 'WORK_ORDER');
-
-    const createWo = (db: Prisma.TransactionClient) =>
+    const createWo = (db: Prisma.TransactionClient, number: string) =>
       db.workOrder.create({
         data: {
           orgId,
@@ -652,7 +649,10 @@ export class WorkOrdersService {
     const wo = await this.prisma
       .$transaction(
         async tx => {
-          const created = await createWo(tx);
+          // BR-WO-042: номер — у транзакції наряду: відмова нижче (зайнятий підйомник, запис уже
+          // має наряд) відкочує й лічильник, і наступний наряд бере той самий номер.
+          const number = await this.docNumbers.next(orgId, 'WORK_ORDER', tx);
+          const created = await createWo(tx, number);
           await recordDocumentEvent(tx, {
             orgId,
             documentType: 'WORK_ORDER',
@@ -1918,8 +1918,7 @@ export class WorkOrdersService {
 
     // Validate FK references still exist (not soft-deleted) BEFORE create.
     // Without this, FK violation surfaces as P2003 (HTTP 500) instead of a friendly 404.
-    // docNumbers.next is independent of FK validation — parallelise together.
-    const [vehicle, counterparty, branch, number] = await Promise.all([
+    const [vehicle, counterparty, branch] = await Promise.all([
       this.prisma.vehicle.findFirst({
         where: { id: original.vehicleId, orgId, deletedAt: null },
         select: { id: true },
@@ -1932,7 +1931,6 @@ export class WorkOrdersService {
         where: { id: original.branchId, orgId, deletedAt: null },
         select: { id: true },
       }),
-      this.docNumbers.next(orgId, 'WORK_ORDER'),
     ]);
     if (!vehicle) throw new NotFoundException(err('err.workOrder.vehicleDeletedNoClone'));
     if (!counterparty) throw new NotFoundException(err('err.workOrder.counterpartyDeletedNoClone'));
@@ -1944,6 +1942,8 @@ export class WorkOrdersService {
     // DRAFT, тож base-сума йде по свіжому курсу, а не по курсу оригіналу).
     const cloned = await this.prisma.$transaction(
       async tx => {
+        // BR-WO-042: номер — у транзакції клону, збій нижче повертає його лічильнику.
+        const number = await this.docNumbers.next(orgId, 'WORK_ORDER', tx);
         const created = await tx.workOrder.create({
           data: {
             orgId,
