@@ -193,7 +193,9 @@ cd apps/api && npx vitest run src/modules/purchase-lists/<файл>.spec.ts
 BR-INVT-018), `xlsx/document-line-import.adapter.spec.ts` і `xlsx/xlsx.service.spec.ts` (імпорт рядків —
 BR-PL-009, BR-WO-021). Web: `purchase-orders/__tests__/PurchaseOrdersPage.procurement-tab.test.tsx`,
 `ProcurementTab.test.tsx`, `ItemsView.po-link-release.test.tsx` (номер замовлення для приймальні — текст, «Зняти резерв» лише для активного наряду), `procurement/__tests__/FormDialog.test.tsx` (повторне надсилання, поки запит іде), `components/ui/purchase-list/__tests__/*`,
-`components/ui/__tests__/CreateWorkOrderModal.procurement.test.tsx`,
+`components/ui/__tests__/CreateWorkOrderModal.procurement.test.tsx` (9: незбережені товари — спершу
+збереження без закриття картки, діалог зі свіжою нестачею, відмова нічого не шле, повторне збереження
+не задвоює нові товари; рішення власника 2026-12-04),
 `settings/__tests__/NumbersTab.purchase-list.test.tsx`. E2E через браузер — `apps/web/e2e/purchase-lists.spec.ts`.
 
 Правило → тест для BR-PL-020 (мітки `// guards:`): api — `purchase-lists.linked-docs.spec.ts`; web —
