@@ -1080,6 +1080,7 @@ export const VALIDATION_KEYS = [
   'err.employee.categoriesNotFound',
   'err.employee.branchesNotFound',
   'err.employee.cannotFireSelf',
+  'err.employee.fireBeforeHire',
   'err.employee.assignedToActiveOrders',
   'err.employee.invalidRateScheme',
   // Exception-повідомлення: good-statuses-модуль

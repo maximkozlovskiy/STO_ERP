@@ -1077,6 +1077,7 @@ export const uk: Record<string, string> = {
   'err.employee.categoriesNotFound': 'Одну або кілька категорій не знайдено',
   'err.employee.branchesNotFound': 'Одну або кілька філій не знайдено',
   'err.employee.cannotFireSelf': 'Не можна звільнити самого себе: це закрило б вам вхід у систему',
+  'err.employee.fireBeforeHire': 'Дата звільнення не може бути раніше дати прийому',
   'err.employee.assignedToActiveOrders':
     'Неможливо видалити: співробітник призначений на активні наряди',
   'err.employee.invalidRateScheme': 'Невірна схема нарахування: {{details}}',

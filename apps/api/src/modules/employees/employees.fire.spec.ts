@@ -184,7 +184,7 @@ describe('EmployeesService.update — звільнення (перехід у FI
     );
     expect(prisma.employee.findFirst).toHaveBeenCalledWith({
       where: { id: EMP_ID, orgId: ORG, deletedAt: null },
-      select: { id: true, status: true },
+      select: { id: true, status: true, dateOfHire: true, dateOfFire: true },
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });

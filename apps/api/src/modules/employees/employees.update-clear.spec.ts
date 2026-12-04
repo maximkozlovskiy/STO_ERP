@@ -19,6 +19,8 @@ const EMP_ID = '11111111-1111-4111-8111-111111111111';
 describe('EmployeesService.update — очищення полів', () => {
   let service: EmployeesService;
   const txUpdate = vi.fn();
+  const findFirst = vi.fn();
+  const transaction = vi.fn();
 
   const pipe = (body: Record<string, unknown>) =>
     new ZodValidationPipe<EmployeeUpdateValues>(employeeUpdateSchema).transform(body);
@@ -48,11 +50,18 @@ describe('EmployeesService.update — очищення полів', () => {
     const tx = { employee: { update: txUpdate }, authAccount: { updateMany: vi.fn() } };
     const prisma = {
       employee: {
-        findFirst: vi.fn().mockResolvedValue({ id: EMP_ID, status: 'ACTIVE' }),
+        findFirst: findFirst.mockReset().mockResolvedValue({
+          id: EMP_ID,
+          status: 'ACTIVE',
+          dateOfHire: null,
+          dateOfFire: null,
+        }),
         update: vi.fn(),
       },
       authAccount: { updateMany: vi.fn() },
-      $transaction: vi.fn((cb: (t: typeof tx) => unknown) => Promise.resolve(cb(tx))),
+      $transaction: transaction
+        .mockReset()
+        .mockImplementation((cb: (t: typeof tx) => unknown) => Promise.resolve(cb(tx))),
     };
     const module = await Test.createTestingModule({
       providers: [EmployeesService, { provide: PrismaService, useValue: prisma }],
@@ -102,5 +111,61 @@ describe('EmployeesService.update — очищення полів', () => {
     expect('email' in data).toBe(false);
     expect('dateOfHire' in data).toBe(false);
     expect('dateOfFire' in data).toBe(false);
+  });
+
+  // guards: BR-EMP-005
+  // Bug #1071: дати визначають дні окладу (BR-PAYR-006). «Звільнений раніше, ніж прийнятий» мовчки
+  // давав 0 днів окладу — типово після повторного прийому зі старою датою звільнення. PATCH міняє одне
+  // поле — порівнюється з ЗБЕРЕЖЕНИМ другим. Мутація: прибрати assertFireNotBeforeHire з update →
+  // перші два кейси червоніють.
+  describe('звільнення не раніше прийому (BR-EMP-005)', () => {
+    const stored = (dateOfHire: string | null, dateOfFire: string | null) =>
+      findFirst.mockResolvedValue({
+        id: EMP_ID,
+        status: 'ACTIVE',
+        dateOfHire: dateOfHire ? new Date(dateOfHire) : null,
+        dateOfFire: dateOfFire ? new Date(dateOfFire) : null,
+      });
+
+    it('нова дата прийому пізніше збереженого звільнення → 400, у базу нічого не йде', async () => {
+      stored(null, '2026-11-30');
+      await expect(service.update(ORG, EMP_ID, pipe({ dateOfHire: '2026-12-01' }))).rejects.toThrow(
+        'Дата звільнення не може бути раніше дати прийому',
+      );
+      expect(txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('дата звільнення раніше збереженого прийому → 400', async () => {
+      stored('2026-12-10', null);
+      await expect(service.update(ORG, EMP_ID, pipe({ dateOfFire: '2026-12-09' }))).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(txUpdate).not.toHaveBeenCalled();
+    });
+
+    it('повторний прийом: нова дата прийому + очищене звільнення → 200; той самий день — теж', async () => {
+      stored('2025-01-10', '2026-06-30');
+      await service.update(ORG, EMP_ID, pipe({ dateOfHire: '2026-12-01', dateOfFire: '' }));
+      expect(writtenData()).toMatchObject({ dateOfFire: null });
+
+      txUpdate.mockClear();
+      stored('2026-12-01', null);
+      await service.update(ORG, EMP_ID, pipe({ dateOfFire: '2026-12-01' }));
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+    });
+
+    it('створення з датою звільнення раніше прийому → 400 до транзакції', async () => {
+      await expect(
+        service.create(ORG, {
+          firstName: 'Іван',
+          lastName: 'Коваль',
+          role: 'MECHANIC',
+          rateScheme: { type: 'percent_normo', params: { percent: 10 } },
+          dateOfHire: '2026-12-10',
+          dateOfFire: '2026-12-01',
+        } as Parameters<EmployeesService['create']>[1]),
+      ).rejects.toThrow('Дата звільнення не може бути раніше дати прийому');
+      expect(transaction).not.toHaveBeenCalled();
+    });
   });
 });

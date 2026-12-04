@@ -26,6 +26,17 @@ import {
 } from './employees.dto';
 import { containsInsensitive } from '../../common/utils/like-pattern';
 
+/**
+ * BR-EMP-005: звільнення не раніше прийому (обидві дати — календарні `YYYY-MM-DD`, BR-EMP-004, тож
+ * рядкове порівняння = календарне). Дати визначають дні окладу (BR-PAYR-006): пара «звільнений раніше,
+ * ніж прийнятий» мовчки обнуляла б оклад — типово після повторного прийому зі старою датою звільнення.
+ */
+function assertFireNotBeforeHire(hire: string | null, fire: string | null): void {
+  if (hire && fire && fire.slice(0, 10) < hire.slice(0, 10)) {
+    throw new BadRequestException(translateError('err.employee.fireBeforeHire', getLocale()));
+  }
+}
+
 @Injectable()
 export class EmployeesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -142,6 +153,7 @@ export class EmployeesService {
 
   async create(orgId: string, dto: CreateEmployeeDto): Promise<EmployeeResponseDto> {
     this.validateRateScheme(dto.rateScheme);
+    assertFireNotBeforeHire(dto.dateOfHire ?? null, dto.dateOfFire ?? null);
 
     if (dto.loginEmail && !dto.password) {
       throw new BadRequestException(
@@ -249,10 +261,16 @@ export class EmployeesService {
     // тягне всі relations. -1 over-fetch per call.
     const existing = await this.prisma.employee.findFirst({
       where: { id, orgId, deletedAt: null },
-      select: { id: true, status: true },
+      select: { id: true, status: true, dateOfHire: true, dateOfFire: true },
     });
     if (!existing)
       throw new NotFoundException(translateError('err.employee.notFound', getLocale()));
+    // BR-EMP-005: пара дат після PATCH — змінене поле з тіла ('' / null → очищене), решта збережена.
+    const storedDate = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+    assertFireNotBeforeHire(
+      dto.dateOfHire !== undefined ? dto.dateOfHire || null : storedDate(existing.dateOfHire),
+      dto.dateOfFire !== undefined ? dto.dateOfFire || null : storedDate(existing.dateOfFire),
+    );
     // BR-EMP-001: запобіжник від самоблокування — «звільнено» самому собі поставити не можна.
     if (dto.status === 'FIRED' && currentUserId !== undefined && currentUserId === id) {
       throw new BadRequestException(translateError('err.employee.cannotFireSelf', getLocale()));
