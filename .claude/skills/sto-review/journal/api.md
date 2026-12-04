@@ -548,3 +548,15 @@ update, що встановлює X, — ставить і Y. **Severity:** IMPO
 **Grep:** `grep -rn "startsWith('@')" apps/api/src --include="*.static.spec.ts"`
 **Фікс:** група — вгору до порожнього рядка / кінця попереднього члена, вниз до сигнатури методу;
 201 шукається в склеєному тексті групи (`5ce80e01f`). **Severity:** SUGGESTION (сліпа пляма сторожа).
+
+### 2026-12-04 — Межі обрізано до хвилини на записі, але не на вході сусіднього методу — §5
+
+**Сигнал:** блок «секунди → хвилина» (BR-CAL-021, BR-WO-041) обрізав межі в `createSlot`, `updateSlot`,
+`updateCalendarSlot`, `nextDate`, але `WorkOrdersService.createCalendarSlot` (наряд без дат бере час
+форми) рахував `slotWindow` і `workHoursBetween` із сирих секунд, а обрізання ставалось лише в
+`nextDate` при записі: 13:00:59–15:00 → дати 13:00–15:00, нормогодини 1,98. Так само
+`checkConflicts` перевіряв сирі межі, а запис — обрізані.
+**Grep:** `grep -rnE "async (create|update|reschedule|check)[A-Za-z]*\(" apps/api/src/modules/{calendar,work-orders,booking}/*.service.ts`
+→ для кожного, що бере `startAt/endAt/plannedAt/dueDate`, нормалізація стоїть першим рядком.
+**Фікс:** `const dto = withMinuteBounds(input)` на вході; тест із мутацією (1,98 ≠ 2).
+**Severity:** IMPORTANT

@@ -96,6 +96,10 @@ grep -rnE '\$transaction\((async )?[a-z]+ => \{' apps/api/src --include="*.ts" |
 # Sentinel empty-string у UUID FK write (AVG_COST/aggregate branch → '' → Postgres invalid uuid)
 grep -rnE "consumed\[0\]\.batchId|allocations\[0\]\.[a-zA-Z]+Id|results?\[0\]\.[a-zA-Z]+Id" apps/api/src/modules --include="*.ts" | grep -v spec | head
 # Fix: if (results[0].id) db.X.update({...}) або truthy ternary: results[0].id ? results[0].id : null
+# Нормалізація входу (toMinute/withMinuteBounds) — на ВХОДІ кожного публічного методу, що бере межі,
+# а не лише на записі: інакше похідні (нормогодини, endBeforeStart, зайнятість) рахуються з сирих секунд
+grep -rnE "async (create|update|reschedule|check)[A-Za-z]*\(" apps/api/src/modules/{calendar,work-orders,booking}/*.service.ts
+# для кожного методу з dto.startAt/endAt/plannedAt/dueDate — чи є toMinute/withMinuteBounds ДО першого використання
 # Валютна dto.amount накопичується у base-only сіблінг-агрегат (Invoice/WO paidAmount)
 grep -nE "paidAmount.*(increment|decrement).*dto\.amount|prevPaid \+ dto\.amount|dto\.amount > remaining" apps/api/src/modules --include="*.service.ts"
 ```
