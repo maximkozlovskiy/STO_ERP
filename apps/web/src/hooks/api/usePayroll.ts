@@ -35,6 +35,8 @@ export interface PayrollLine {
   rateDerived: boolean;
   /** Оклад за період («оклад + бонус») — окремий рядок розшифровки. */
   fixedPart?: number;
+  /** Днів окладу в періоді («оклад + бонус», BR-PAYR-006/017) — менше днів періоду → «за N дн. з M». */
+  salaryDays?: number;
   paidAmount?: number;
   /** Розшифровка по нарядах — приходить лише з GET /payroll/periods/:id (не зі списку). */
   workOrders?: PayrollLineWorkOrder[];

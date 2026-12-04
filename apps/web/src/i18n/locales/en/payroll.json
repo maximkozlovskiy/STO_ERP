@@ -58,6 +58,7 @@
     "total": "Total",
     "note": "“Accrued” per work order is the employee’s accrual shared in proportion to the work order’s labor total (norm-hours for the hourly rate); together with the salary for the period it adds up to “Accrued” to the kopeck.",
     "fixedPart": "Salary for the period",
+    "salaryDays": "for {{days}} of {{total}} days",
     "noAccruedNote": "This payroll was calculated before scheme terms were stored: salary + bonus is not split across work orders."
   },
   "payModal": {

@@ -62,6 +62,14 @@ const STATUS_BADGE: Record<PayrollPeriod['status'], BadgeVariant> = {
 // у render; статуси дзеркалять PAYROLL_PERIOD_STATUSES у payroll.dto.ts.
 // `as const` обов'язковий: без нього Object.freeze дає string[], і STATUS_LABELS[s]
 // не індексується (TS7053).
+/** Календарних днів у періоді `YYYY-MM-DD … YYYY-MM-DD`, обидві межі включно. */
+function periodDayCount(from: string, to: string): number {
+  const days = Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000,
+  );
+  return Number.isFinite(days) ? days + 1 : 0;
+}
+
 const PERIOD_STATUSES = Object.freeze(['DRAFT', 'COMPUTED', 'PAID', 'CANCELLED'] as const);
 
 // labelKey idiom — мітки резолвляться через t() у компоненті, persistence по `key`.
@@ -506,6 +514,16 @@ export default function PayrollPage() {
                               // BR-PAYR-016: нараховане по нарядах невідоме лише для «оклад +
                               // бонус» без знімка умов — тоді колонку не показуємо.
                               const showAccrued = !!wos && wos.every(w => w.accruedAmount != null);
+                              // BR-PAYR-006/017: оклад нараховано не за всі дні періоду (прийом,
+                              // звільнення, дні вже оплачені іншою відомістю) — показуємо скільки.
+                              const periodDays = periodDayCount(p.periodStart, p.periodEnd);
+                              const salaryHint =
+                                l.salaryDays != null && l.salaryDays < periodDays
+                                  ? t('breakdown.salaryDays', {
+                                      days: l.salaryDays,
+                                      total: periodDays,
+                                    })
+                                  : null;
                               return (
                                 <Fragment key={l.employeeId}>
                                   <tr className="border-b border-border/50">
@@ -557,6 +575,9 @@ export default function PayrollPage() {
                                             {l.linesCount === 0
                                               ? t('breakdown.noWorks')
                                               : t('breakdown.empty')}
+                                            {l.linesCount === 0 && salaryHint && (
+                                              <span className="ml-1">({salaryHint})</span>
+                                            )}
                                           </p>
                                         ) : (
                                           <div className="px-4 py-2">
@@ -636,6 +657,11 @@ export default function PayrollPage() {
                                                       className="py-1.5 text-muted-foreground"
                                                     >
                                                       {t('breakdown.fixedPart')}
+                                                      {salaryHint && (
+                                                        <span className="ml-1.5 text-[12px]">
+                                                          {salaryHint}
+                                                        </span>
+                                                      )}
                                                     </td>
                                                     <td className="py-1.5 text-right tabular-nums">
                                                       {fmtMoney(l.fixedPart)}
