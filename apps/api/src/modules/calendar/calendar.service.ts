@@ -1051,8 +1051,10 @@ export class CalendarService {
         conflictSlots: [],
       };
     }
-    const startAt = new Date(dto.startAt);
-    const endAt = new Date(dto.endAt);
+    // BR-CAL-021: ті самі межі до хвилини, що й запис (`createSlot` / `updateSlot`) — інакше
+    // попередня перевірка бачила б конфлікт секунд, якого збереження вже не має.
+    const startAt = toMinute(new Date(dto.startAt));
+    const endAt = toMinute(new Date(dto.endAt));
     if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt <= startAt) {
       throw new BadRequestException(err('err.calendar.invalidTimeInterval'));
     }

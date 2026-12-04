@@ -1785,7 +1785,8 @@ export function CreateWorkOrderModal({
         // Раніше тут був лише POST нових: правка наявного рядка мовчки губилась — картка показувала
         // нову кількість, а в базі (і у «Зведенні» панелі списку) лишалась стара.
         // Послідовно, як рядки робіт: кожен PATCH перераховує тотали наряду. Після успіху картка
-        // закривається, тож прапорець `_dirty` знімати нема кому; після помилки він лишається,
+        // закривається або перечитує наряд (`close: false`) — рядки приходять без `_dirty`; після
+        // помилки він лишається,
         // і повторне «Зберегти» шле ті самі значення ще раз (PATCH ідемпотентний).
         for (const part of parts.filter(p => !!p.id && p._dirty)) {
           await apiFetch(`/work-orders/${workOrderId}/parts/${part.id}`, {
@@ -1860,9 +1861,14 @@ export function CreateWorkOrderModal({
           fresh = await apiFetch<WorkOrderDetail>(`/work-orders/${requestedId}?withDeleted=true`);
         } catch (e: unknown) {
           setError(e instanceof Error ? e.message : t('detail.loadError'));
+          // Збереження вже пройшло: список нарядів і стан закупівлі мають його побачити.
+          onUpdated?.();
+          void invalidateProcurement();
           return false;
         }
         if (workOrderIdRef.current !== requestedId) return false;
+        // Рядки отримують нові `_key`: відкритий рядок правки товару вказував би в нікуди.
+        setEditingPartKey(null);
         applyLoadedWorkOrder(requestedId, fresh, { references: false });
       }
       postedLineKeysRef.current = new Set();

@@ -883,9 +883,13 @@ export class WorkOrdersService {
    */
   async createCalendarSlot(
     orgId: string,
-    dto: CreateCalendarSlotDto,
+    input: CreateCalendarSlotDto,
     userId?: string,
   ): Promise<CreateCalendarSlotResponseDto> {
+    // BR-CAL-021: межі — до хвилини на вході: запис наряду без дат бере час форми за планові дати,
+    // і перевірка «кінець після початку» та нормогодини (`slotWindow`, `workHoursBetween`) мають
+    // бачити ті самі межі, що потім збережуться, а не секунди, обрізані лише на записі (`nextDate`).
+    const dto = withMinuteBounds(input);
     // BR-CAL-003: службовий запис із нарядом не стає мовчки «Роботою» — 400 до будь-яких змін.
     assertServiceSlotUnlinked(dto.type, dto);
     const { workOrderId, ...freeSlot } = dto;

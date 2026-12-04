@@ -648,6 +648,25 @@ describe('Новий запис календаря для наряду — за�
     expect(h.liveSlots()).toEqual([expect.objectContaining({ id: 'anchor' })]);
   });
 
+  // Review 2026-12-04: межі форми обрізались лише на записі дат (`nextDate`), а нормогодини наряду
+  // рахувались із секунд — 13:00:59–15:00 давало 1,98 год при збережених 13:00–15:00.
+  // guards: BR-CAL-021, BR-WO-041
+  it('наряд без дат, межі форми з секундами (13:00:59–15:00:00) → дати 13:00–15:00, нормогодини 2', async () => {
+    const h = planned();
+    const withSec = (hm: string, s: number) =>
+      new Date(kyiv(D2, hm).getTime() + s * 1000).toISOString();
+
+    await h.service.createCalendarSlot(
+      ORG,
+      createForm(OTHER_WO, { startAt: withSec('13:00', 59), endAt: iso(D2, '15:00') }),
+      USER,
+    );
+
+    expect(t(woOf(h, OTHER_WO).plannedAt)).toBe(t(kyiv(D2, '13:00')));
+    expect(t(woOf(h, OTHER_WO).dueDate)).toBe(t(kyiv(D2, '15:00')));
+    expect(woOf(h, OTHER_WO).plannedHours).toBe(2);
+  });
+
   // guards: BR-WO-028, BR-WO-020
   it('наряд без дат, запис за кінець робочого дня → два записи (до 18:00 і з 08:00), кінець наряду — наступного дня', async () => {
     const h = planned();
