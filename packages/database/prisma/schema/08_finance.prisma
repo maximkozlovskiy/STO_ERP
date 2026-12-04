@@ -381,6 +381,11 @@ model PayrollLine {
   normoHours     Float // Σ normoHours завершених робіт
   linesCount     Int // к-сть врахованих ліній нарядів
   accruedAmount  Decimal  @db.Decimal(12, 2) // нараховано до виплати
+  // BR-PAYR-006/017: оклад, нарахований цим рядком («оклад + бонус»), і календарні дні, за які
+  // він нарахований ([{ from, to }], YYYY-MM-DD, обидві включно). null — інші схеми й рядки до
+  // 2026-12-04 (тоді оклад = fixedMonthly × частка всього періоду, дні — весь період).
+  fixedAmount    Decimal? @db.Decimal(12, 2)
+  salaryRanges   Json?
   paidAmount     Decimal  @default(0) @db.Decimal(12, 2) // фактично виплачено
   syncVersion    BigInt   @default(0)
   createdAt      DateTime @default(now())
