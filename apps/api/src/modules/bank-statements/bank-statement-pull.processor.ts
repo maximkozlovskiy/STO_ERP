@@ -10,7 +10,7 @@ import { DeadLetterService } from '../dead-letter/dead-letter.service';
 import { ProviderConfigService } from '../payments/provider-config.service';
 import { IntegrationLogService } from '../integration-logs/integration-log.service';
 import { BankProviderRegistry } from './providers/bank-provider-registry';
-import { BankReconciliationService } from './bank-reconciliation.service';
+import { BankReconciliationService, bankTxKey } from './bank-reconciliation.service';
 import type { MatchResult, RawTx } from './bank-reconciliation.service';
 
 export interface BankStatementPullJob {
@@ -152,7 +152,7 @@ export class BankStatementPullProcessor extends DeadLetterWorkerHost {
         try {
           // Ідемпотентний імпорт у staging (skipDuplicates по unique externalId). RawTx.operationDate
           // (Date) → ISO-рядок для ApplyRowDto (applyImport робить new Date(...) назад).
-          await this.reconciliation.applyImport(
+          const imported = await this.reconciliation.applyImport(
             orgId,
             {
               bankAccountId: acc.id,
@@ -169,6 +169,10 @@ export class BankStatementPullProcessor extends DeadLetterWorkerHost {
               })),
             },
             providerToSource(active.provider),
+          );
+          // BR-BANK-049: пропущені дублі видно й тут — у журналі, як «Пропущено N» у вікні імпорту.
+          this.logger.log(
+            `Рахунок ${acc.id}: заведено ${imported.created}, пропущено дублів ${imported.skipped}`,
           );
         } catch (e) {
           this.logger.error(
@@ -188,7 +192,7 @@ export class BankStatementPullProcessor extends DeadLetterWorkerHost {
               ? await this.reconciliation.resolveBatch(orgId, inRows)
               : new Map<string, MatchResult>();
           for (const row of inRows) {
-            const m = matches.get(row.externalId);
+            const m = matches.get(bankTxKey(row.externalId, 'IN'));
             if (!m || m.status !== 'matched' || m.confidence !== 1 || !m.counterpartyId) continue;
             const type = m.matchType ?? 'SERVICE';
             if (!isInMatchType(type)) continue;

@@ -290,13 +290,19 @@
       "apply": "Import ({{count}})",
       "empty": "No rows to import",
       "manualDuplicate": "Looks like a manually entered payment",
-      "manualDuplicateSummary": "Rows that look like manually entered payments: {{count}}. Check them to avoid duplicates."
+      "manualDuplicateSummary": "Rows that look like manually entered payments: {{count}}. Check them to avoid duplicates.",
+      "duplicateSummary": "Already imported rows: {{count}} — they will be skipped"
     },
     "result": {
       "title": "Done",
       "created": "Created: {{count}}",
-      "skipped": "Skipped (duplicates): {{count}}",
-      "close": "Close"
+      "skipped_one": "Skipped {{count}} duplicate",
+      "skipped_other": "Skipped {{count}} duplicates",
+      "close": "Close",
+      "showSkipped": "Show skipped",
+      "hideSkipped": "Hide skipped",
+      "counterpartyOrPurpose": "Counterparty / purpose",
+      "externalId": "Bank ID"
     },
     "error": {
       "noFile": "Select a statement file",

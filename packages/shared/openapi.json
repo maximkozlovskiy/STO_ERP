@@ -33710,6 +33710,45 @@
           "amount"
         ]
       },
+      "SkippedImportRowDto": {
+        "type": "object",
+        "properties": {
+          "externalId": {
+            "type": "string"
+          },
+          "operationDate": {
+            "type": "string",
+            "description": "Дата операції, YYYY-MM-DD"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Завжди додатна; напрям — у `direction`"
+          },
+          "direction": {
+            "enum": [
+              "IN",
+              "OUT"
+            ],
+            "type": "string"
+          },
+          "payerName": {
+            "type": "string",
+            "nullable": true
+          },
+          "purpose": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "externalId",
+          "operationDate",
+          "amount",
+          "direction",
+          "payerName",
+          "purpose"
+        ]
+      },
       "ApplyImportResultDto": {
         "type": "object",
         "properties": {
@@ -33717,12 +33756,21 @@
             "type": "number"
           },
           "skipped": {
-            "type": "number"
+            "type": "number",
+            "description": "Кількість пропущених дублів = skippedRows.length"
+          },
+          "skippedRows": {
+            "description": "BR-BANK-049: рядки, не заведені як дубль — ключ (externalId + напрям) уже є в рахунку (зокрема серед видалених) або повторюється у файлі",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedImportRowDto"
+            }
           }
         },
         "required": [
           "created",
-          "skipped"
+          "skipped",
+          "skippedRows"
         ]
       },
       "BankTransactionResponseDto": {

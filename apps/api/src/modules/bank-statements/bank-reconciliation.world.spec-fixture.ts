@@ -415,6 +415,30 @@ function makeModel(db: FakeDb, model: string, journaled: boolean) {
     if (!rec) throw notFound(model);
     return db.project(rec, args);
   };
+  /**
+   * Вставка рядків як `INSERT … ON CONFLICT DO NOTHING`: з `skipDuplicates` рядок із зайнятим
+   * унікальним ключем (зокрема видаленим рядком чи раніше в тому самому виклику) пропускається.
+   * Ключ staging-рядка: orgId + bankAccountId + externalId + напрям (BR-BANK-002).
+   */
+  const insertMany = (args: Args): Rec[] => {
+    const inserted: Rec[] = [];
+    for (const data of toArray(args.data as Rec | Rec[])) {
+      const duplicate =
+        model === 'bankTransaction' &&
+        db
+          .rows(model)
+          .some(
+            r =>
+              r.orgId === data.orgId &&
+              r.bankAccountId === data.bankAccountId &&
+              r.externalId === data.externalId &&
+              (r.direction ?? 'IN') === (data.direction ?? 'IN'),
+          );
+      if (duplicate && args.skipDuplicates) continue;
+      inserted.push(db.insert(model, data, journaled));
+    }
+    return inserted;
+  };
   return {
     findFirst: asyncMock(first),
     findUnique: asyncMock(first),
@@ -437,26 +461,8 @@ function makeModel(db: FakeDb, model: string, journaled: boolean) {
     create: asyncMock((args: Args) =>
       db.project(db.insert(model, args.data as Rec, journaled), args),
     ),
-    createMany: asyncMock((args: Args) => {
-      let count = 0;
-      for (const data of toArray(args.data as Rec | Rec[])) {
-        // Унікальний ключ staging-рядка: orgId + bankAccountId + externalId (BR-BANK-002).
-        const duplicate =
-          model === 'bankTransaction' &&
-          db
-            .rows(model)
-            .some(
-              r =>
-                r.orgId === data.orgId &&
-                r.bankAccountId === data.bankAccountId &&
-                r.externalId === data.externalId,
-            );
-        if (duplicate && args.skipDuplicates) continue;
-        db.insert(model, data, journaled);
-        count += 1;
-      }
-      return { count };
-    }),
+    createMany: asyncMock((args: Args) => ({ count: insertMany(args).length })),
+    createManyAndReturn: asyncMock((args: Args) => insertMany(args).map(r => db.project(r, args))),
     // Жорстке видалення в проєкті заборонене: шпигуни лише фіксують виклик, даних не чіпають.
     delete: asyncMock((_args?: Args) => ({})),
     deleteMany: asyncMock((_args?: Args) => ({ count: 0 })),

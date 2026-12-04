@@ -1,6 +1,10 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { ConflictException } from '@nestjs/common';
-import type { BankReconciliationService, RawTx } from './bank-reconciliation.service';
+import {
+  bankTxKey,
+  type BankReconciliationService,
+  type RawTx,
+} from './bank-reconciliation.service';
 import { toBankTransactionResponseDto } from './bank-statement.dto';
 import { build, makeExchange, makePayments, makePrisma } from './bank-reconciliation.spec-fixture';
 
@@ -40,7 +44,7 @@ describe('BankReconciliationService.resolveBatch', () => {
       { externalId: 'e1', operationDate: new Date(), amount: 100, payerIban: 'ua12 3456 789' },
     ];
     const res = await service.resolveBatch(ORG, txs);
-    const m = res.get('e1')!;
+    const m = res.get(bankTxKey('e1', 'IN'))!;
     expect(m.status).toBe('matched');
     expect(m.counterpartyId).toBe('cp-1');
     expect(m.confidence).toBe(1);
@@ -57,7 +61,7 @@ describe('BankReconciliationService.resolveBatch', () => {
       { externalId: 'e1', operationDate: new Date(), amount: 100, payerIban: 'UA999' },
     ];
     const res = await service.resolveBatch(ORG, txs);
-    const m = res.get('e1')!;
+    const m = res.get(bankTxKey('e1', 'IN'))!;
     expect(m.status).toBe('ambiguous');
     expect(m.candidates).toHaveLength(2);
   });
@@ -71,7 +75,7 @@ describe('BankReconciliationService.resolveBatch', () => {
       { externalId: 'e1', operationDate: new Date(), amount: 100, payerEdrpou: '12345678' },
     ];
     const res = await service.resolveBatch(ORG, txs);
-    const m = res.get('e1')!;
+    const m = res.get(bankTxKey('e1', 'IN'))!;
     expect(m.status).toBe('matched');
     expect(m.counterpartyId).toBe('cp-9');
     expect(m.confidence).toBe(0.9);
@@ -92,7 +96,7 @@ describe('BankReconciliationService.resolveBatch', () => {
       { externalId: 'e1', operationDate: new Date(), amount: 100, purpose: 'Оплата рахунок №777' },
     ];
     const res = await service.resolveBatch(ORG, txs);
-    const m = res.get('e1')!;
+    const m = res.get(bankTxKey('e1', 'IN'))!;
     expect(m.status).toBe('matched');
     expect(m.matchType).toBe('INVOICE');
     expect(m.invoiceId).toBe('inv-1');
@@ -107,7 +111,7 @@ describe('BankReconciliationService.resolveBatch', () => {
       { externalId: 'e1', operationDate: new Date(), amount: 100, purpose: 'просто переказ' },
     ];
     const res = await service.resolveBatch(ORG, txs);
-    expect(res.get('e1')!.status).toBe('notFound');
+    expect(res.get(bankTxKey('e1', 'IN'))!.status).toBe('notFound');
   });
 
   it('N+1 guard: findMany викликано ≤ 4 разів на батч будь-якого розміру', async () => {
@@ -137,7 +141,11 @@ describe('BankReconciliationService.applyImport — дедуп', () => {
     prisma.bankAccount.findFirst.mockResolvedValue({ id: 'ba-1', currencyId: 'cur-1' });
     prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
       fn({
-        bankTransaction: { createMany: vi.fn().mockResolvedValue({ count: 2 }) },
+        bankTransaction: {
+          createManyAndReturn: vi
+            .fn()
+            .mockImplementation((args: { data: Array<Record<string, unknown>> }) => args.data),
+        },
       }),
     );
     const service = await build(prisma, makeExchange(), makePayments());
@@ -306,7 +314,9 @@ describe('BankReconciliationService.previewImport — дедуп по externalId
     // дублів (BR-BANK-037), і той самий мок на обидва запити підсовував би йому рядок без дати.
     prisma.bankTransaction.findMany.mockImplementation(
       (args: { where: { externalId?: unknown } }) =>
-        Promise.resolve(args.where.externalId !== undefined ? [{ externalId: 'e1' }] : []),
+        Promise.resolve(
+          args.where.externalId !== undefined ? [{ externalId: 'e1', direction: 'IN' }] : [],
+        ),
     );
     const service = await build(prisma, makeExchange(), makePayments());
     const rows: RawTx[] = [
@@ -345,11 +355,11 @@ describe('BankReconciliationService.applyImport — amountBase + невалід�
     prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
       fn({
         bankTransaction: {
-          createMany: vi
+          createManyAndReturn: vi
             .fn()
             .mockImplementation((args: { data: Array<Record<string, unknown>> }) => {
               capturedData = args.data;
-              return { count: args.data.length };
+              return args.data;
             }),
         },
       }),
@@ -396,11 +406,11 @@ describe('BankReconciliationService.applyImport — amountBase + невалід�
     prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
       fn({
         bankTransaction: {
-          createMany: vi
+          createManyAndReturn: vi
             .fn()
             .mockImplementation((args: { data: Array<Record<string, unknown>> }) => {
               captured = args.data;
-              return { count: args.data.length };
+              return args.data;
             }),
         },
       }),

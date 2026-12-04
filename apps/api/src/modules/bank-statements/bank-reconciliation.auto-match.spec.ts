@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import type { BankReconciliationService } from './bank-reconciliation.service';
+import { bankTxKey, type BankReconciliationService } from './bank-reconciliation.service';
 import {
   ORG,
   CP,
@@ -44,7 +44,7 @@ describe('BankReconciliationService.resolveBatch — пріоритет каск
         payerEdrpou: '12345678',
       },
     ]);
-    const m = res.get('e1')!;
+    const m = res.get(bankTxKey('e1', 'IN'))!;
     expect(m.counterpartyId).toBe('cp-iban');
     expect(m.confidence).toBe(1);
     expect(m.reason).toBe('iban');
@@ -62,7 +62,7 @@ describe('BankReconciliationService.resolveBatch — пріоритет каск
     const res = await service.resolveBatch(ORG, [
       { externalId: 'e1', operationDate: new Date(), amount: 100, payerIban: 'UA111' },
     ]);
-    expect(res.get('e1')!.matchType).toBe(expected);
+    expect(res.get(bankTxKey('e1', 'IN'))!.matchType).toBe(expected);
   });
 
   // guards: BR-BANK-004
@@ -78,7 +78,7 @@ describe('BankReconciliationService.resolveBatch — пріоритет каск
     const res = await service.resolveBatch(ORG, [
       { externalId: 'e1', operationDate: new Date(), amount: 100, purpose: 'Оплата WO-2026-0042' },
     ]);
-    const m = res.get('e1')!;
+    const m = res.get(bankTxKey('e1', 'IN'))!;
     expect(m.status).toBe('matched');
     expect(m.counterpartyId).toBe('cp-wo');
     expect(m.counterpartyName).toBe('Петренко Іван');
@@ -94,7 +94,7 @@ describe('BankReconciliationService.resolveBatch — пріоритет каск
     const res = await service.resolveBatch(ORG, [
       { externalId: 'e1', operationDate: new Date(), amount: 100, payerEdrpou: '12345678' },
     ]);
-    const m = res.get('e1')!;
+    const m = res.get(bankTxKey('e1', 'IN'))!;
     expect(m.status).toBe('ambiguous');
     expect(m.reason).toBe('edrpou');
     expect(m.counterpartyId).toBeUndefined();
@@ -116,7 +116,7 @@ describe('BankReconciliationService.resolveBatch — пріоритет каск
         payerEdrpou: '12345678',
       },
     ]);
-    const m = res.get('e1')!;
+    const m = res.get(bankTxKey('e1', 'IN'))!;
     expect(m.status).toBe('ambiguous');
     expect(m.reason).toBe('iban');
     expect(m.counterpartyId).toBeUndefined();

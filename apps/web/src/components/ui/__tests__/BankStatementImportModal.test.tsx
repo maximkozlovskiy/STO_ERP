@@ -53,6 +53,7 @@ const previewRow = (over: Record<string, unknown> = {}) => ({
 });
 
 let previewRows: ReturnType<typeof previewRow>[] = [];
+let applyResult: { created: number; skipped: number; skippedRows: Record<string, unknown>[] };
 
 type Init = { method?: string; body?: string };
 
@@ -60,6 +61,7 @@ beforeEach(() => {
   apiFetchMock.mockReset();
   multipartMock.mockReset();
   previewRows = [previewRow()];
+  applyResult = { created: 2, skipped: 0, skippedRows: [] };
   apiFetchMock.mockImplementation((path: string, init?: Init) => {
     if (path === '/bank-accounts')
       return Promise.resolve({
@@ -69,7 +71,7 @@ beforeEach(() => {
         ],
       });
     if (path === '/bank-statements/import/apply' && init?.method === 'POST')
-      return Promise.resolve({ created: 2, skipped: 0 });
+      return Promise.resolve(applyResult);
     return Promise.reject(new Error(`неочікуваний запит ${path}`));
   });
   multipartMock.mockImplementation((path: string) => {
@@ -221,19 +223,86 @@ describe("BankStatementImportModal — прев'ю і apply", () => {
     ]);
   });
 
-  it('дублікат за externalId в apply не йде — як і раніше', async () => {
+  // guards: BR-BANK-049
+  it("рядок-дубль прев'ю теж іде в apply — пропущені вирішує сервер; підказка над таблицею", async () => {
     previewRows = [
       previewRow({ externalId: 'new', direction: 'OUT' }),
       previewRow({ rowIndex: 3, externalId: 'dup', matchStatus: 'duplicate' }),
     ];
     await toPreviewStep();
+    expect(screen.getByText('Уже імпортовано рядків: 1 — їх буде пропущено')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Імпортувати (1)' }));
     await waitFor(() =>
       expect(apiFetchMock.mock.calls.some(c => c[0] === '/bank-statements/import/apply')).toBe(
         true,
       ),
     );
-    expect(applyBody().rows.map(r => r.externalId)).toEqual(['new']);
+    expect(applyBody().rows.map(r => r.externalId)).toEqual(['new', 'dup']);
+  });
+
+  // guards: BR-BANK-049
+  it('усі рядки — дублі: імпорт доступний, результат — «Пропущено N дублів» зі згорнутим списком', async () => {
+    previewRows = [
+      previewRow({ externalId: 'd1', matchStatus: 'duplicate' }),
+      previewRow({ rowIndex: 3, externalId: 'd2', matchStatus: 'duplicate', direction: 'OUT' }),
+    ];
+    applyResult = {
+      created: 0,
+      skipped: 2,
+      skippedRows: [
+        {
+          externalId: 'd1',
+          operationDate: '2026-10-01',
+          amount: 500,
+          direction: 'IN',
+          payerName: 'ТОВ Клієнт',
+          purpose: 'Оплата',
+        },
+        {
+          externalId: 'd2',
+          operationDate: '2026-10-02',
+          amount: 75,
+          direction: 'OUT',
+          payerName: null,
+          purpose: 'Комісія банку',
+        },
+      ],
+    };
+    await toPreviewStep(ACC_USD);
+    const applyBtn = screen.getByRole('button', { name: 'Імпортувати (0)' });
+    expect(applyBtn).toBeEnabled();
+    fireEvent.click(applyBtn);
+
+    await screen.findByText('Пропущено 2 дублі');
+    expect(screen.getByText('Створено: 0')).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Показати пропущені' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // Згорнутий список у DOM, але прихований.
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Сховати пропущені' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    const rows = within(screen.getByRole('table')).getAllByRole('row');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[1]!).getByText('d:2026-10-01')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('+500 USD')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('ТОВ Клієнт')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('d1')).toBeInTheDocument();
+    // Без контрагента — призначення; вихідний зі знаком «−».
+    expect(within(rows[2]!).getByText('−75 USD')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Комісія банку')).toBeInTheDocument();
+  });
+
+  // guards: BR-BANK-049
+  it('без пропущених — ні кнопки списку, ні таблиці', async () => {
+    await toPreviewStep();
+    fireEvent.click(screen.getByRole('button', { name: 'Імпортувати (1)' }));
+    await screen.findByText('Створено: 2');
+    expect(screen.getByText('Пропущено 0 дублів')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Показати пропущені' })).not.toBeInTheDocument();
   });
 
   it('possibleManualDuplicate: позначка біля рядка і підсумок зверху; імпорт не блокується', async () => {

@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useId, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
-import { TriangleAlert } from 'lucide-react';
+import { ChevronRight, TriangleAlert } from 'lucide-react';
 import { fmtMoney, fmtDate, fmtBankCurrencySuffix } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Modal } from '@/components/ui/modal';
@@ -76,7 +76,9 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [previewRows, setPreviewRows] = useState<PreviewRow[]>([]);
   const [result, setResult] = useState<ApplyImportResult | null>(null);
+  const [skippedOpen, setSkippedOpen] = useState(false);
   const [error, setError] = useState('');
+  const skippedListId = useId();
 
   // Reset on open.
   useEffect(() => {
@@ -88,6 +90,7 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
     setRawRows([]);
     setPreviewRows([]);
     setResult(null);
+    setSkippedOpen(false);
     setError('');
     apiFetch<{ items: BankAccountOption[] }>('/bank-accounts')
       .then(res => setBanks(res.items ?? []))
@@ -127,20 +130,19 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
 
   const goApply = useCallback(async () => {
     setError('');
-    // Дублікати не імпортуємо — бекенд усе одно skip-ає, але не шлемо їх зайве.
-    const rows: ApplyRow[] = previewRows
-      .filter(r => r.matchStatus !== 'duplicate')
-      .map(r => ({
-        externalId: r.externalId,
-        operationDate: r.operationDate,
-        amount: r.amount,
-        // Сума в прев'ю завжди додатна — напрям іде окремим полем (BR-BANK-017).
-        direction: r.direction,
-        payerName: r.payerName ?? undefined,
-        payerIban: r.payerIban ?? undefined,
-        payerEdrpou: r.payerEdrpou ?? undefined,
-        purpose: r.purpose ?? undefined,
-      }));
+    // BR-BANK-049: шлемо й рядки, які прев'ю позначило дублем, — пропущені вирішує й називає
+    // сервер (рядок міг з'явитись чи зникнути між прев'ю й імпортом).
+    const rows: ApplyRow[] = previewRows.map(r => ({
+      externalId: r.externalId,
+      operationDate: r.operationDate,
+      amount: r.amount,
+      // Сума в прев'ю завжди додатна — напрям іде окремим полем (BR-BANK-017).
+      direction: r.direction,
+      payerName: r.payerName ?? undefined,
+      payerIban: r.payerIban ?? undefined,
+      payerEdrpou: r.payerEdrpou ?? undefined,
+      purpose: r.purpose ?? undefined,
+    }));
     try {
       const res = await apply.mutateAsync({ bankAccountId, rows });
       setResult(res);
@@ -160,7 +162,8 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
     }));
   };
 
-  const importableCount = previewRows.filter(r => r.matchStatus !== 'duplicate').length;
+  const duplicateCount = previewRows.filter(r => r.matchStatus === 'duplicate').length;
+  const importableCount = previewRows.length - duplicateCount;
   const directionMode = mapping.directionMode ?? 'SIGN';
   // Валюта рядків = валюта рахунку, на який імпортують (BR-BANK-001).
   const currencySuffix = fmtBankCurrencySuffix(
@@ -390,6 +393,11 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
               </p>
             ) : (
               <>
+                {duplicateCount > 0 && (
+                  <p className="text-[13px] text-muted-foreground">
+                    {t('import.step3.duplicateSummary', { count: duplicateCount })}
+                  </p>
+                )}
                 {manualDuplicateCount > 0 && (
                   <div
                     role="status"
@@ -479,7 +487,7 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
               <Button
                 size="sm"
                 loading={apply.isPending}
-                disabled={busy || importableCount === 0}
+                disabled={busy || previewRows.length === 0}
                 onClick={() => void goApply()}
               >
                 {t('import.step3.apply', { count: importableCount })}
@@ -500,6 +508,78 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
                 {t('import.result.skipped', { count: result.skipped })}
               </div>
             </div>
+            {result.skippedRows.length > 0 && (
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={skippedOpen}
+                  aria-controls={skippedListId}
+                  onClick={() => setSkippedOpen(v => !v)}
+                  className="flex items-center gap-1.5 rounded-md py-1 text-[13px] font-medium text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <ChevronRight
+                    className={cn(
+                      'h-4 w-4 shrink-0 transition-transform',
+                      skippedOpen && 'rotate-90',
+                    )}
+                    aria-hidden
+                  />
+                  {t(skippedOpen ? 'import.result.hideSkipped' : 'import.result.showSkipped')}
+                </button>
+                <div
+                  id={skippedListId}
+                  hidden={!skippedOpen}
+                  className="mt-2 overflow-auto border border-border rounded-lg max-h-64"
+                >
+                  <table className="w-full text-[13px]">
+                    <thead className="sticky top-0 bg-secondary">
+                      <tr>
+                        <th className="px-2 py-1.5 text-left font-medium">
+                          {t('import.step3.date')}
+                        </th>
+                        <th className="px-2 py-1.5 text-left font-medium">
+                          {t('import.step3.direction')}
+                        </th>
+                        <th className="px-2 py-1.5 text-right font-medium">
+                          {t('import.step3.amount')}
+                        </th>
+                        <th className="px-2 py-1.5 text-left font-medium">
+                          {t('import.result.counterpartyOrPurpose')}
+                        </th>
+                        <th className="px-2 py-1.5 text-left font-medium">
+                          {t('import.result.externalId')}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.skippedRows.map((r, idx) => (
+                        <tr
+                          key={`${idx}-${r.direction}-${r.externalId}`}
+                          className="border-t border-border"
+                        >
+                          <td className="px-2 py-1.5 tabular-nums whitespace-nowrap text-muted-foreground">
+                            {fmtDate(r.operationDate)}
+                          </td>
+                          <td className="px-2 py-1.5 whitespace-nowrap text-muted-foreground">
+                            {bankTxDirectionLabel(r.direction)}
+                          </td>
+                          <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">
+                            {r.direction === 'OUT' ? '−' : '+'}
+                            {fmtMoney(r.amount)} {currencySuffix}
+                          </td>
+                          <td className="px-2 py-1.5 max-w-[220px] truncate">
+                            {r.payerName ?? r.purpose ?? '—'}
+                          </td>
+                          <td className="px-2 py-1.5 max-w-[160px] truncate text-muted-foreground tabular-nums">
+                            {r.externalId}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
             <div className="flex justify-end pt-2">
               <Button
                 size="sm"

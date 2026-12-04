@@ -43,6 +43,7 @@ import {
 import { extractDocumentNumberCandidates, parsePurpose } from './purpose-parser';
 import {
   ApplyImportDto,
+  type ApplyImportResultDto,
   BANK_TX_AMOUNT_MAX,
   BANK_TX_IN_MATCH_TYPES,
   BankTransactionAllocationDto,
@@ -60,6 +61,7 @@ import {
   PreviewMatchReason,
   PreviewMatchStatus,
   PreviewRowDto,
+  type SkippedImportRowDto,
   isInAllocationType,
   toBankTransactionResponseDto,
 } from './bank-statement.dto';
@@ -126,6 +128,14 @@ function hintMatchType(
   if (direction === 'IN') return type === 'SUPPLIER' ? 'SUPPLIER_REFUND_IN' : 'SERVICE';
   return type === 'SUPPLIER' || type === 'BOTH' ? 'SUPPLIER_PAYMENT' : undefined;
 }
+
+/**
+ * BR-BANK-002: ключ транзакції банку в межах рахунку — `externalId` і напрям (унікальний індекс
+ * `orgId + bankAccountId + externalId + direction`). Той самий `externalId` з іншим напрямом — інша
+ * транзакція. Ключ мапи авто-матчу (`resolveBatch`), дедупу прев'ю й пропущених дублів імпорту.
+ */
+export const bankTxKey = (externalId: string, direction: BankTransactionDirection): string =>
+  `${direction}|${externalId}`;
 
 /** Ключ «імовірного ручного дубля»: дата + сума + напрям у межах одного рахунку (BR-BANK-037). */
 const manualDuplicateKey = (
@@ -217,28 +227,31 @@ export class BankReconciliationService {
    * Пріоритет: (а) payerIban exact-1 → matched 1.0 'iban'; (б) payerEdrpou exact-1 → matched 0.9
    * 'edrpou'; (в) purpose → matched 0.7 'purpose': вхідний рядок — Invoice/WorkOrder за номером,
    * вихідний — PurchaseOrder за номером (BR-BANK-036); інакше notFound.
-   * >1 збіг на будь-якому кроці → ambiguous з кандидатами. Повертає Map<externalId, MatchResult>.
+   * >1 збіг на будь-якому кроці → ambiguous з кандидатами. Повертає Map<bankTxKey, MatchResult>.
    * Для вихідного рядка це лише ПІДКАЗКА: вид — `SUPPLIER_PAYMENT` для постачальника, інакше без виду.
+   * Ключ мапи — `bankTxKey(externalId, direction)` (BR-BANK-002).
    */
   async resolveBatch(orgId: string, txs: RawTx[]): Promise<Map<string, MatchResult>> {
     const result = new Map<string, MatchResult>();
     if (txs.length === 0) return result;
-    const directionByTx = new Map(txs.map(t => [t.externalId, t.direction ?? 'IN'] as const));
-    const directionOf = (externalId: string): BankTransactionDirection =>
-      directionByTx.get(externalId) ?? 'IN';
+    // BR-BANK-002: транзакція банку — externalId І напрям; той самий externalId з іншим напрямом —
+    // окремий рядок зі своїм матчем.
+    const keyOf = (t: RawTx): string => bankTxKey(t.externalId, t.direction ?? 'IN');
+    const directionByTx = new Map(txs.map(t => [keyOf(t), t.direction ?? 'IN'] as const));
+    const directionOf = (key: string): BankTransactionDirection => directionByTx.get(key) ?? 'IN';
 
     // Ті, що ще не розв'язані (проходять далі по каскаду ознак).
-    const unresolved = new Set(txs.map(t => t.externalId));
-    const markResolved = (externalId: string, r: MatchResult) => {
-      result.set(externalId, r);
-      unresolved.delete(externalId);
+    const unresolved = new Set(txs.map(keyOf));
+    const markResolved = (key: string, r: MatchResult) => {
+      result.set(key, r);
+      unresolved.delete(key);
     };
 
     // ── (а) IBAN ──────────────────────────────────────────────────────────────
-    const ibanByTx = new Map<string, string>(); // externalId → normIban
+    const ibanByTx = new Map<string, string>(); // bankTxKey → normIban
     for (const t of txs) {
       const norm = normalizeIban(t.payerIban);
-      if (norm) ibanByTx.set(t.externalId, norm);
+      if (norm) ibanByTx.set(keyOf(t), norm);
     }
     const uniqueIbans = Array.from(new Set(ibanByTx.values()));
     if (uniqueIbans.length) {
@@ -263,23 +276,23 @@ export class BankReconciliationService {
         else byIban.set(key, [cp]);
       }
       for (const t of txs) {
-        if (!unresolved.has(t.externalId)) continue;
-        const norm = ibanByTx.get(t.externalId);
+        if (!unresolved.has(keyOf(t))) continue;
+        const norm = ibanByTx.get(keyOf(t));
         if (!norm) continue;
         const matches = byIban.get(norm) ?? [];
         if (matches.length === 1) {
           const cp = matches[0];
-          markResolved(t.externalId, {
+          markResolved(keyOf(t), {
             status: 'matched',
             counterpartyId: cp.id,
             counterpartyName: counterpartyName(cp),
-            matchType: hintMatchType(directionOf(t.externalId), cp.type),
+            matchType: hintMatchType(directionOf(keyOf(t)), cp.type),
             confidence: 1,
             reason: 'iban',
             candidates: [],
           });
         } else if (matches.length > 1) {
-          markResolved(t.externalId, {
+          markResolved(keyOf(t), {
             status: 'ambiguous',
             reason: 'iban',
             candidates: matches.map(cp => ({
@@ -294,9 +307,9 @@ export class BankReconciliationService {
     // ── (б) ЄДРПОУ ────────────────────────────────────────────────────────────
     const edrpouByTx = new Map<string, string>();
     for (const t of txs) {
-      if (!unresolved.has(t.externalId)) continue;
+      if (!unresolved.has(keyOf(t))) continue;
       const e = t.payerEdrpou?.trim();
-      if (e) edrpouByTx.set(t.externalId, e);
+      if (e) edrpouByTx.set(keyOf(t), e);
     }
     const uniqueEdrpou = Array.from(new Set(edrpouByTx.values()));
     if (uniqueEdrpou.length) {
@@ -319,22 +332,22 @@ export class BankReconciliationService {
         if (arr) arr.push(cp);
         else byEdrpou.set(key, [cp]);
       }
-      for (const [externalId, edrpou] of edrpouByTx) {
-        if (!unresolved.has(externalId)) continue;
+      for (const [key, edrpou] of edrpouByTx) {
+        if (!unresolved.has(key)) continue;
         const matches = byEdrpou.get(edrpou) ?? [];
         if (matches.length === 1) {
           const cp = matches[0];
-          markResolved(externalId, {
+          markResolved(key, {
             status: 'matched',
             counterpartyId: cp.id,
             counterpartyName: counterpartyName(cp),
-            matchType: hintMatchType(directionOf(externalId), cp.type),
+            matchType: hintMatchType(directionOf(key), cp.type),
             confidence: 0.9,
             reason: 'edrpou',
             candidates: [],
           });
         } else if (matches.length > 1) {
-          markResolved(externalId, {
+          markResolved(key, {
             status: 'ambiguous',
             reason: 'edrpou',
             candidates: matches.map(cp => ({
@@ -353,15 +366,15 @@ export class BankReconciliationService {
     const workOrderNumbers = new Set<string>();
     const purchaseOrderNumbers = new Set<string>();
     for (const t of txs) {
-      if (!unresolved.has(t.externalId)) continue;
-      if (directionOf(t.externalId) === 'OUT') {
+      if (!unresolved.has(keyOf(t))) continue;
+      if (directionOf(keyOf(t)) === 'OUT') {
         const candidates = extractDocumentNumberCandidates(t.purpose);
-        poCandidatesByTx.set(t.externalId, candidates);
+        poCandidatesByTx.set(keyOf(t), candidates);
         for (const c of candidates) purchaseOrderNumbers.add(c);
         continue;
       }
       const parsed = parsePurpose(t.purpose);
-      parsedByTx.set(t.externalId, parsed);
+      parsedByTx.set(keyOf(t), parsed);
       if (parsed.invoiceNumber) invoiceNumbers.add(parsed.invoiceNumber);
       if (parsed.workOrderNumber) workOrderNumbers.add(parsed.workOrderNumber);
     }
@@ -416,8 +429,8 @@ export class BankReconciliationService {
     const poByNumber = new Map(purchaseOrders.map(p => [p.number, p]));
 
     for (const t of txs) {
-      if (!unresolved.has(t.externalId)) continue;
-      const poCandidates = poCandidatesByTx.get(t.externalId);
+      if (!unresolved.has(keyOf(t))) continue;
+      const poCandidates = poCandidatesByTx.get(keyOf(t));
       if (poCandidates) {
         // Постачальники замовлень, чиї номери згадано в призначенні (один постачальник — один раз).
         const suppliers = new Map<string, (typeof purchaseOrders)[number]>();
@@ -428,7 +441,7 @@ export class BankReconciliationService {
         const found = Array.from(suppliers.values());
         if (found.length === 1) {
           const po = found[0];
-          markResolved(t.externalId, {
+          markResolved(keyOf(t), {
             status: 'matched',
             counterpartyId: po.supplierId,
             counterpartyName: counterpartyName(po.supplier),
@@ -438,7 +451,7 @@ export class BankReconciliationService {
             candidates: [],
           });
         } else if (found.length > 1) {
-          markResolved(t.externalId, {
+          markResolved(keyOf(t), {
             status: 'ambiguous',
             reason: 'purpose',
             candidates: found.map(po => ({
@@ -447,18 +460,18 @@ export class BankReconciliationService {
             })),
           });
         } else {
-          markResolved(t.externalId, { status: 'notFound', candidates: [] });
+          markResolved(keyOf(t), { status: 'notFound', candidates: [] });
         }
         continue;
       }
-      const parsed = parsedByTx.get(t.externalId);
+      const parsed = parsedByTx.get(keyOf(t));
       if (!parsed) {
-        markResolved(t.externalId, { status: 'notFound', candidates: [] });
+        markResolved(keyOf(t), { status: 'notFound', candidates: [] });
         continue;
       }
       const inv = parsed.invoiceNumber ? invByNumber.get(parsed.invoiceNumber) : undefined;
       if (inv?.counterpartyId) {
-        markResolved(t.externalId, {
+        markResolved(keyOf(t), {
           status: 'matched',
           counterpartyId: inv.counterpartyId,
           counterpartyName: counterpartyName(inv.counterparty),
@@ -472,7 +485,7 @@ export class BankReconciliationService {
       }
       const wo = parsed.workOrderNumber ? woByNumber.get(parsed.workOrderNumber) : undefined;
       if (wo?.counterpartyId) {
-        markResolved(t.externalId, {
+        markResolved(keyOf(t), {
           status: 'matched',
           counterpartyId: wo.counterpartyId,
           counterpartyName: counterpartyName(wo.counterparty),
@@ -483,7 +496,7 @@ export class BankReconciliationService {
         });
         continue;
       }
-      markResolved(t.externalId, { status: 'notFound', candidates: [] });
+      markResolved(keyOf(t), { status: 'notFound', candidates: [] });
     }
 
     return result;
@@ -491,7 +504,8 @@ export class BankReconciliationService {
 
   /**
    * Прев'ю імпорту виписки: авто-матч (resolveBatch) + дедуп-check проти вже наявних BankTransaction
-   * по externalId (bulk). Нічого не пише. Наявні externalId → matchStatus='duplicate'.
+   * за ключем externalId + напрям (bulk, BR-BANK-002). Нічого не пише. Наявний ключ →
+   * matchStatus='duplicate'.
    */
   async previewImport(
     orgId: string,
@@ -501,7 +515,8 @@ export class BankReconciliationService {
     const matches = await this.resolveBatch(orgId, rows);
 
     // Два запити на батч (паралельно), обидва — лише у своєму рахунку:
-    //  - дедуп: які externalId вже імпортовано (разом із видаленими — унікальний ключ їх теж тримає);
+    //  - дедуп: які externalId + напрям уже імпортовано (разом із видаленими — унікальний ключ їх
+    //    теж тримає);
     //  - BR-BANK-037: внесені ВРУЧНУ живі рядки на дати батчу — у них інший externalId
     //    (`MANUAL-…`), тож ключ ідемпотентності такий дубль не ловить.
     const externalIds = Array.from(new Set(rows.map(r => r.externalId)));
@@ -512,7 +527,7 @@ export class BankReconciliationService {
       ? await Promise.all([
           this.prisma.bankTransaction.findMany({
             where: { orgId, bankAccountId, externalId: { in: externalIds } },
-            select: { externalId: true },
+            select: { externalId: true, direction: true },
           }),
           this.prisma.bankTransaction.findMany({
             where: {
@@ -526,15 +541,16 @@ export class BankReconciliationService {
           }),
         ])
       : [[], []];
-    const existingSet = new Set(existing.map(e => e.externalId));
+    const existingSet = new Set(existing.map(e => bankTxKey(e.externalId, e.direction)));
     const manualKeys = new Set(
       manual.map(e => manualDuplicateKey(e.operationDate, e.amount, e.direction)),
     );
 
     return rows.map((r, idx) => {
-      const m = matches.get(r.externalId);
       const direction = r.direction ?? 'IN';
-      const isDuplicate = existingSet.has(r.externalId);
+      const key = bankTxKey(r.externalId, direction);
+      const m = matches.get(key);
+      const isDuplicate = existingSet.has(key);
       const matchStatus: PreviewMatchStatus = isDuplicate ? 'duplicate' : (m?.status ?? 'notFound');
       return {
         rowIndex: idx,
@@ -610,15 +626,16 @@ export class BankReconciliationService {
   }
 
   /**
-   * Застосувати імпорт виписки: валідація рахунку + createMany UNMATCHED-транзакцій зі
-   * skipDuplicates (unique externalId — ідемпотентність повторного імпорту). amountBase рахуємо
-   * по валюті рахунку на дату операції. Повертає {created, skipped}.
+   * Застосувати імпорт виписки: валідація рахунку + запис UNMATCHED-транзакцій зі skipDuplicates
+   * (унікальний ключ externalId + напрям — ідемпотентність повторного імпорту, BR-BANK-002).
+   * amountBase рахуємо по валюті рахунку на дату операції. Повертає `{created, skipped,
+   * skippedRows}` — пропущені дублі поіменно (BR-BANK-049).
    */
   async applyImport(
     orgId: string,
     dto: ApplyImportDto,
     source: BankTransactionSource = 'FILE_IMPORT',
-  ): Promise<{ created: number; skipped: number }> {
+  ): Promise<ApplyImportResultDto> {
     const bankAccount = await this.prisma.bankAccount.findFirst({
       where: { id: dto.bankAccountId, orgId, deletedAt: null },
       select: { id: true, currencyId: true, ibanUA: true },
@@ -673,18 +690,49 @@ export class BankReconciliationService {
       }),
     );
 
-    const created = await this.prisma.$transaction(
-      async tx => {
-        const res = await tx.bankTransaction.createMany({
-          data: prepared,
-          skipDuplicates: true, // unique (orgId, bankAccountId, externalId) — ідемпотентність
-        });
-        return res.count;
-      },
-      { timeout: TRANSACTION_TIMEOUT_MS },
-    );
+    // BR-BANK-049: повтор ключа в самому файлі — дубль першого входження, у запис не йде.
+    const seen = new Set<string>();
+    const unique: typeof prepared = [];
+    const repeated = new Set<number>();
+    prepared.forEach((row, idx) => {
+      const key = bankTxKey(row.externalId, row.direction);
+      if (seen.has(key)) repeated.add(idx);
+      else {
+        seen.add(key);
+        unique.push(row);
+      }
+    });
 
-    return { created, skipped: dto.rows.length - created };
+    // Ключ, що вже є в рахунку (зокрема серед видалених), відкидає ON CONFLICT DO NOTHING;
+    // які саме рядки записано — каже RETURNING, тож пропущені відомі поіменно навіть при гонці
+    // двох імпортів того самого файла.
+    const inserted = unique.length
+      ? await this.prisma.$transaction(
+          tx =>
+            tx.bankTransaction.createManyAndReturn({
+              data: unique,
+              skipDuplicates: true,
+              select: { externalId: true, direction: true },
+            }),
+          { timeout: TRANSACTION_TIMEOUT_MS },
+        )
+      : [];
+    const insertedKeys = new Set(inserted.map(r => bankTxKey(r.externalId, r.direction)));
+
+    const skippedRows: SkippedImportRowDto[] = [];
+    prepared.forEach((row, idx) => {
+      if (!repeated.has(idx) && insertedKeys.has(bankTxKey(row.externalId, row.direction))) return;
+      skippedRows.push({
+        externalId: row.externalId,
+        operationDate: ymdOf(row.operationDate),
+        amount: row.amount,
+        direction: row.direction,
+        payerName: row.payerName,
+        purpose: row.purpose,
+      });
+    });
+
+    return { created: inserted.length, skipped: skippedRows.length, skippedRows };
   }
 
   /** Список банк-транзакцій (пагінація, фільтр статусу). orderBy operationDate desc. */

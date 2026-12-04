@@ -10031,9 +10031,23 @@ export interface components {
             purpose?: string;
             rawData?: Record<string, never>;
         };
+        SkippedImportRowDto: {
+            externalId: string;
+            /** @description Дата операції, YYYY-MM-DD */
+            operationDate: string;
+            /** @description Завжди додатна; напрям — у `direction` */
+            amount: number;
+            /** @enum {string} */
+            direction: "IN" | "OUT";
+            payerName: string | null;
+            purpose: string | null;
+        };
         ApplyImportResultDto: {
             created: number;
+            /** @description Кількість пропущених дублів = skippedRows.length */
             skipped: number;
+            /** @description BR-BANK-049: рядки, не заведені як дубль — ключ (externalId + напрям) уже є в рахунку (зокрема серед видалених) або повторюється у файлі */
+            skippedRows: components["schemas"]["SkippedImportRowDto"][];
         };
         BankTransactionResponseDto: {
             id: string;

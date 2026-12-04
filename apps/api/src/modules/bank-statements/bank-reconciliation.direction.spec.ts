@@ -75,7 +75,7 @@ describe('BankReconciliationService.applyImport — напрям рядка і �
       ],
     });
 
-    expect(res).toEqual({ created: 3, skipped: 0 });
+    expect(res).toEqual({ created: 3, skipped: 0, skippedRows: [] });
     const stored = Object.fromEntries(
       w.db
         .rows('bankTransaction')

@@ -290,13 +290,21 @@
       "apply": "Імпортувати ({{count}})",
       "empty": "Немає рядків для імпорту",
       "manualDuplicate": "Схоже на платіж, внесений вручну",
-      "manualDuplicateSummary": "Рядків, схожих на платежі, внесені вручну: {{count}}. Перевірте їх, щоб не задвоїти платежі."
+      "manualDuplicateSummary": "Рядків, схожих на платежі, внесені вручну: {{count}}. Перевірте їх, щоб не задвоїти платежі.",
+      "duplicateSummary": "Уже імпортовано рядків: {{count}} — їх буде пропущено"
     },
     "result": {
       "title": "Готово",
       "created": "Створено: {{count}}",
-      "skipped": "Пропущено (дублікати): {{count}}",
-      "close": "Закрити"
+      "skipped_one": "Пропущено {{count}} дубль",
+      "skipped_few": "Пропущено {{count}} дублі",
+      "skipped_many": "Пропущено {{count}} дублів",
+      "skipped_other": "Пропущено {{count}} дублів",
+      "close": "Закрити",
+      "showSkipped": "Показати пропущені",
+      "hideSkipped": "Сховати пропущені",
+      "counterpartyOrPurpose": "Контрагент / призначення",
+      "externalId": "ID у банку"
     },
     "error": {
       "noFile": "Оберіть файл виписки",

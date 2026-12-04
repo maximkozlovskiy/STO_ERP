@@ -1,6 +1,12 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import type { Job } from 'bullmq';
+import { Logger } from '@nestjs/common';
 import { BankStatementPullProcessor } from './bank-statement-pull.processor';
+import { bankTxKey } from './bank-reconciliation.service';
+
+/** Мапа авто-матчу як її віддає resolveBatch: ключ — externalId + напрям (BR-BANK-002). */
+const inMap = (entries: Array<[string, unknown]>) =>
+  new Map(entries.map(([id, m]) => [bankTxKey(id, 'IN'), m]));
 
 /**
  * BankStatementPullProcessor — auto-pull Privat24 виписки. Доводимо: обробляються лише
@@ -134,6 +140,21 @@ describe('BankStatementPullProcessor', () => {
     expect(reconciliation.applyImport).not.toHaveBeenCalled();
   });
 
+  // guards: BR-BANK-049
+  it('пропущені дублі імпорту записуються в журнал тією самою кількістю', async () => {
+    providerImpl.fetchStatements.mockResolvedValue([rawTx('r1'), rawTx('r2'), rawTx('r3')]);
+    reconciliation.applyImport.mockResolvedValue({ created: 1, skipped: 2, skippedRows: [] });
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    try {
+      await processor.process(makeJob({ orgId: ORG }));
+      expect(log.mock.calls.map(c => String(c[0]))).toContainEqual(
+        expect.stringMatching(/заведено 1, пропущено дублів 2/),
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('applyImport викликається з source=PRIVAT24_API', async () => {
     providerImpl.fetchStatements.mockResolvedValue([rawTx('r1')]);
     await processor.process(makeJob({ orgId: ORG }));
@@ -151,7 +172,7 @@ describe('BankStatementPullProcessor', () => {
   it('авто-матч: confidence===1 → matchTransaction; confidence<1 → пропуск', async () => {
     providerImpl.fetchStatements.mockResolvedValue([rawTx('sure'), rawTx('weak')]);
     reconciliation.resolveBatch.mockResolvedValue(
-      new Map([
+      inMap([
         [
           'sure',
           { status: 'matched', confidence: 1, counterpartyId: 'cp-1', matchType: 'SERVICE' },
@@ -178,7 +199,7 @@ describe('BankStatementPullProcessor', () => {
     providerImpl.fetchStatements.mockResolvedValue([rawTx('done'), rawTx('fresh')]);
     const sure = { status: 'matched', confidence: 1, counterpartyId: 'cp-1', matchType: 'SERVICE' };
     reconciliation.resolveBatch.mockResolvedValue(
-      new Map([
+      inMap([
         ['done', sure],
         ['fresh', sure],
       ]),
@@ -200,7 +221,7 @@ describe('BankStatementPullProcessor', () => {
   it('авто-матч: помилка matchTransaction не валить pull (log-and-continue)', async () => {
     providerImpl.fetchStatements.mockResolvedValue([rawTx('sure')]);
     reconciliation.resolveBatch.mockResolvedValue(
-      new Map([
+      inMap([
         [
           'sure',
           { status: 'matched', confidence: 1, counterpartyId: 'cp-1', matchType: 'SERVICE' },
@@ -245,7 +266,7 @@ describe('BankStatementPullProcessor', () => {
       return Promise.resolve(undefined);
     });
     reconciliation.resolveBatch.mockResolvedValue(
-      new Map([
+      inMap([
         [
           'dup-1',
           { status: 'matched', confidence: 1, counterpartyId: 'cp-1', matchType: 'SERVICE' },
@@ -268,7 +289,7 @@ describe('BankStatementPullProcessor', () => {
   it('авто-матч НЕ спрацьовує на ambiguous/notFound (confidence undefined) — гроші лишаються у staging', async () => {
     providerImpl.fetchStatements.mockResolvedValue([rawTx('amb'), rawTx('nf')]);
     reconciliation.resolveBatch.mockResolvedValue(
-      new Map([
+      inMap([
         [
           'amb',
           { status: 'ambiguous', candidates: [{ counterpartyId: 'a' }, { counterpartyId: 'b' }] },
@@ -284,7 +305,7 @@ describe('BankStatementPullProcessor', () => {
   it('авто-матч edrpou confidence 0.9 (matched, але <1) → НЕ авто-матчиться', async () => {
     providerImpl.fetchStatements.mockResolvedValue([rawTx('edr')]);
     reconciliation.resolveBatch.mockResolvedValue(
-      new Map([
+      inMap([
         [
           'edr',
           { status: 'matched', confidence: 0.9, counterpartyId: 'cp-9', matchType: 'SERVICE' },
@@ -299,7 +320,7 @@ describe('BankStatementPullProcessor', () => {
   it('confidence===1 але counterpartyId відсутній → НЕ матчиться (guard проти битого MatchResult)', async () => {
     providerImpl.fetchStatements.mockResolvedValue([rawTx('nocp')]);
     reconciliation.resolveBatch.mockResolvedValue(
-      new Map([['nocp', { status: 'matched', confidence: 1, matchType: 'SERVICE' }]]),
+      inMap([['nocp', { status: 'matched', confidence: 1, matchType: 'SERVICE' }]]),
     );
     await processor.process(makeJob({ orgId: ORG }));
     expect(reconciliation.matchTransaction).not.toHaveBeenCalled();
@@ -455,7 +476,7 @@ describe('BankStatementPullProcessor', () => {
   // guards: BR-BANK-022
   it('OUT-рядок з упевненим збігом (confidence 1) сам НЕ розноситься — ні match, ні reconcile', async () => {
     providerImpl.fetchStatements.mockResolvedValue([rawTx('out-sure', { direction: 'OUT' })]);
-    reconciliation.resolveBatch.mockResolvedValue(new Map([['out-sure', sure('cp-1')]]));
+    reconciliation.resolveBatch.mockResolvedValue(inMap([['out-sure', sure('cp-1')]]));
     stage([{ id: 'tx-out', externalId: 'out-sure', direction: 'OUT' }]);
 
     await processor.process(makeJob({ orgId: ORG }));
@@ -472,7 +493,7 @@ describe('BankStatementPullProcessor', () => {
   it('OUT-рядок з підказкою SUPPLIER_PAYMENT і confidence 1 теж лишається нерознесеним', async () => {
     providerImpl.fetchStatements.mockResolvedValue([rawTx('out-sup', { direction: 'OUT' })]);
     reconciliation.resolveBatch.mockResolvedValue(
-      new Map([['out-sup', { ...sure('cp-sup'), matchType: 'SUPPLIER_PAYMENT' }]]),
+      inMap([['out-sup', { ...sure('cp-sup'), matchType: 'SUPPLIER_PAYMENT' }]]),
     );
     stage([{ id: 'tx-out', externalId: 'out-sup', direction: 'OUT' }]);
 
@@ -489,7 +510,7 @@ describe('BankStatementPullProcessor', () => {
       rawTx('in-sure', { direction: 'IN' }),
     ]);
     reconciliation.resolveBatch.mockResolvedValue(
-      new Map([
+      inMap([
         ['out-sure', sure('cp-1')],
         ['in-sure', sure('cp-1')],
       ]),

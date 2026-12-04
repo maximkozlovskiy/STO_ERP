@@ -14,11 +14,9 @@ describe('BankReconciliationService.applyImport — ідемпотентніст
   async function setupApply() {
     const prisma = makePrisma();
     prisma.bankAccount.findFirst.mockResolvedValue({ id: 'ba-1', currencyId: 'cur-1' });
-    const createMany = vi
-      .fn()
-      .mockImplementation((args: { data: unknown[] }) => ({ count: args.data.length }));
+    const createMany = vi.fn().mockImplementation((args: { data: unknown[] }) => args.data);
     prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
-      fn({ bankTransaction: { createMany } }),
+      fn({ bankTransaction: { createManyAndReturn: createMany } }),
     );
     const payments = makePayments();
     const service = await build(prisma, makeExchange(), payments);
@@ -96,7 +94,7 @@ describe('BankReconciliationService.applyImport — межа amountBase (BR-BANK
     prisma.bankAccount.findFirst.mockResolvedValue({ id: 'ba-1', currencyId: 'cur-usd' });
     const createMany = vi.fn();
     prisma.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) =>
-      fn({ bankTransaction: { createMany } }),
+      fn({ bankTransaction: { createMany, createManyAndReturn: createMany } }),
     );
     const exchange = makeExchange();
     exchange.resolveBaseConversion.mockImplementation(

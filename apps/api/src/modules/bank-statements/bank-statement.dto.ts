@@ -251,9 +251,27 @@ export class ApplyImportDto {
   rows!: ApplyRowDto[];
 }
 
+/** Рядок імпорту, не заведений як дубль (BR-BANK-049). */
+export class SkippedImportRowDto {
+  @ApiProperty() externalId!: string;
+  @ApiProperty({ description: 'Дата операції, YYYY-MM-DD' }) operationDate!: string;
+  @ApiProperty({ description: 'Завжди додатна; напрям — у `direction`' }) amount!: number;
+  @ApiProperty({ enum: BankTransactionDirection }) direction!: BankTransactionDirection;
+  @ApiProperty({ type: String, nullable: true }) payerName!: string | null;
+  @ApiProperty({ type: String, nullable: true }) purpose!: string | null;
+}
+
 export class ApplyImportResultDto {
   @ApiProperty() created!: number;
-  @ApiProperty() skipped!: number;
+  @ApiProperty({ description: 'Кількість пропущених дублів = skippedRows.length' })
+  skipped!: number;
+  @ApiProperty({
+    type: [SkippedImportRowDto],
+    description:
+      'BR-BANK-049: рядки, не заведені як дубль — ключ (externalId + напрям) уже є в рахунку ' +
+      '(зокрема серед видалених) або повторюється у файлі',
+  })
+  skippedRows!: SkippedImportRowDto[];
 }
 
 // ─── Match / Ignore ───────────────────────────────────────────────────────────
