@@ -19,11 +19,13 @@
 
 ## UI (Web)
 
-| Що                               | Файл                                                                  |
-| -------------------------------- | --------------------------------------------------------------------- |
-| Сторінка                         | `apps/web/src/app/(app)/dashboard/page.tsx`                           |
-| Опитування `summary`             | `apps/web/src/hooks/useDashboardStream.ts`                            |
-| Списки й рольова матриця читання | `apps/web/src/hooks/api/useDashboardData.ts` (`DASHBOARD_READ_ROLES`) |
+| Що                               | Файл                                                                                         |
+| -------------------------------- | -------------------------------------------------------------------------------------------- |
+| Сторінка                         | `apps/web/src/app/(app)/dashboard/page.tsx`                                                  |
+| Опитування `summary`             | `apps/web/src/hooks/useDashboardStream.ts`                                                   |
+| Списки й рольова матриця читання | `apps/web/src/hooks/api/useDashboardData.ts` (`DASHBOARD_READ_ROLES`)                        |
+| Рядки сум за валютами на картці  | `apps/web/src/components/ui/card.tsx` (`KpiCard.lines`)                                      |
+| Тести сторінки                   | `apps/web/src/app/(app)/dashboard/__tests__/DashboardPage.roles.test.tsx`, `.links.test.tsx` |
 
 ---
 
@@ -50,8 +52,8 @@
 
 **Маршрути UI:** `/dashboard`
 
-| Аспект                                                           | Файл                        | Кейсів |
-| ---------------------------------------------------------------- | --------------------------- | ------ |
-| `summary`: підзапити, timeout і `null`, кеш, київська «сьогодні» | `dashboard.service.spec.ts` | 24     |
+| Аспект                                                                                                                                                     | Файл                        | Кейсів |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ------ |
+| `summary`: підзапити, timeout і `null`, кеш, київська «сьогодні»; «Очікують», «завершено сьогодні», суми неоплачених за валютами й роль (BR-DASH-001..003) | `dashboard.service.spec.ts` | 38     |
 
 Разом api: **24** кейси (цифри з `vitest --reporter=json`, не з grep).

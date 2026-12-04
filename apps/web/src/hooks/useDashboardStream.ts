@@ -3,15 +3,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth';
+import type { ApiSchema } from '@sto/shared';
 
-/** `null` у полі — підзапит сервера не встиг або впав: показника немає (картка — запасне або «—»). */
-export interface DashboardSummary {
-  activeWo: number | null;
-  todayRevenue: number | null;
-  pendingInvoices: number | null;
-  lowStockCount: number | null;
-  timestamp: string;
-}
+/**
+ * Знімок `GET /dashboard/summary` (згенерований тип). `null` у полі — підзапит сервера не встиг або
+ * впав: показника немає, картка — «—»; `unpaidByCurrency` = `null` ще й для ролі, що не читає
+ * рахунки (BR-DASH-003).
+ */
+export type DashboardSummary = ApiSchema<'DashboardSummaryDto'>;
 
 // Replaced SSE (EventSource long-lived connection) with React Query polling.
 // SSE required a slow TCP handshake + custom token-in-querystring auth workaround.

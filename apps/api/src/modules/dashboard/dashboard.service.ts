@@ -1,21 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { SettlementTransactionType } from '@prisma/client';
+import type { Prisma, SettlementTransactionType, WorkOrderStatus } from '@prisma/client';
+import { WO_EDITABLE_STATUSES } from '@sto/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { money, moneyFromDecimal } from '../../common/utils/money';
 import { CacheService } from '../../redis/cache.service';
 import { normalizeKyivDateRange, kyivYmd } from '../../common/utils/kyiv-date';
-
-/**
- * `null` у полі — підзапит не встиг (тайм-аут) або впав: показника немає, а не «0». Web тоді бере
- * запасне значення зі своїх списків або показує «—» (TECH-DEBT §8 «Оплата наряду й рахунку» п. 5).
- */
-interface DashboardSummary {
-  activeWo: number | null;
-  todayRevenue: number | null;
-  pendingInvoices: number | null;
-  lowStockCount: number | null;
-  timestamp: string;
-}
+import type { DashboardSummaryDto, UnpaidByCurrencyDto } from './dashboard.dto';
 
 // Dashboard is polled every 30s via SSE — cache for 25s so each SSE tick
 // returns fresh data but we never hit the DB more than once per interval.
@@ -39,6 +29,23 @@ const REVENUE_TYPES = Object.keys(REVENUE_SIGN) as SettlementTransactionType[];
 // pool starvation один запит не повинен блокувати SSE tick. Timeout повертає null,
 // поле у відповіді теж null (не 0); основний контракт getSummary() ніколи не кидає exception.
 const SUBQUERY_TIMEOUT_MS = 8_000;
+
+/** BR-DASH-001: «Очікують» — редаговані статуси наряду (одне джерело з FSM). */
+const WAITING_WO_STATUSES = WO_EDITABLE_STATUSES as readonly WorkOrderStatus[];
+
+/**
+ * BR-DASH-003: суми неоплачених бачать ролі, що читають рахунки — дзеркало `@Roles` на
+ * `GET /invoices` (і web `DASHBOARD_READ_ROLES.invoices`).
+ */
+const INVOICE_READ_ROLES: ReadonlySet<string> = new Set([
+  'OWNER',
+  'ADMIN',
+  'ACCOUNTANT',
+  'RECEPTIONIST',
+]);
+
+/** Рахунки «до сплати» — і для кількості, і для сум за валютами (BR-DASH-002). */
+const PENDING_INVOICE_STATUSES = ['DRAFT', 'SENT', 'PARTIALLY_PAID', 'OVERDUE'] as const;
 
 @Injectable()
 export class DashboardService {
@@ -67,146 +74,199 @@ export class DashboardService {
   }
 
   /**
-   * Отримати поточний стан дашборду для організації.
-   * Повертає: активні наряди, виручку сьогодні, очікуючі рахунки, низькі залишки.
+   * Знімок дашборду організації. Кеш спільний для org (25 с), а суми неоплачених для ролі без
+   * читання рахунків прибираються вже з готового знімка (BR-DASH-003).
    */
-  async getSummary(orgId: string): Promise<DashboardSummary> {
+  async getSummary(orgId: string, role: string): Promise<DashboardSummaryDto> {
     const cacheKey = `dashboard:summary:${orgId}`;
-    const cached = await this.cache.get<DashboardSummary>(cacheKey);
-    if (cached) return cached;
+    const cached = await this.cache.get<DashboardSummaryDto>(cacheKey);
+    const summary = cached ?? (await this.compute(orgId, cacheKey));
+    return INVOICE_READ_ROLES.has(role) ? summary : { ...summary, unpaidByCurrency: null };
+  }
+
+  private async compute(orgId: string, cacheKey: string): Promise<DashboardSummaryDto> {
     const now = new Date();
     // «Сьогодні» = Kyiv-доба (не server-local). На UTC-контейнері `new Date(y,m,d)` дало б
     // UTC-північ → виручка зсунута на TZ-offset і не збігалася б зі звітами (усі на Kyiv).
     const todayKyiv = kyivYmd(now);
     const today = normalizeKyivDateRange(todayKyiv, todayKyiv);
+    const pendingInvoice: Prisma.InvoiceWhereInput = {
+      orgId,
+      deletedAt: null,
+      // PARTIALLY_PAID — теж «до сплати»: залишок рахунку ще не погашено (Bug #854).
+      status: { in: [...PENDING_INVOICE_STATUSES] },
+      // До сплати лишається щось: чернетка, повністю віддзеркалена з оплаченого наряду
+      // (paidAmount = amount), боргу не має (TECH-DEBT §10 п. 18).
+      paidAmount: { lt: this.prisma.invoice.fields.amount },
+    };
 
     // Кожен sub-query обгорнутий у withTimeout: 8s ceiling — slow Postgres або
     // connection-pool starvation не повинен зривати SSE tick. Timeout → null,
     // поле стане null. Promise.allSettled поверх — додатковий захист від exceptions.
-    const [activeWoCount, todayRevenueData, pendingInvoiceCount, lowStockCount] =
-      await Promise.allSettled([
-        this.withTimeout(
-          this.prisma.workOrder.count({
-            where: {
-              orgId,
-              deletedAt: null,
-              status: { in: ['IN_PROGRESS', 'ON_HOLD'] },
-            },
-          }),
-          SUBQUERY_TIMEOUT_MS,
-        ),
+    const [
+      activeWoCount,
+      waitingWoCount,
+      completedTodayCount,
+      todayRevenueData,
+      pendingInvoiceCount,
+      unpaidData,
+      lowStockCount,
+    ] = await Promise.allSettled([
+      this.withTimeout(
+        this.prisma.workOrder.count({
+          where: { orgId, deletedAt: null, status: { in: ['IN_PROGRESS', 'ON_HOLD'] } },
+        }),
+        SUBQUERY_TIMEOUT_MS,
+      ),
 
-        // BR-PAY-030: проводки виручки за київську добу (журнал лише дописується — без deletedAt),
-        // сума в базовій валюті за типом; знак — REVENUE_SIGN.
-        this.withTimeout(
-          this.prisma.settlementTransaction.groupBy({
-            by: ['type'],
-            where: {
-              orgId,
-              type: { in: REVENUE_TYPES },
-              createdAt: { gte: today.fromDate, lte: today.toDate },
-            },
-            _sum: { amountBase: true },
-          }),
-          SUBQUERY_TIMEOUT_MS,
-        ),
+      // BR-DASH-001: «Очікують» — сервер, а не перші 200 записів списку.
+      this.withTimeout(
+        this.prisma.workOrder.count({
+          where: { orgId, deletedAt: null, status: { in: [...WAITING_WO_STATUSES] } },
+        }),
+        SUBQUERY_TIMEOUT_MS,
+      ),
 
-        this.withTimeout(
-          this.prisma.invoice.count({
-            where: {
-              orgId,
-              deletedAt: null,
-              // PARTIALLY_PAID — теж «до сплати»: залишок рахунку ще не погашено (Bug #854).
-              status: { in: ['DRAFT', 'SENT', 'PARTIALLY_PAID', 'OVERDUE'] },
-              // До сплати лишається щось: чернетка, повністю віддзеркалена з оплаченого наряду
-              // (paidAmount = amount), боргу не має (TECH-DEBT §10 п. 18).
-              paidAmount: { lt: this.prisma.invoice.fields.amount },
-            },
-          }),
-          SUBQUERY_TIMEOUT_MS,
-        ),
+      // BR-DASH-001: «завершено сьогодні» — completedAt у київській добі, скасовані не рахуються.
+      this.withTimeout(
+        this.prisma.workOrder.count({
+          where: {
+            orgId,
+            deletedAt: null,
+            status: { not: 'CANCELLED' },
+            completedAt: { gte: today.fromDate, lte: today.toDate },
+          },
+        }),
+        SUBQUERY_TIMEOUT_MS,
+      ),
 
-        // Низькі залишки: StockItem де `quantity <= minStock` (per-warehouse minStock).
-        // Raw COUNT via $queryRaw: Prisma does not support cross-field comparison in where
-        // (quantity <= minStock), so we use SQL directly. Aligned with /stock-items/low endpoint.
-        // Schema has no @map → Postgres columns are camelCase → double-quotes required.
-        this.withTimeout(
-          this.prisma.$queryRaw<Array<{ count: bigint }>>`
-            SELECT COUNT(*)::bigint AS count
-            FROM stock_items si
-            JOIN goods g ON g.id = si."goodId"
-            JOIN warehouses w ON w.id = si."warehouseId"
-            WHERE si."orgId" = ${orgId}::uuid
-              AND si."deletedAt" IS NULL
-              AND g."deletedAt" IS NULL
-              AND w."deletedAt" IS NULL
-              AND si."minStock" IS NOT NULL
-              AND si.quantity <= si."minStock"
-          `,
-          SUBQUERY_TIMEOUT_MS,
-        ),
-      ]);
+      // BR-PAY-030: проводки виручки за київську добу (журнал лише дописується — без deletedAt),
+      // сума в базовій валюті за типом; знак — REVENUE_SIGN.
+      this.withTimeout(
+        this.prisma.settlementTransaction.groupBy({
+          by: ['type'],
+          where: {
+            orgId,
+            type: { in: REVENUE_TYPES },
+            createdAt: { gte: today.fromDate, lte: today.toDate },
+          },
+          _sum: { amountBase: true },
+        }),
+        SUBQUERY_TIMEOUT_MS,
+      ),
 
-    if (activeWoCount.status === 'rejected')
-      this.logger.warn(`activeWo failed: ${activeWoCount.reason}`);
-    else if (activeWoCount.value === null)
-      this.logger.warn(`activeWo timeout (${SUBQUERY_TIMEOUT_MS}ms)`);
-    if (todayRevenueData.status === 'rejected')
-      this.logger.warn(`todayRevenue failed: ${todayRevenueData.reason}`);
-    else if (todayRevenueData.value === null)
-      this.logger.warn(`todayRevenue timeout (${SUBQUERY_TIMEOUT_MS}ms)`);
-    if (pendingInvoiceCount.status === 'rejected')
-      this.logger.warn(`pendingInvoices failed: ${pendingInvoiceCount.reason}`);
-    else if (pendingInvoiceCount.value === null)
-      this.logger.warn(`pendingInvoices timeout (${SUBQUERY_TIMEOUT_MS}ms)`);
-    if (lowStockCount.status === 'rejected')
-      this.logger.warn(`lowStock failed: ${lowStockCount.reason}`);
-    else if (lowStockCount.value === null)
-      this.logger.warn(`lowStock timeout (${SUBQUERY_TIMEOUT_MS}ms)`);
+      this.withTimeout(this.prisma.invoice.count({ where: pendingInvoice }), SUBQUERY_TIMEOUT_MS),
 
-    const activeWo =
-      activeWoCount.status === 'fulfilled' && activeWoCount.value !== null
-        ? activeWoCount.value
-        : null;
+      this.withTimeout(this.unpaidByCurrency(orgId, pendingInvoice), SUBQUERY_TIMEOUT_MS),
+
+      // Низькі залишки: StockItem де `quantity <= minStock` (per-warehouse minStock).
+      // Raw COUNT via $queryRaw: Prisma does not support cross-field comparison in where
+      // (quantity <= minStock), so we use SQL directly. Aligned with /stock-items/low endpoint.
+      // Schema has no @map → Postgres columns are camelCase → double-quotes required.
+      this.withTimeout(
+        this.prisma.$queryRaw<Array<{ count: bigint }>>`
+          SELECT COUNT(*)::bigint AS count
+          FROM stock_items si
+          JOIN goods g ON g.id = si."goodId"
+          JOIN warehouses w ON w.id = si."warehouseId"
+          WHERE si."orgId" = ${orgId}::uuid
+            AND si."deletedAt" IS NULL
+            AND g."deletedAt" IS NULL
+            AND w."deletedAt" IS NULL
+            AND si."minStock" IS NOT NULL
+            AND si.quantity <= si."minStock"
+        `,
+        SUBQUERY_TIMEOUT_MS,
+      ),
+    ]);
+
+    const activeWo = this.settled('activeWo', activeWoCount);
+    const waitingWo = this.settled('waitingWo', waitingWoCount);
+    const completedTodayWo = this.settled('completedTodayWo', completedTodayCount);
+    const revenueGroups = this.settled('todayRevenue', todayRevenueData);
+    const pendingInvoices = this.settled('pendingInvoices', pendingInvoiceCount);
+    const unpaidByCurrency = this.settled('unpaidByCurrency', unpaidData);
+    const lowStockRows = this.settled('lowStock', lowStockCount);
 
     // `amountBase` — Prisma.Decimal; порожня група (проводок не було) — 0, а не відмова підзапиту.
     const todayRevenue =
-      todayRevenueData.status === 'fulfilled' && todayRevenueData.value !== null
-        ? money(
-            todayRevenueData.value.reduce(
+      revenueGroups === null
+        ? null
+        : money(
+            revenueGroups.reduce(
               (sum, g) =>
                 sum + (REVENUE_SIGN[g.type] ?? 0) * moneyFromDecimal(g._sum.amountBase ?? null),
               0,
             ),
-          )
-        : null;
-
-    const pendingInvoices =
-      pendingInvoiceCount.status === 'fulfilled' && pendingInvoiceCount.value !== null
-        ? pendingInvoiceCount.value
-        : null;
+          );
 
     // `$queryRaw` returns Array<{ count: bigint }>; extract the single row.
     // `Number(bigint)` is safe — low-stock counts are far below 2^53.
     const lowStock =
-      lowStockCount.status === 'fulfilled' && lowStockCount.value !== null
-        ? lowStockCount.value.length > 0
-          ? Number(lowStockCount.value[0].count)
-          : 0
-        : null;
+      lowStockRows === null ? null : lowStockRows.length > 0 ? Number(lowStockRows[0].count) : 0;
 
-    const result: DashboardSummary = {
+    const result: DashboardSummaryDto = {
       activeWo,
+      waitingWo,
+      completedTodayWo,
       todayRevenue,
       pendingInvoices,
+      unpaidByCurrency,
       lowStockCount: lowStock,
       timestamp: now.toISOString(),
     };
     // Деградований знімок (хоч одне поле null) не кешуємо: інакше «—» трималось би весь TTL, хоча
     // наступне опитування могло б уже дати число.
-    const degraded =
-      activeWo === null || todayRevenue === null || pendingInvoices === null || lowStock === null;
+    const degraded = Object.values(result).some(v => v === null);
     if (!degraded) await this.cache.set(cacheKey, result, DASHBOARD_TTL);
     return result;
+  }
+
+  /** Значення підзапиту або `null` (впав чи не встиг) — з попередженням у журналі. */
+  private settled<T>(name: string, r: PromiseSettledResult<T | null>): T | null {
+    if (r.status === 'rejected') {
+      this.logger.warn(`${name} failed: ${r.reason}`);
+      return null;
+    }
+    if (r.value === null) this.logger.warn(`${name} timeout (${SUBQUERY_TIMEOUT_MS}ms)`);
+    return r.value;
+  }
+
+  /**
+   * BR-DASH-002: залишок до сплати за кожною валютою окремо — суми різних валют не додаються.
+   * Базова валюта (`OrganisationSettings.currency`) першою, далі за кодом.
+   */
+  private async unpaidByCurrency(
+    orgId: string,
+    where: Prisma.InvoiceWhereInput,
+  ): Promise<UnpaidByCurrencyDto[]> {
+    const [groups, settings] = await Promise.all([
+      this.prisma.invoice.groupBy({
+        by: ['currencyId'],
+        where,
+        _sum: { amount: true, paidAmount: true },
+        _count: { _all: true },
+      }),
+      this.prisma.organisationSettings.findFirst({ where: { orgId }, select: { currency: true } }),
+    ]);
+    if (groups.length === 0) return [];
+    // Видалена валюта теж підписує свої рахунки — без фільтра deletedAt (набір id — з рахунків).
+    const currencies = await this.prisma.currency.findMany({
+      where: { orgId, id: { in: groups.map(g => g.currencyId) } },
+      select: { id: true, code: true },
+    });
+    const codeById = new Map(currencies.map(c => [c.id, c.code]));
+    const base = settings?.currency ?? null;
+    return groups
+      .map(g => ({
+        currencyCode: codeById.get(g.currencyId) ?? '—',
+        amount: money(moneyFromDecimal(g._sum.amount) - moneyFromDecimal(g._sum.paidAmount)),
+        count: g._count._all,
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.currencyCode === base) - Number(a.currencyCode === base) ||
+          a.currencyCode.localeCompare(b.currencyCode),
+      );
   }
 }

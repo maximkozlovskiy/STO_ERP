@@ -1,7 +1,7 @@
 // Bug #879: дашборд механіка й приймальні показував банер помилки й «Немає даних», бо слав запити
 // до списків, які їхня роль не читає (403 → isError, kpi = null). Тепер запити — лише дозволені,
 // показники без доступу — «—», а картки показників рендеряться.
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, it, expect, describe, beforeEach } from 'vitest';
 import { kyivToday } from '@/lib/format';
@@ -12,6 +12,17 @@ vi.mock('@/lib/auth', () => ({
   useAuth: () => ({ employee: { id: 'e1', role, firstName: 'Тест' } }),
 }));
 let streamData: Record<string, unknown> | null = null;
+/** Повний знімок `GET /dashboard/summary` без збоїв; кейс перекриває потрібні поля. */
+const summary = () => ({
+  activeWo: 0,
+  waitingWo: 0,
+  completedTodayWo: 0,
+  todayRevenue: 0,
+  pendingInvoices: 0,
+  unpaidByCurrency: [] as unknown[],
+  lowStockCount: 0,
+  timestamp: 'x',
+});
 vi.mock('@/hooks/useDashboardStream', () => ({
   useDashboardStream: () => ({ data: streamData, isLive: false }),
 }));
@@ -225,27 +236,77 @@ describe('Дашборд — показники (TECH-DEBT §8, §10 п. 26)', (
     );
   });
 
-  it('«завершено сьогодні» не рахує наряд, скасований після завершення', async () => {
+  // guards: BR-DASH-001
+  it('«Очікують» і «завершено сьогодні» — числа сервера, не з перших 200 записів списку', async () => {
     const now = new Date().toISOString();
     orders = [
+      { status: 'DRAFT', completedAt: null },
       { status: 'COMPLETED', completedAt: now },
-      { status: 'CANCELLED', completedAt: now },
+      { status: 'COMPLETED', completedAt: now },
     ];
+    streamData = { ...summary(), waitingWo: 42, completedTodayWo: 7 };
     renderPage();
     expect(await screen.findByText('В роботі')).toBeInTheDocument();
-    expect(kpi('В роботі').trend).toBe('↑ 1 завершено сьогодні');
+    expect(kpi('Очікують').value).toBe('42');
+    expect(kpi('В роботі').trend).toBe('↑ 7 завершено сьогодні');
   });
 
-  it('запасний шлях: усі неоплачені статуси; сума — залишки, без повністю віддзеркалених', async () => {
+  // guards: BR-DASH-001
+  it('підзапит не встиг (null) чи знімка ще немає → «—», а не підрахунок списку', async () => {
+    orders = [
+      { status: 'DRAFT', completedAt: null },
+      { status: 'COMPLETED', completedAt: new Date().toISOString() },
+    ];
+    streamData = { ...summary(), waitingWo: null, completedTodayWo: null };
+    renderPage();
+    expect(await screen.findByText('В роботі')).toBeInTheDocument();
+    expect(kpi('Очікують').value).toBe('—');
+    expect(kpi('В роботі').trend).toBe('— завершено сьогодні');
+  });
+
+  // guards: BR-DASH-002
+  it('«Несплачені рахунки»: рядок на валюту з сервера, суми різних валют не додаються', async () => {
+    invoices = [{ amount: 999_999 }];
+    streamData = {
+      ...summary(),
+      pendingInvoices: 3,
+      unpaidByCurrency: [
+        { currencyCode: 'UAH', amount: 12_500, count: 2 },
+        { currencyCode: 'USD', amount: 300, count: 1 },
+      ],
+    };
+    renderPage();
+    expect(await screen.findByText('Несплачені рахунки')).toBeInTheDocument();
+    expect(kpi('Несплачені рахунки').value).toBe('3');
+    const lines = within(screen.getByTestId('kpi-lines')).getAllByText(/./);
+    expect(lines.map(l => l.textContent?.replace(/\s+/g, ' '))).toEqual([
+      '12 500,00 ₴',
+      '300,00 USD',
+    ]);
+  });
+
+  // guards: BR-DASH-002
+  it('запасний лічильник — зі списку (лише із залишком); суми зі списку не рахуються', async () => {
     invoices = [
       { amount: 100, paidAmount: 100 }, // чернетка, віддзеркалена з оплаченого наряду — боргу 0
-      { amount: 300, paidAmount: 120.5 }, // частково оплачений — до сплати 179,50
-      { amount: 50 }, // без paidAmount у відповіді — увесь
+      { amount: 300, paidAmount: 120.5 },
+      { amount: 50 },
     ];
     renderPage();
     expect(await screen.findByText('Несплачені рахунки')).toBeInTheDocument();
     expect(requested()).toContain('/invoices?statuses=DRAFT,SENT,PARTIALLY_PAID,OVERDUE&limit=200');
-    expect(kpi('Несплачені рахунки')).toEqual({ value: '2', trend: '↓ 229,50 ₴' });
+    expect(kpi('Несплачені рахунки')).toEqual({ value: '2', trend: '' });
+    expect(screen.queryByTestId('kpi-lines')).not.toBeInTheDocument();
+  });
+
+  // guards: BR-DASH-003
+  it('роль без читання рахунків: unpaidByCurrency null → суми немає, кількість є', async () => {
+    role = 'MECHANIC';
+    streamData = { ...summary(), pendingInvoices: 4, unpaidByCurrency: null };
+    renderPage();
+    expect(await screen.findByText('Несплачені рахунки')).toBeInTheDocument();
+    expect(kpi('Несплачені рахунки')).toEqual({ value: '4', trend: '' });
+    expect(screen.queryByTestId('kpi-lines')).not.toBeInTheDocument();
   });
 
   // Bug #987: запасне «В роботі» — ті самі статуси, що `activeWo` сервера (IN_PROGRESS + ON_HOLD);

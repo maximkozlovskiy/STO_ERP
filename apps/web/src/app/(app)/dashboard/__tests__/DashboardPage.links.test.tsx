@@ -15,8 +15,10 @@ vi.mock('@/lib/auth', () => ({
   useRequireAuth: () => ({ employee: { id: 'e1', role: 'OWNER', firstName: 'Тест' } }),
   useAuth: () => ({ employee: { id: 'e1', role: 'OWNER', firstName: 'Тест' } }),
 }));
+/** «Очікують» — число сервера (BR-DASH-001); навмисно не збігається з кількістю у списку. */
+const WAITING_FROM_SERVER = 17;
 vi.mock('@/hooks/useDashboardStream', () => ({
-  useDashboardStream: () => ({ data: null, isLive: false }),
+  useDashboardStream: () => ({ data: { waitingWo: WAITING_FROM_SERVER }, isLive: false }),
 }));
 vi.mock('../RevenueChart', () => ({ default: () => null }));
 
@@ -84,14 +86,16 @@ describe('дашборд — посилання карток', () => {
     );
   });
 
-  it('«Очікують» → наряди DRAFT + ESTIMATE + APPROVED', async () => {
+  // guards: BR-DASH-001
+  it('«Очікують» → наряди DRAFT + ESTIMATE + APPROVED; число — з сервера', async () => {
     renderPage();
     await waitFor(() => expect(screen.getByText('Очікують')).toBeInTheDocument());
     const href = kpiLink('Очікують')?.getAttribute('href') ?? '';
     expect(statusesOf(href)).toEqual([...WO_EDITABLE_STATUSES]);
-    const expected = ORDERS.filter(o => WO_EDITABLE_STATUSES.includes(o.status)).length;
     await waitFor(() =>
-      expect(kpiLink('Очікують')).toHaveTextContent(new RegExp(`Очікують\\s*${expected}`)),
+      expect(kpiLink('Очікують')).toHaveTextContent(
+        new RegExp(`Очікують\\s*${WAITING_FROM_SERVER}`),
+      ),
     );
   });
 

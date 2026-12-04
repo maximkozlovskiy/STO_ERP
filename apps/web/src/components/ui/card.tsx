@@ -76,6 +76,8 @@ interface KpiCardProps {
   colorClass?: string; // e.g. 'kpi-card-blue'
   /** `up` не задано — нейтральний підпис без стрілки (наприклад, «0 завершено сьогодні»). */
   trend?: { value: string; up?: boolean };
+  /** Рядки під значенням (суми за валютами, BR-DASH-002) — кожен окремо, без стрілки. */
+  lines?: readonly string[];
   className?: string;
 }
 
@@ -85,6 +87,7 @@ function KpiCard({
   icon,
   colorClass = 'kpi-card-blue',
   trend,
+  lines,
   className,
 }: KpiCardProps) {
   return (
@@ -118,6 +121,16 @@ function KpiCard({
           >
             {trend.up === undefined ? '' : trend.up ? '↑ ' : '↓ '}
             {trend.value}
+          </span>
+        )}
+        {lines && lines.length > 0 && (
+          <span
+            data-testid="kpi-lines"
+            className="flex flex-col text-[12px] font-medium text-destructive tabular-nums whitespace-nowrap"
+          >
+            {lines.map(line => (
+              <span key={line}>{line}</span>
+            ))}
           </span>
         )}
       </div>

@@ -46,8 +46,15 @@ import { KpiCard, Card, CardContent, CardHeader, CardTitle } from '@/components/
 import { HelpPopover } from '@/components/ui/help-popover';
 import { PageSpinner } from '@/components/ui/spinner';
 import { EmptyState } from '@/components/ui/empty-state';
-import { cn, roundMoney } from '@/lib/utils';
-import { fmtInt, fmtMoney, fmtDate, kyivToday, kyivDateOf, memoByLocale } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import {
+  fmtInt,
+  fmtMoney,
+  fmtBankCurrencySuffix,
+  fmtDate,
+  kyivToday,
+  memoByLocale,
+} from '@/lib/format';
 
 interface MaintenanceSchedule {
   id: string;
@@ -64,9 +71,7 @@ interface MaintenanceSchedule {
 
 /** `null` — роль не читає список, з якого рахується показник (Bug #879): картка показує «—». */
 interface KPI {
-  openOrders: number | null;
   inProgressOrders: number | null;
-  completedToday: number | null;
   revenueMonth: number | null;
   /** Чистий прибуток місяця з P&L (BR-RPT-030); `null` — роль без доступу або дані ще йдуть. */
   netProfitMonth: number | null;
@@ -74,7 +79,6 @@ interface KPI {
   payrollMissing: boolean;
   lowStockCount: number | null;
   unpaidInvoices: number | null;
-  unpaidAmount: number | null;
 }
 
 interface RevenueDay {
@@ -84,7 +88,6 @@ interface RevenueDay {
 }
 interface WorkOrderSummary {
   status: string;
-  completedAt?: string | null;
 }
 interface InvoiceSummary {
   amount: number;
@@ -219,6 +222,15 @@ export default function DashboardPage() {
   const [qaConfigOpen, setQaConfigOpen] = useState(false);
   // F7: Live SSE dashboard stream
   const { data: streamData, isLive } = useDashboardStream();
+  const completedToday = streamData?.completedTodayWo ?? null;
+  // BR-DASH-002: рядок на валюту — суми різних валют не додаються.
+  const unpaidLines = useMemo(
+    () =>
+      (streamData?.unpaidByCurrency ?? [])
+        .filter(u => u.amount > 0)
+        .map(u => `${fmtMoney(u.amount)} ${fmtBankCurrencySuffix(u.currencyCode)}`),
+    [streamData?.unpaidByCurrency],
+  );
 
   // KPI — обчислюється синхронно з TanStack Query даних (no useEffect needed)
   const kpi = useMemo<KPI | null>(() => {
@@ -227,18 +239,12 @@ export default function DashboardPage() {
     if (access.orders && !ordersData) return null;
     if (access.lowStock && !lowStockData) return null;
     if (access.invoices && !invoicesData) return null;
-    const today = kyivToday();
     const allOrders: WorkOrderSummary[] =
       (ordersData as { items?: WorkOrderSummary[] } | undefined)?.items ?? [];
-    const todayOrders = allOrders.filter(
-      // Київська дата завершення, не UTC-зріз ISO-рядка: наряд, закритий о 00:30 за Києвом,
-      // в UTC ще «вчора» і в лічильник «завершено сьогодні» не потрапляв (Bug #812).
-      // Скасований після завершення наряд зберігає completedAt, але завершеним уже не є.
-      o => o.status !== 'CANCELLED' && kyivDateOf(o.completedAt) === today,
-    );
-    // До сплати — лише залишок: чернетка, повністю віддзеркалена з оплаченого наряду
-    // (paidAmount = amount), боргу не має, частково оплачений рахунок — на суму залишку
-    // (TECH-DEBT §10 п. 26, як лічильник сервера).
+    // «Очікують», «завершено сьогодні» й суми неоплачених — лише з сервера (BR-DASH-001/002):
+    // перші 200 записів списку їх не рахують. Списки лишаються запасними лічильниками «В роботі» й
+    // «Несплачені рахунки». До сплати — лише рахунок із залишком: чернетка, повністю віддзеркалена
+    // з оплаченого наряду (paidAmount = amount), боргу не має (TECH-DEBT §10 п. 26).
     const allInvoices: InvoiceSummary[] = (
       (invoicesData as { items?: InvoiceSummary[] } | undefined)?.items ?? []
     ).filter(i => (i.paidAmount ?? 0) < i.amount);
@@ -254,25 +260,17 @@ export default function DashboardPage() {
       access.revenue && pnlData ? (pnlData.rows.find(r => r.key === key)?.total ?? 0) : null;
     const lowArr = Array.isArray(lowStockData) ? lowStockData : [];
     return {
-      openOrders: access.orders
-        ? allOrders.filter(o => WO_EDITABLE_STATUSES.includes(o.status)).length
-        : null,
       // Ті самі статуси, що `activeWo` сервера (IN_PROGRESS + ON_HOLD): це запасне значення його
       // ж картки, і при збої підзапиту число не має мінятися від іншого правила (Bug #987).
       inProgressOrders:
         access.orders && !ordersPartial
           ? allOrders.filter(o => WO_IN_WORK_STATUSES.includes(o.status)).length
           : null,
-      completedToday: access.orders ? todayOrders.length : null,
       revenueMonth: pnlTotal('revenue'),
       netProfitMonth: pnlTotal('netProfit'),
       payrollMissing: !!pnlData && pnlData.payrollMissingMonths.length > 0,
       lowStockCount: access.lowStock ? lowArr.length : null,
       unpaidInvoices: access.invoices && !invoicesPartial ? allInvoices.length : null,
-      unpaidAmount:
-        access.invoices && !invoicesPartial
-          ? roundMoney(allInvoices.reduce((s, i) => s + i.amount - (i.paidAmount ?? 0), 0))
-          : null,
     };
   }, [
     enabled,
@@ -377,22 +375,19 @@ export default function DashboardPage() {
                 value={streamData?.activeWo ?? kpi.inProgressOrders ?? '—'}
                 icon={<Wrench />}
                 colorClass="kpi-card-blue"
-                trend={
-                  kpi.completedToday !== null
-                    ? {
-                        value: t('kpi.completedToday', { n: kpi.completedToday }),
-                        // Нуль — нейтрально, без червоної стрілки вниз.
-                        up: kpi.completedToday > 0 ? true : undefined,
-                      }
-                    : undefined
-                }
+                trend={{
+                  // BR-DASH-001: з сервера; `null` (підзапит не встиг) — «—».
+                  value: t('kpi.completedToday', { n: completedToday ?? '—' }),
+                  // Нуль і «—» — нейтрально, без стрілки.
+                  up: completedToday !== null && completedToday > 0 ? true : undefined,
+                }}
                 className="w-full"
               />
             </Link>
             <Link href={workOrdersStatusHref(WO_EDITABLE_STATUSES)} className="flex">
               <KpiCard
                 label={t('kpi.open')}
-                value={kpi.openOrders ?? '—'}
+                value={streamData?.waitingWo ?? '—'}
                 icon={<Clock />}
                 colorClass="kpi-card-amber"
                 className="w-full"
@@ -461,11 +456,7 @@ export default function DashboardPage() {
                     ? 'kpi-card-red'
                     : 'kpi-card-blue'
                 }
-                trend={
-                  kpi.unpaidAmount !== null && kpi.unpaidAmount > 0
-                    ? { value: fmt(kpi.unpaidAmount), up: false }
-                    : undefined
-                }
+                lines={unpaidLines}
                 className="w-full"
               />
             </Link>

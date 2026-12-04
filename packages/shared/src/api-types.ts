@@ -10696,6 +10696,30 @@ export interface components {
             entityId: string;
             body: string;
         };
+        UnpaidByCurrencyDto: {
+            /** @example UAH */
+            currencyCode: string;
+            /** @description Σ(amount − paidAmount) рахунків цієї валюти, до копійки */
+            amount: number;
+            /** @description Кількість рахунків */
+            count: number;
+        };
+        DashboardSummaryDto: {
+            /** @description Наряди «В роботі» / «На паузі» */
+            activeWo: number | null;
+            /** @description BR-DASH-001: наряди в редагованих статусах (DRAFT, ESTIMATE, APPROVED) */
+            waitingWo: number | null;
+            /** @description BR-DASH-001: наряди (крім скасованих), завершені сьогодні за Києвом */
+            completedTodayWo: number | null;
+            /** @description Чиста виручка сьогодні, база */
+            todayRevenue: number | null;
+            /** @description Рахунки до сплати */
+            pendingInvoices: number | null;
+            /** @description BR-DASH-002/003: неоплачені за валютами (базова першою); null — роль не читає рахунки або підзапит не встиг */
+            unpaidByCurrency: components["schemas"]["UnpaidByCurrencyDto"][] | null;
+            lowStockCount: number | null;
+            timestamp: string;
+        };
         WorkOrderMediaResponseDto: {
             id: string;
             workOrderId: string;
@@ -21293,7 +21317,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["DashboardSummaryDto"];
                 };
             };
         };

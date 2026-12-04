@@ -79,10 +79,11 @@ describe('DASHBOARD_INVOICES_URL — запасний шлях лічильни�
       'PARTIALLY_PAID',
       'SENT',
     ]);
-    // Дзеркало сервера: статуси лічильника в dashboard.service.ts — ті самі.
+    // Дзеркало сервера: статуси лічильника й сум за валютами (BR-DASH-002) у dashboard.service.ts —
+    // одна константа на обидва підзапити.
     const svc = readFileSync(resolve(MODULES, 'dashboard/dashboard.service.ts'), 'utf8');
-    const m = svc.match(/invoice\.count\([\s\S]*?status: \{ in: \[([^\]]*)\]/);
-    expect(m, 'статуси invoice.count у dashboard.service.ts').not.toBeNull();
+    const m = svc.match(/PENDING_INVOICE_STATUSES = \[([^\]]*)\]/);
+    expect(m, 'PENDING_INVOICE_STATUSES у dashboard.service.ts').not.toBeNull();
     const serverStatuses = m![1]
       .split(',')
       .map(x => x.trim().replace(/['"]/g, ''))

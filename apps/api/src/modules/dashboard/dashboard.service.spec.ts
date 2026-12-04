@@ -43,13 +43,68 @@ function groupByType(
   return [...sums].map(([t, sum]) => ({ type: t, _sum: { amountBase: sum } }));
 }
 
+interface InvoiceRow {
+  orgId: string;
+  currencyId: string;
+  status: string;
+  amount: number;
+  paidAmount: number;
+  deletedAt: Date | null;
+}
+
+type GroupByArgs = {
+  by: string[];
+  where: {
+    orgId: string;
+    deletedAt: null;
+    status: { in: string[] };
+    paidAmount: { lt: unknown };
+  };
+  _sum: Record<string, boolean>;
+  _count: { _all: boolean };
+};
+
+const CURRENCIES = [
+  { id: 'cur-uah', orgId: 'org-1', code: 'UAH' },
+  { id: 'cur-usd', orgId: 'org-1', code: 'USD' },
+  { id: 'cur-eur', orgId: 'org-1', code: 'EUR' },
+];
+
+/**
+ * `invoice.groupBy({ by: ['currencyId'], where, _sum, _count })`, що виконує `where`
+ * (orgId, deletedAt, статуси; `paidAmount < amount` — порівняння з колонкою).
+ */
+function groupInvoices(rows: InvoiceRow[], args: GroupByArgs) {
+  const { where } = args;
+  const groups = new Map<string, { amount: number; paidAmount: number; n: number }>();
+  for (const r of rows) {
+    if (r.orgId !== where.orgId || r.deletedAt !== null) continue;
+    if (!where.status.in.includes(r.status)) continue;
+    if (!(r.paidAmount < r.amount)) continue;
+    const g = groups.get(r.currencyId) ?? { amount: 0, paidAmount: 0, n: 0 };
+    g.amount += r.amount;
+    g.paidAmount += r.paidAmount;
+    g.n += 1;
+    groups.set(r.currencyId, g);
+  }
+  return [...groups].map(([currencyId, g]) => ({
+    currencyId,
+    _sum: { amount: g.amount, paidAmount: g.paidAmount },
+    _count: { _all: g.n },
+  }));
+}
+
 describe('DashboardService', () => {
   let prisma: {
     workOrder: PrismaModelMock;
     settlementTransaction: PrismaModelMock;
     invoice: PrismaModelMock & { fields: { amount: unknown } };
+    organisationSettings: PrismaModelMock;
+    currency: PrismaModelMock;
     $queryRaw: ReturnType<typeof vi.fn>;
   };
+  /** Рахунки для `invoice.groupBy` (суми за валютами, BR-DASH-002) — фейк виконує `where`. */
+  let invoices: InvoiceRow[];
   let cache: { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> };
   let svc: DashboardService;
 
@@ -73,9 +128,22 @@ describe('DashboardService', () => {
     prisma = {
       workOrder: modelMock('count'),
       settlementTransaction: modelMock('groupBy'),
-      invoice: Object.assign(modelMock('count'), { fields: { amount: AMOUNT_FIELD } }),
+      invoice: Object.assign(modelMock('count', 'groupBy'), { fields: { amount: AMOUNT_FIELD } }),
+      organisationSettings: modelMock('findFirst'),
+      currency: modelMock('findMany'),
       $queryRaw: vi.fn(),
     };
+    invoices = [];
+    prisma.invoice.groupBy.mockImplementation((args: GroupByArgs) =>
+      Promise.resolve(groupInvoices(invoices, args)),
+    );
+    prisma.organisationSettings.findFirst.mockResolvedValue({ currency: 'UAH' });
+    prisma.currency.findMany.mockImplementation(
+      (args: { where: { orgId: string; id: { in: string[] } } }) =>
+        Promise.resolve(
+          CURRENCIES.filter(c => c.orgId === args.where.orgId && args.where.id.in.includes(c.id)),
+        ),
+    );
     journal = [row('PAYMENT', 1250.5)];
     prisma.workOrder.count.mockResolvedValue(3);
     prisma.settlementTransaction.groupBy.mockImplementation(
@@ -91,7 +159,7 @@ describe('DashboardService', () => {
 
   describe('happy path', () => {
     it('повертає всі чотири агрегати + timestamp', async () => {
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.activeWo).toBe(3);
       expect(r.todayRevenue).toBe(1250.5);
       expect(r.pendingInvoices).toBe(2);
@@ -100,7 +168,7 @@ describe('DashboardService', () => {
     });
 
     it('результат кладеться в кеш під ключем своєї org', async () => {
-      await svc.getSummary(ORG);
+      await svc.getSummary(ORG, 'OWNER');
       expect(cache.set.mock.calls[0][0]).toBe(`dashboard:summary:${ORG}`);
       expect(cache.set.mock.calls[0][2]).toBe(25); // TTL
     });
@@ -116,18 +184,19 @@ describe('DashboardService', () => {
         timestamp: 'x',
       };
       cache.get.mockResolvedValue(cached);
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r).toBe(cached);
       expect(prisma.workOrder.count).not.toHaveBeenCalled();
       expect(prisma.settlementTransaction.groupBy).not.toHaveBeenCalled();
       expect(prisma.invoice.count).not.toHaveBeenCalled();
+      expect(prisma.invoice.groupBy).not.toHaveBeenCalled();
       expect(prisma.$queryRaw).not.toHaveBeenCalled();
       expect(cache.set).not.toHaveBeenCalled();
     });
 
     it('cache-ключ ізольований per-org (інша org → інший ключ)', async () => {
-      await svc.getSummary('org-A');
-      await svc.getSummary('org-B');
+      await svc.getSummary('org-A', 'OWNER');
+      await svc.getSummary('org-B', 'OWNER');
       expect(cache.get.mock.calls[0][0]).toBe('dashboard:summary:org-A');
       expect(cache.get.mock.calls[1][0]).toBe('dashboard:summary:org-B');
     });
@@ -135,7 +204,7 @@ describe('DashboardService', () => {
 
   describe('tenant isolation — orgId у кожному підзапиті', () => {
     it('workOrder.count фільтрує по orgId, deletedAt=null і активними статусами', async () => {
-      await svc.getSummary(ORG);
+      await svc.getSummary(ORG, 'OWNER');
       const where = prisma.workOrder.count.mock.calls[0][0].where;
       expect(where.orgId).toBe(ORG);
       expect(where.deletedAt).toBeNull();
@@ -144,7 +213,7 @@ describe('DashboardService', () => {
 
     // guards: BR-PAY-030
     it('проводки виручки фільтруються по orgId і шести типах; сума — у базовій валюті', async () => {
-      await svc.getSummary(ORG);
+      await svc.getSummary(ORG, 'OWNER');
       const args = prisma.settlementTransaction.groupBy.mock.calls[0][0];
       expect(args.where.orgId).toBe(ORG);
       expect([...args.where.type.in].sort()).toEqual(
@@ -163,12 +232,12 @@ describe('DashboardService', () => {
     // guards: BR-PAY-030
     it('проводки іншої організації у виручку не потрапляють', async () => {
       journal.push(row('PAYMENT', 9999, { orgId: 'org-2' }));
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.todayRevenue).toBe(1250.5);
     });
 
     it('invoice.count фільтрує по orgId, deletedAt=null і pending-статусами', async () => {
-      await svc.getSummary(ORG);
+      await svc.getSummary(ORG, 'OWNER');
       const where = prisma.invoice.count.mock.calls[0][0].where;
       expect(where.orgId).toBe(ORG);
       expect(where.deletedAt).toBeNull();
@@ -179,14 +248,14 @@ describe('DashboardService', () => {
     it('invoice.count рахує лише рахунки із залишком: paidAmount < amount (TECH-DEBT §10 п. 18)', async () => {
       // Чернетка, повністю віддзеркалена з оплаченого наряду (paidAmount = amount), до сплати 0 —
       // у лічильник «рахунки до сплати» не потрапляє. Порівняння з колонкою — field reference.
-      await svc.getSummary(ORG);
+      await svc.getSummary(ORG, 'OWNER');
       const where = prisma.invoice.count.mock.calls[0][0].where;
       expect(where.paidAmount).toEqual({ lt: AMOUNT_FIELD });
       expect(where.paidAmount.lt).toBe(prisma.invoice.fields.amount);
     });
 
     it('raw low-stock запит отримує orgId параметром (tagged-template values)', async () => {
-      await svc.getSummary(ORG);
+      await svc.getSummary(ORG, 'OWNER');
       // $queryRaw`...${orgId}::uuid...` → orgId приходить як перший інтерпольований value.
       const values = prisma.$queryRaw.mock.calls[0].slice(1);
       expect(values).toContain(ORG);
@@ -195,7 +264,7 @@ describe('DashboardService', () => {
 
   describe('«сьогодні» = київська доба', () => {
     it('нижня межа виручки — київська північ (НЕ UTC-північ)', async () => {
-      await svc.getSummary(ORG);
+      await svc.getSummary(ORG, 'OWNER');
       const gte: Date = prisma.settlementTransaction.groupBy.mock.calls[0][0].where.createdAt.gte;
       // Київ влітку UTC+3 → північ 00:00 Kyiv = 21:00 попереднього дня UTC.
       // Взимку UTC+2 → 22:00. У будь-якому разі UTC-година НЕ 00 (інакше брали б UTC-добу).
@@ -206,14 +275,14 @@ describe('DashboardService', () => {
     // guards: BR-PAY-030
     it('вчорашні оплати й сторно у виручку сьогодні не входять (межа — київська доба)', async () => {
       const gte: Date = await svc
-        .getSummary(ORG)
+        .getSummary(ORG, 'OWNER')
         .then(() => prisma.settlementTransaction.groupBy.mock.calls[0][0].where.createdAt.gte);
       journal.push(
         row('PAYMENT', 700, { createdAt: new Date(gte.getTime() - 1) }),
         row('PAYMENT_CANCEL', 1250.5, { createdAt: new Date(gte.getTime() - 60_000) }),
       );
       cache.get.mockResolvedValue(null);
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.todayRevenue).toBe(1250.5);
     });
   });
@@ -230,7 +299,7 @@ describe('DashboardService', () => {
         row('PAYMENT_CANCEL', 200),
         row('PREPAYMENT_CANCEL', 50),
       ];
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       // 1000 + 300 − 100 + 40 − 200 − 50 = 990
       expect(r.todayRevenue).toBe(990);
     });
@@ -238,14 +307,14 @@ describe('DashboardService', () => {
     // guards: BR-PAY-030
     it('сторно сьогоднішньої оплати зменшує виручку дня до нуля', async () => {
       journal = [row('PAYMENT', 500), row('PAYMENT_CANCEL', 500)];
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.todayRevenue).toBe(0);
     });
 
     // guards: BR-PAY-030
     it('валютна оплата — у базовій валюті (amountBase), не в сумі документа', async () => {
       journal = [row('PAYMENT', 4150, { amount: 100 })];
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.todayRevenue).toBe(4150);
     });
 
@@ -258,7 +327,7 @@ describe('DashboardService', () => {
         row('SUPPLIER_PAYMENT', 800),
         row('SUPPLIER_PAYMENT_RETURN', 70),
       ];
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.todayRevenue).toBe(100);
     });
   });
@@ -266,7 +335,7 @@ describe('DashboardService', () => {
   describe('стійкість: timeout / reject не валять дашборд', () => {
     it('reject одного підзапиту → його поле null (не 0), решта лишаються', async () => {
       prisma.workOrder.count.mockRejectedValue(new Error('pool exhausted'));
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.activeWo).toBeNull();
       expect(r.pendingInvoices).toBe(2); // інші не постраждали
       expect(r.lowStockCount).toBe(7);
@@ -277,7 +346,7 @@ describe('DashboardService', () => {
       prisma.settlementTransaction.groupBy.mockRejectedValue(new Error('x'));
       prisma.invoice.count.mockRejectedValue(new Error('x'));
       prisma.$queryRaw.mockRejectedValue(new Error('x'));
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r).toMatchObject({
         activeWo: null,
         todayRevenue: null,
@@ -288,14 +357,14 @@ describe('DashboardService', () => {
 
     it('«Оплати сьогодні» не встигли → todayRevenue null, а не 0 (TECH-DEBT §8 п. 5)', async () => {
       prisma.settlementTransaction.groupBy.mockRejectedValue(new Error('statement timeout'));
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.todayRevenue).toBeNull();
       expect(r.activeWo).toBe(3);
     });
 
     it('деградований знімок (хоч одне поле null) не кешується', async () => {
       prisma.$queryRaw.mockRejectedValue(new Error('x'));
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.lowStockCount).toBeNull();
       expect(cache.set).not.toHaveBeenCalled();
     });
@@ -304,7 +373,7 @@ describe('DashboardService', () => {
       vi.useFakeTimers();
       // workOrder.count «ніколи» не резолвиться → спрацьовує withTimeout(8s)→null.
       prisma.workOrder.count.mockReturnValue(new Promise(() => {}));
-      const p = svc.getSummary(ORG);
+      const p = svc.getSummary(ORG, 'OWNER');
       await vi.advanceTimersByTimeAsync(8_000);
       const r = await p;
       expect(r.activeWo).toBeNull();
@@ -316,7 +385,7 @@ describe('DashboardService', () => {
   describe('нормалізація значень', () => {
     it('проводок виручки сьогодні немає → todayRevenue 0 (не null)', async () => {
       journal = [];
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.todayRevenue).toBe(0);
     });
 
@@ -324,14 +393,211 @@ describe('DashboardService', () => {
       prisma.settlementTransaction.groupBy.mockResolvedValue([
         { type: 'PAYMENT', _sum: { amountBase: null } },
       ]);
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.todayRevenue).toBe(0);
     });
 
     it('порожній результат raw-запиту → lowStockCount 0 (не падає на [0])', async () => {
       prisma.$queryRaw.mockResolvedValue([]);
-      const r = await svc.getSummary(ORG);
+      const r = await svc.getSummary(ORG, 'OWNER');
       expect(r.lowStockCount).toBe(0);
+    });
+  });
+
+  describe('«Очікують» і «завершено сьогодні» — з сервера (BR-DASH-001)', () => {
+    interface WoRow {
+      orgId: string;
+      status: string;
+      deletedAt: Date | null;
+      completedAt: Date | null;
+    }
+    type WoWhere = {
+      orgId: string;
+      deletedAt: null;
+      status: { in?: string[]; not?: string };
+      completedAt?: { gte: Date; lte: Date };
+    };
+    /** `workOrder.count`, що виконує `where` над нарядами в пам'яті. */
+    const countOver = (rows: WoRow[]) => (args: { where: WoWhere }) => {
+      const w = args.where;
+      return Promise.resolve(
+        rows.filter(
+          r =>
+            r.orgId === w.orgId &&
+            r.deletedAt === null &&
+            (!w.status.in || w.status.in.includes(r.status)) &&
+            (!w.status.not || r.status !== w.status.not) &&
+            (!w.completedAt ||
+              (r.completedAt !== null &&
+                r.completedAt >= w.completedAt.gte &&
+                r.completedAt <= w.completedAt.lte)),
+        ).length,
+      );
+    };
+    const wo = (status: string, over: Partial<WoRow> = {}): WoRow => ({
+      orgId: ORG,
+      status,
+      deletedAt: null,
+      completedAt: null,
+      ...over,
+    });
+
+    // guards: BR-DASH-001
+    it('waitingWo — невидалені наряди своєї org у DRAFT / ESTIMATE / APPROVED', async () => {
+      prisma.workOrder.count.mockImplementation(
+        countOver([
+          wo('DRAFT'),
+          wo('ESTIMATE'),
+          wo('APPROVED'),
+          wo('IN_PROGRESS'),
+          wo('COMPLETED'),
+          wo('DRAFT', { deletedAt: new Date() }),
+          wo('DRAFT', { orgId: 'org-2' }),
+        ]),
+      );
+      const r = await svc.getSummary(ORG, 'MECHANIC');
+      expect(r.waitingWo).toBe(3);
+      expect(r.activeWo).toBe(1);
+    });
+
+    // guards: BR-DASH-001
+    it('completedTodayWo — completedAt у київській добі; скасовані, видалені, вчорашні не рахуються', async () => {
+      // 2026-07-15 13:00 за Києвом (UTC+3): київська північ — 2026-07-14T21:00Z.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-07-15T10:00:00.000Z'));
+      try {
+        prisma.workOrder.count.mockImplementation(
+          countOver([
+            // Після київської півночі, але ще «вчора» за UTC — сьогодні.
+            wo('COMPLETED', { completedAt: new Date('2026-07-14T21:30:00.000Z') }),
+            wo('PAID', { completedAt: new Date('2026-07-15T09:00:00.000Z') }),
+            // До київської півночі — вчора.
+            wo('COMPLETED', { completedAt: new Date('2026-07-14T20:59:00.000Z') }),
+            wo('CANCELLED', { completedAt: new Date('2026-07-15T08:00:00.000Z') }),
+            wo('COMPLETED', {
+              completedAt: new Date('2026-07-15T08:00:00.000Z'),
+              deletedAt: new Date(),
+            }),
+            wo('COMPLETED', {
+              completedAt: new Date('2026-07-15T08:00:00.000Z'),
+              orgId: 'org-2',
+            }),
+          ]),
+        );
+        const r = await svc.getSummary(ORG, 'OWNER');
+        expect(r.completedTodayWo).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    // guards: BR-DASH-001
+    it('підзапит «Очікують» упав → waitingWo null, знімок не кешується', async () => {
+      prisma.workOrder.count.mockImplementation((args: { where: WoWhere }) =>
+        args.where.status.in?.includes('DRAFT')
+          ? Promise.reject(new Error('x'))
+          : Promise.resolve(1),
+      );
+      const r = await svc.getSummary(ORG, 'OWNER');
+      expect(r.waitingWo).toBeNull();
+      expect(r.completedTodayWo).toBe(1);
+      expect(cache.set).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('«Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003)', () => {
+    const inv = (currencyId: string, amount: number, over: Partial<InvoiceRow> = {}) => ({
+      orgId: ORG,
+      currencyId,
+      status: 'SENT',
+      amount,
+      paidAmount: 0,
+      deletedAt: null,
+      ...over,
+    });
+
+    // guards: BR-DASH-002
+    it('залишок Σ(amount − paidAmount) і кількість — окремо за валютою; базова першою, далі за кодом', async () => {
+      invoices = [
+        inv('cur-usd', 300),
+        inv('cur-uah', 1000, { paidAmount: 200.5, status: 'PARTIALLY_PAID' }),
+        inv('cur-uah', 500, { status: 'DRAFT' }),
+        inv('cur-eur', 99.99, { status: 'OVERDUE' }),
+      ];
+      const r = await svc.getSummary(ORG, 'OWNER');
+      expect(r.unpaidByCurrency).toEqual([
+        { currencyCode: 'UAH', amount: 1299.5, count: 2 },
+        { currencyCode: 'EUR', amount: 99.99, count: 1 },
+        { currencyCode: 'USD', amount: 300, count: 1 },
+      ]);
+    });
+
+    // guards: BR-DASH-002
+    it('оплачені, скасовані, видалені, повністю віддзеркалені й чужої org — не рахуються', async () => {
+      invoices = [
+        inv('cur-uah', 100),
+        inv('cur-uah', 700, { status: 'PAID', paidAmount: 700 }),
+        inv('cur-uah', 800, { status: 'CANCELLED' }),
+        inv('cur-uah', 900, { deletedAt: new Date() }),
+        inv('cur-uah', 600, { status: 'DRAFT', paidAmount: 600 }),
+        inv('cur-usd', 50, { orgId: 'org-2' }),
+      ];
+      const r = await svc.getSummary(ORG, 'ACCOUNTANT');
+      expect(r.unpaidByCurrency).toEqual([{ currencyCode: 'UAH', amount: 100, count: 1 }]);
+      const where = prisma.invoice.groupBy.mock.calls[0][0].where;
+      expect(where.paidAmount.lt).toBe(prisma.invoice.fields.amount);
+    });
+
+    // guards: BR-DASH-002
+    it('неоплачених немає → порожній масив (не null); знімок кешується', async () => {
+      const r = await svc.getSummary(ORG, 'OWNER');
+      expect(r.unpaidByCurrency).toEqual([]);
+      expect(cache.set).toHaveBeenCalledTimes(1);
+    });
+
+    // guards: BR-DASH-002
+    it('підзапит сум упав → unpaidByCurrency null, решта полів є, знімок не кешується', async () => {
+      prisma.invoice.groupBy.mockRejectedValue(new Error('x'));
+      const r = await svc.getSummary(ORG, 'OWNER');
+      expect(r.unpaidByCurrency).toBeNull();
+      expect(r.pendingInvoices).toBe(2);
+      expect(cache.set).not.toHaveBeenCalled();
+    });
+
+    // guards: BR-DASH-003
+    it.each(['MECHANIC', 'STOREKEEPER'])(
+      'роль %s рахунків не читає → unpaidByCurrency null, кількість і решта — як і раніше',
+      async role => {
+        invoices = [inv('cur-uah', 100)];
+        const r = await svc.getSummary(ORG, role);
+        expect(r.unpaidByCurrency).toBeNull();
+        expect(r.pendingInvoices).toBe(2);
+        expect(r.activeWo).toBe(3);
+      },
+    );
+
+    // guards: BR-DASH-003
+    it.each(['OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST'])(
+      'роль %s читає рахунки → бачить суми',
+      async role => {
+        invoices = [inv('cur-uah', 100)];
+        const r = await svc.getSummary(ORG, role);
+        expect(r.unpaidByCurrency).toEqual([{ currencyCode: 'UAH', amount: 100, count: 1 }]);
+      },
+    );
+
+    // guards: BR-DASH-003
+    it('спільний кеш org: механік після власника сум не бачить, а кешований знімок не зіпсовано', async () => {
+      invoices = [inv('cur-uah', 100)];
+      await svc.getSummary(ORG, 'OWNER');
+      const cached = cache.set.mock.calls[0][1];
+      cache.get.mockResolvedValue(cached);
+
+      const mechanic = await svc.getSummary(ORG, 'MECHANIC');
+      const owner = await svc.getSummary(ORG, 'OWNER');
+
+      expect(mechanic.unpaidByCurrency).toBeNull();
+      expect(owner.unpaidByCurrency).toEqual([{ currencyCode: 'UAH', amount: 100, count: 1 }]);
     });
   });
 });

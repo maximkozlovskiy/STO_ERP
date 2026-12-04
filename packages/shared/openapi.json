@@ -17894,7 +17894,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
+                  "$ref": "#/components/schemas/DashboardSummaryDto"
                 }
               }
             }
@@ -35850,6 +35850,83 @@
           "entityType",
           "entityId",
           "body"
+        ]
+      },
+      "UnpaidByCurrencyDto": {
+        "type": "object",
+        "properties": {
+          "currencyCode": {
+            "type": "string",
+            "example": "UAH"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Σ(amount − paidAmount) рахунків цієї валюти, до копійки"
+          },
+          "count": {
+            "type": "number",
+            "description": "Кількість рахунків"
+          }
+        },
+        "required": [
+          "currencyCode",
+          "amount",
+          "count"
+        ]
+      },
+      "DashboardSummaryDto": {
+        "type": "object",
+        "properties": {
+          "activeWo": {
+            "type": "number",
+            "nullable": true,
+            "description": "Наряди «В роботі» / «На паузі»"
+          },
+          "waitingWo": {
+            "type": "number",
+            "nullable": true,
+            "description": "BR-DASH-001: наряди в редагованих статусах (DRAFT, ESTIMATE, APPROVED)"
+          },
+          "completedTodayWo": {
+            "type": "number",
+            "nullable": true,
+            "description": "BR-DASH-001: наряди (крім скасованих), завершені сьогодні за Києвом"
+          },
+          "todayRevenue": {
+            "type": "number",
+            "nullable": true,
+            "description": "Чиста виручка сьогодні, база"
+          },
+          "pendingInvoices": {
+            "type": "number",
+            "nullable": true,
+            "description": "Рахунки до сплати"
+          },
+          "unpaidByCurrency": {
+            "nullable": true,
+            "description": "BR-DASH-002/003: неоплачені за валютами (базова першою); null — роль не читає рахунки або підзапит не встиг",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnpaidByCurrencyDto"
+            }
+          },
+          "lowStockCount": {
+            "type": "number",
+            "nullable": true
+          },
+          "timestamp": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "activeWo",
+          "waitingWo",
+          "completedTodayWo",
+          "todayRevenue",
+          "pendingInvoices",
+          "unpaidByCurrency",
+          "lowStockCount",
+          "timestamp"
         ]
       },
       "WorkOrderMediaResponseDto": {
