@@ -959,6 +959,10 @@ export const uk: Record<string, string> = {
   'err.counterparty.contractNotFound': 'Договір не знайдено',
   'err.counterparty.supplierNeedsAtLeastOneContract':
     'Постачальник повинен мати хоча б один договір',
+  'err.counterparty.clientRoleHasDocuments':
+    'Не можна прибрати роль клієнта: за контрагентом є документи (наряди: {{workOrders}}, рахунки: {{invoices}}, оплати: {{payments}}). Тип можна лише розширити до «Клієнт - Постачальник»',
+  'err.counterparty.supplierRoleHasDocuments':
+    'Не можна прибрати роль постачальника: за контрагентом є документи (замовлення: {{purchaseOrders}}, повернення: {{supplierReturns}}, оплати постачальнику: {{supplierPayments}}). Тип можна лише розширити до «Клієнт - Постачальник»',
 
   // ── Exception-повідомлення: booking-модуль ──
   'err.booking.invalidBranchId': 'Некоректний branchId',

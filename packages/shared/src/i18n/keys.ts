@@ -986,6 +986,8 @@ export const VALIDATION_KEYS = [
   'err.counterparty.currencyNotFound',
   'err.counterparty.contractNotFound',
   'err.counterparty.supplierNeedsAtLeastOneContract',
+  'err.counterparty.clientRoleHasDocuments',
+  'err.counterparty.supplierRoleHasDocuments',
   // Exception-повідомлення: booking-модуль
   'err.booking.invalidBranchId',
   'err.booking.dateFormatExpected',

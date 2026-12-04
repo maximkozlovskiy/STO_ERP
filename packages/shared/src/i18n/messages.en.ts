@@ -977,6 +977,10 @@ export const en: Record<string, string> = {
   'err.counterparty.currencyNotFound': 'Currency with code "{{code}}" not found',
   'err.counterparty.contractNotFound': 'Contract not found',
   'err.counterparty.supplierNeedsAtLeastOneContract': 'A supplier must have at least one contract',
+  'err.counterparty.clientRoleHasDocuments':
+    'Cannot remove the client role: the counterparty has documents (work orders: {{workOrders}}, invoices: {{invoices}}, payments: {{payments}}). The type can only be widened to "Client - Supplier"',
+  'err.counterparty.supplierRoleHasDocuments':
+    'Cannot remove the supplier role: the counterparty has documents (purchase orders: {{purchaseOrders}}, returns: {{supplierReturns}}, supplier payments: {{supplierPayments}}). The type can only be widened to "Client - Supplier"',
 
   // ── Exception messages: booking module ──
   'err.booking.invalidBranchId': 'Invalid branchId',

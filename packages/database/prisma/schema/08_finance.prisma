@@ -164,8 +164,8 @@ model OnlinePaymentIntent {
 // Staging вхідних банк-транзакцій (виписка). Сирі надходження лягають сюди (status=UNMATCHED);
 // Payment створюється ЛИШЕ після прив'язки до контрагента (matchTransaction → paymentId != null),
 // аналогічно OnlinePaymentIntent → Payment при PAID. Payment.counterpartyId лишається NOT NULL —
-// «непрознесені» надходження живуть тут (counterpartyId nullable). externalId — унікальний ключ
-// транзакції банку (ідемпотентність повторного імпорту/pull). Джерело: файлова виписка або
+// «непрознесені» надходження живуть тут (counterpartyId nullable). externalId + direction — унікальний
+// ключ транзакції банку (ідемпотентність повторного імпорту/pull). Джерело: файлова виписка або
 // Privat24 Merchant API. Мутабельні лише status/matchedType/counterpartyId/paymentId/ignoreReason
 // (через CAS) — сам грошовий факт іммутабельний.
 model BankTransaction {
@@ -233,8 +233,9 @@ model BankTransaction {
   matchedByEmployee Employee? @relation("BankTransactionMatchedBy", fields: [matchedBy], references: [id], onDelete: Restrict)
   unmatchedByEmployee Employee? @relation("BankTransactionUnmatchedBy", fields: [unmatchedBy], references: [id], onDelete: Restrict)
 
-  // Ідемпотентність: один рядок на банк-транзакцію в межах нашого рахунку.
-  @@unique([orgId, bankAccountId, externalId])
+  // Ідемпотентність: один рядок на банк-транзакцію в межах нашого рахунку й напряму — той самий
+  // externalId з іншим напрямом — інша транзакція (BR-BANK-002, рішення власника 2026-10-30).
+  @@unique([orgId, bankAccountId, externalId, direction])
   @@index([orgId, status, deletedAt, operationDate]) // список UNMATCHED, сортований по даті
   // sto-optimize (2026-09-21): дефолтний вид табу «Банк-транзакції» — «Усі» (status-pill порожній →
   // where БЕЗ status): WHERE (orgId, deletedAt IS NULL) ORDER BY operationDate DESC. Наявний
