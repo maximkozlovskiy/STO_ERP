@@ -61,6 +61,9 @@ function hasCounterpartyName(v: {
   return !!(v.companyName?.trim() || v.firstName?.trim() || v.lastName?.trim());
 }
 
+/** Контрагенти з роллю клієнта (BR-CP-001): у нарядах, рахунках, оплатах клієнта. */
+const CLIENT_TYPES: readonly CounterpartyType[] = [CounterpartyType.CLIENT, CounterpartyType.BOTH];
+
 @Injectable()
 export class CounterpartiesService {
   private readonly logger = new Logger(CounterpartiesService.name);
@@ -458,6 +461,9 @@ export class CounterpartiesService {
     if (!hasCounterpartyName(merged)) {
       throw new BadRequestException(translateError('err.counterparty.nameRequired', getLocale()));
     }
+    if (merged.type !== existing.type) {
+      await this.assertRoleRemovable(orgId, id, existing.type, merged.type);
+    }
     const item = await this.prisma.counterparty.update({
       where: { id, orgId },
       data: {
@@ -492,6 +498,52 @@ export class CounterpartiesService {
         );
     }
     return this.toDto(item, true);
+  }
+
+  /**
+   * BR-CP-020: зміна типу може забрати роль, лише коли в цієї ролі немає невидалених документів.
+   * Додати роль (`CLIENT`/`SUPPLIER` → `BOTH`) можна завжди. Документ будь-якого статусу рахується:
+   * скасований наряд чи оплата так само посилаються на контрагента в цій ролі. `Payment` не має
+   * `deletedAt` (append-only, сторно лише позначається) — рахуються всі оплати клієнта.
+   */
+  private async assertRoleRemovable(
+    orgId: string,
+    id: string,
+    from: CounterpartyType,
+    to: CounterpartyType,
+  ): Promise<void> {
+    if (CLIENT_TYPES.includes(from) && !CLIENT_TYPES.includes(to)) {
+      const [workOrders, invoices, payments] = await Promise.all([
+        this.prisma.workOrder.count({ where: { orgId, counterpartyId: id, deletedAt: null } }),
+        this.prisma.invoice.count({ where: { orgId, counterpartyId: id, deletedAt: null } }),
+        this.prisma.payment.count({ where: { orgId, counterpartyId: id } }),
+      ]);
+      if (workOrders + invoices + payments > 0) {
+        throw new BadRequestException(
+          translateError('err.counterparty.clientRoleHasDocuments', getLocale(), {
+            workOrders,
+            invoices,
+            payments,
+          }),
+        );
+      }
+    }
+    if (SUPPLIER_TYPES.includes(from) && !SUPPLIER_TYPES.includes(to)) {
+      const [purchaseOrders, supplierReturns, supplierPayments] = await Promise.all([
+        this.prisma.purchaseOrder.count({ where: { orgId, supplierId: id, deletedAt: null } }),
+        this.prisma.supplierReturn.count({ where: { orgId, supplierId: id, deletedAt: null } }),
+        this.prisma.supplierPayment.count({ where: { orgId, supplierId: id, deletedAt: null } }),
+      ]);
+      if (purchaseOrders + supplierReturns + supplierPayments > 0) {
+        throw new BadRequestException(
+          translateError('err.counterparty.supplierRoleHasDocuments', getLocale(), {
+            purchaseOrders,
+            supplierReturns,
+            supplierPayments,
+          }),
+        );
+      }
+    }
   }
 
   /**
