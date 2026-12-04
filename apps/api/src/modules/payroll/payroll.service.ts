@@ -11,12 +11,17 @@ import { normalizeKyivDateRange } from '../../common/utils/kyiv-date';
 import {
   allocateAccruedByWorkOrder,
   computeAccrued,
+  daysInRanges,
   deriveRateParams,
   fixedPartOfPeriod,
-  monthShareOfPeriod,
   parseRateParams,
   parseRateScheme,
+  parseSalaryRanges,
+  salaryRangesFor,
+  shareOfRanges,
+  type DateRange,
   type ParsedRateScheme,
+  type SalaryEmployment,
 } from './payroll.calculator';
 import {
   CreatePayrollPeriodDto,
@@ -41,7 +46,10 @@ function normalizeDateRange(from: string, to: string) {
 }
 
 /** Клієнт БД для агрегатів: звичайний або транзакційний (розрахунок іде всередині транзакції). */
-type PayrollDb = Pick<Prisma.TransactionClient, '$queryRaw' | 'employee'>;
+type PayrollDb = Pick<Prisma.TransactionClient, '$queryRaw' | 'employee' | 'payrollLine'>;
+
+/** Рядок живого розрахунку + дні окладу, які compute() запише знімком (BR-PAYR-006/017). */
+type AccrualLine = PayrollLineDto & { salaryRanges?: DateRange[] };
 
 /** Параметри одного розрахунку: межі, календарні дати періоду, філія, поточна відомість. */
 interface AccrualScope {
@@ -73,7 +81,50 @@ function notAccruedElsewhere(orgId: string, periodId?: string): Prisma.Sql {
           AND pp."deletedAt" IS NULL
           AND pp."status" = ANY(ARRAY['COMPUTED','PAID']::"PayrollPeriodStatus"[])
           ${periodId ? Prisma.sql`AND pp.id <> ${periodId}::uuid` : Prisma.empty}
+      )
+      AND NOT EXISTS (
+        -- BR-PAYR-018: відомість без розшифровки по нарядах (розрахована до її впровадження)
+        -- займає свій період — наряди, завершені в її київських межах і в її філії, не беруться.
+        SELECT 1
+        FROM payroll_periods lp
+        WHERE lp."orgId" = ${orgId}::uuid
+          AND lp."deletedAt" IS NULL
+          AND lp."status" = ANY(ARRAY['COMPUTED','PAID']::"PayrollPeriodStatus"[])
+          ${periodId ? Prisma.sql`AND lp.id <> ${periodId}::uuid` : Prisma.empty}
+          AND (lp."branchId" IS NULL OR lp."branchId" = wo."branchId")
+          -- completedAt — timestamp без зони в UTC; межі — київська північ (BR-PAYR-002).
+          AND wo."completedAt" >= (lp."periodStart"::timestamp AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'UTC'
+          AND wo."completedAt" < ((lp."periodEnd" + 1)::timestamp AT TIME ZONE 'Europe/Kyiv') AT TIME ZONE 'UTC'
+          AND EXISTS (
+            SELECT 1
+            FROM payroll_lines ll
+            WHERE ll."orgId" = ${orgId}::uuid
+              AND ll."periodId" = lp.id
+              AND ll."linesCount" > 0
+              AND NOT EXISTS (
+                SELECT 1 FROM payroll_line_work_orders lw WHERE lw."payrollLineId" = ll.id
+              )
+          )
       )`;
+}
+
+/** `@db.Date` → `YYYY-MM-DD` (Prisma віддає дату як північ UTC); порожня → null. */
+function isoDate(d: Date | null | undefined): string | null {
+  return d instanceof Date ? d.toISOString().slice(0, 10) : null;
+}
+
+/** Дати працівника для днів окладу (BR-PAYR-001, BR-PAYR-006): статус вирішує лише «FIRED без дати». */
+function employmentOf(e: {
+  dateOfHire?: Date | null;
+  dateOfFire?: Date | null;
+  status?: string | null;
+}): SalaryEmployment {
+  const dateOfFire = isoDate(e.dateOfFire);
+  return {
+    dateOfHire: isoDate(e.dateOfHire),
+    dateOfFire,
+    firedWithoutDate: e.status === 'FIRED' && dateOfFire === null,
+  };
 }
 
 // Агрегований виробіток співробітника за завершеними роботами періоду.
@@ -82,6 +133,9 @@ interface WorkAggRow {
   firstName: string;
   lastName: string;
   rateScheme: Prisma.JsonValue;
+  dateOfHire: Date | null;
+  dateOfFire: Date | null;
+  status: string;
   totalNormoHours: number;
   totalAmount: number;
   linesCount: bigint;
@@ -101,18 +155,31 @@ interface WorkOrderAggRow {
 }
 
 /**
- * BR-PAYR-016: умови схеми в рядку живого розрахунку — параметри поточної схеми працівника (їх
- * compute() і запише знімком) та оклад за період для «оклад + бонус».
+ * Рядок живого розрахунку (BR-PAYR-001/006/016/017): нараховане, умови поточної схеми працівника
+ * (їх compute() запише знімком), а для «оклад + бонус» — оклад лише за дні окладу (`ranges`:
+ * дні роботи в періоді, ще не оплачені окладом в іншій відомості) і самі ці дні.
  */
-function liveRateTerms(
+function liveLine(
+  base: Pick<PayrollLineDto, 'employeeId' | 'employeeName' | 'linesCount'>,
   scheme: ParsedRateScheme | null,
-  monthShare: number,
-): Pick<PayrollLineDto, 'rateParams' | 'rateDerived' | 'fixedPart'> {
+  work: { baseAmount: number; normoHours: number },
+  ranges: DateRange[],
+): AccrualLine {
+  const share = scheme?.type === 'fixed_plus_bonus' ? shareOfRanges(ranges) : 0;
   return {
+    ...base,
+    rateSchemeType: scheme?.type ?? 'unknown',
+    baseAmount: money(work.baseAmount),
+    normoHours: work.normoHours,
+    accruedAmount: computeAccrued(scheme, work, share),
     rateParams: scheme?.params ?? null,
     rateDerived: false,
     ...(scheme?.type === 'fixed_plus_bonus'
-      ? { fixedPart: fixedPartOfPeriod(scheme.params.fixedMonthly, monthShare) }
+      ? {
+          fixedPart: fixedPartOfPeriod(scheme.params.fixedMonthly, share),
+          salaryDays: daysInRanges(ranges),
+          salaryRanges: ranges,
+        }
       : {}),
   };
 }
@@ -146,9 +213,8 @@ export class PayrollService {
     db: PayrollDb,
     orgId: string,
     scope: AccrualScope,
-  ): Promise<PayrollLineDto[]> {
+  ): Promise<AccrualLine[]> {
     const { fromDate, toDate, branchId } = scope;
-    const monthShare = monthShareOfPeriod(scope.from, scope.to);
 
     const rows = await db.$queryRaw<WorkAggRow[]>`
       SELECT
@@ -156,6 +222,9 @@ export class PayrollService {
         e."firstName",
         e."lastName",
         e."rateScheme",
+        e."dateOfHire",
+        e."dateOfFire",
+        e."status",
         COALESCE(SUM(wol."normoHours"), 0)::float AS "totalNormoHours",
         COALESCE(SUM(wol."amount"), 0)::float     AS "totalAmount",
         COUNT(*)                                   AS "linesCount"
@@ -172,51 +241,133 @@ export class PayrollService {
         AND wo."completedAt" <= ${toDate}
         ${branchId ? Prisma.sql`AND wo."branchId" = ${branchId}::uuid` : Prisma.empty}
         ${notAccruedElsewhere(orgId, scope.periodId)}
-      GROUP BY wol."employeeId", e."firstName", e."lastName", e."rateScheme"
+      GROUP BY wol."employeeId", e."firstName", e."lastName", e."rateScheme",
+               e."dateOfHire", e."dateOfFire", e."status"
       ORDER BY "totalAmount" DESC
     `;
 
-    const lines: PayrollLineDto[] = rows.map(r => {
-      const scheme = parseRateScheme(r.rateScheme);
-      const baseAmount = money(r.totalAmount); // ::float у SQL → вже number
-      const normoHours = Number(r.totalNormoHours);
-      return {
-        employeeId: r.employeeId,
-        employeeName: formatPersonName(r.lastName, r.firstName),
-        rateSchemeType: scheme?.type ?? 'unknown',
-        baseAmount,
-        normoHours,
-        linesCount: Number(r.linesCount),
-        accruedAmount: computeAccrued(scheme, { baseAmount, normoHours }, monthShare),
-        ...liveRateTerms(scheme, monthShare),
-      };
-    });
+    const withWork = rows.map(r => ({ row: r, scheme: parseRateScheme(r.rateScheme) }));
+    const withoutWork = await this.salariedWithoutWork(
+      db,
+      orgId,
+      scope,
+      rows.map(r => r.employeeId),
+    );
+    // BR-PAYR-017: дні, уже оплачені окладом в інших відомостях, — ОДНИМ запитом на всіх окладників.
+    const covered = await this.coveredSalaryDays(db, orgId, scope, [
+      ...withWork.filter(w => w.scheme?.type === 'fixed_plus_bonus').map(w => w.row.employeeId),
+      ...withoutWork.map(w => w.employee.id),
+    ]);
+    const period = { from: scope.from, to: scope.to };
+    const rangesOf = (
+      scheme: ParsedRateScheme | null,
+      employeeId: string,
+      employment: SalaryEmployment,
+    ): DateRange[] =>
+      scheme?.type === 'fixed_plus_bonus'
+        ? salaryRangesFor(period, employment, covered.get(employeeId) ?? [])
+        : [];
 
-    return [...lines, ...(await this.salariedWithoutWork(db, orgId, scope, lines, monthShare))];
+    const lines = withWork.map(({ row: r, scheme }) =>
+      liveLine(
+        {
+          employeeId: r.employeeId,
+          employeeName: formatPersonName(r.lastName, r.firstName),
+          linesCount: Number(r.linesCount),
+        },
+        scheme,
+        // ::float у SQL → вже number
+        { baseAmount: money(r.totalAmount), normoHours: Number(r.totalNormoHours) },
+        rangesOf(scheme, r.employeeId, employmentOf(r)),
+      ),
+    );
+    const salaried: AccrualLine[] = [];
+    for (const { employee: e, scheme } of withoutWork) {
+      const ranges = rangesOf(scheme, e.id, employmentOf(e));
+      // Без робіт рядок дає лише оклад: не лишилось жодного дня окладу — рядка немає.
+      if (ranges.length === 0) continue;
+      salaried.push(
+        liveLine(
+          {
+            employeeId: e.id,
+            employeeName: formatPersonName(e.lastName, e.firstName),
+            linesCount: 0,
+          },
+          scheme,
+          { baseAmount: 0, normoHours: 0 },
+          ranges,
+        ),
+      );
+    }
+    return [...lines, ...salaried];
+  }
+
+  /**
+   * BR-PAYR-017: дні, уже оплачені окладом кожному з працівників в інших невидалених відомостях
+   * COMPUTED / PAID (будь-якої філії), що перетинаються з періодом. Рядок без знімка днів (до
+   * 2026-12-04) займає весь період своєї відомості. Лише рядки «оклад + бонус»: дні на відсотку
+   * окладом не оплачені. Розрахунок тримає блокування організації (BR-PAYR-015), тож перетинна
+   * відомість, що рахується паралельно, тут уже видна або ще не почалась.
+   */
+  private async coveredSalaryDays(
+    db: PayrollDb,
+    orgId: string,
+    scope: AccrualScope,
+    employeeIds: string[],
+  ): Promise<Map<string, DateRange[]>> {
+    const covered = new Map<string, DateRange[]>();
+    if (employeeIds.length === 0) return covered;
+    const rows = await db.payrollLine.findMany({
+      where: {
+        orgId,
+        employeeId: { in: employeeIds },
+        rateSchemeType: 'fixed_plus_bonus',
+        ...(scope.periodId ? { periodId: { not: scope.periodId } } : {}),
+        period: {
+          orgId,
+          deletedAt: null,
+          status: { in: ['COMPUTED', 'PAID'] },
+          periodStart: { lte: new Date(`${scope.to}T00:00:00Z`) },
+          periodEnd: { gte: new Date(`${scope.from}T00:00:00Z`) },
+        },
+      },
+      select: {
+        employeeId: true,
+        salaryRanges: true,
+        period: { select: { periodStart: true, periodEnd: true } },
+      },
+    });
+    for (const r of rows) {
+      const ranges = parseSalaryRanges(r.salaryRanges) ?? [
+        { from: isoDate(r.period.periodStart) ?? '', to: isoDate(r.period.periodEnd) ?? '' },
+      ];
+      covered.set(r.employeeId, [...(covered.get(r.employeeId) ?? []), ...ranges]);
+    }
+    return covered;
   }
 
   /**
    * BR-PAYR-001: працівник на окладі (`fixed_plus_bonus`) отримує рядок у відомості й без жодної
-   * завершеної роботи за період — база 0, оклад за часткою періоду. Раніше агрегат починався з
+   * завершеної роботи за період — база 0, оклад за днями окладу. Раніше агрегат починався з
    * рядків робіт, і такий працівник у відомість не потрапляв узагалі.
-   * Беруться активні невидалені працівники, прийняті не пізніше кінця періоду й не звільнені до
-   * його початку; у відомості по філії — лише прив'язані до неї (або з доступом до всіх філій).
+   * Кандидати — невидалені працівники на окладі, прийняті не пізніше кінця періоду й не звільнені
+   * до його початку; у відомості по філії — лише прив'язані до неї (або з доступом до всіх філій).
+   * Статус не фільтрується: «У відпустці» отримує оклад, «Звільнений» без дати — ні (вирішує
+   * `salaryRangesFor`, рішення власника 2026-12-04).
    */
   private async salariedWithoutWork(
     db: PayrollDb,
     orgId: string,
     scope: AccrualScope,
-    withWork: PayrollLineDto[],
-    monthShare: number,
-  ): Promise<PayrollLineDto[]> {
+    withWorkIds: string[],
+  ) {
     const periodStart = new Date(`${scope.from}T00:00:00Z`);
     const periodEnd = new Date(`${scope.to}T23:59:59.999Z`);
     const employees = await db.employee.findMany({
       where: {
         orgId,
         deletedAt: null,
-        status: 'ACTIVE',
-        id: { notIn: withWork.map(l => l.employeeId) },
+        id: { notIn: withWorkIds },
         AND: [
           { OR: [{ dateOfHire: null }, { dateOfHire: { lte: periodEnd } }] },
           { OR: [{ dateOfFire: null }, { dateOfFire: { gte: periodStart } }] },
@@ -232,26 +383,21 @@ export class PayrollService {
             : []),
         ],
       },
-      select: { id: true, firstName: true, lastName: true, rateScheme: true },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        rateScheme: true,
+        dateOfHire: true,
+        dateOfFire: true,
+        status: true,
+      },
       orderBy: [{ lastName: 'asc' }, { firstName: 'asc' }],
       take: 1000,
     });
-    const result: PayrollLineDto[] = [];
-    for (const e of employees) {
-      const scheme = parseRateScheme(e.rateScheme);
-      if (scheme?.type !== 'fixed_plus_bonus') continue;
-      result.push({
-        employeeId: e.id,
-        employeeName: formatPersonName(e.lastName, e.firstName),
-        rateSchemeType: scheme.type,
-        baseAmount: money(0),
-        normoHours: 0,
-        linesCount: 0,
-        accruedAmount: computeAccrued(scheme, { baseAmount: 0, normoHours: 0 }, monthShare),
-        ...liveRateTerms(scheme, monthShare),
-      });
-    }
-    return result;
+    return employees
+      .map(employee => ({ employee, scheme: parseRateScheme(employee.rateScheme) }))
+      .filter(e => e.scheme?.type === 'fixed_plus_bonus');
   }
 
   /** Філія відомості мусить існувати в організації й не бути видаленою (BR-PAYR-003). */
@@ -319,13 +465,15 @@ export class PayrollService {
   ): Promise<PayrollPreviewDto> {
     const { fromDate, toDate } = normalizeDateRange(from, to);
     await this.assertBranch(orgId, branchId);
-    const lines = await this.aggregate(this.prisma, orgId, {
+    const accrual = await this.aggregate(this.prisma, orgId, {
       fromDate,
       toDate,
       from,
       to,
       branchId,
     });
+    // Дні окладу — внутрішній знімок для compute(); у відповідь іде лише їх кількість.
+    const lines: PayrollLineDto[] = accrual.map(({ salaryRanges: _ranges, ...line }) => line);
     const totalAccrued = sumMoney(lines.map(l => l.accruedAmount));
     return { lines, totalAccrued, from, to };
   }
@@ -445,7 +593,7 @@ export class PayrollService {
       branchId: period.branchId ?? undefined,
       periodId: id,
     };
-    let lines: PayrollLineDto[] = [];
+    let lines: AccrualLine[] = [];
 
     await this.prisma.$transaction(
       async tx => {
@@ -495,6 +643,11 @@ export class PayrollService {
                 accruedAmount: l.accruedAmount,
                 // BR-PAYR-016: знімок умов — зміна ставки працівника потім розшифровку не міняє.
                 ...(l.rateParams ? { rateParams: l.rateParams } : {}),
+                // BR-PAYR-006/017: оклад і дні, за які його нараховано, — наступна перетинна
+                // відомість віднімає саме ці дні, розшифровка показує саме цю суму.
+                ...(l.salaryRanges
+                  ? { fixedAmount: l.fixedPart ?? 0, salaryRanges: l.salaryRanges }
+                  : {}),
               },
               select: { id: true },
             });
@@ -688,6 +841,8 @@ export class PayrollService {
       accruedAmount: Prisma.Decimal;
       paidAmount: Prisma.Decimal;
       rateParams?: Prisma.JsonValue;
+      fixedAmount?: Prisma.Decimal | null;
+      salaryRanges?: Prisma.JsonValue;
       employee?: { firstName: string; lastName: string };
       workOrders?: {
         workOrderId: string;
@@ -713,10 +868,18 @@ export class PayrollService {
             baseAmount,
             normoHours: l.normoHours,
           });
+      const isSalary = l.rateSchemeType === 'fixed_plus_bonus';
+      // BR-PAYR-006/017: оклад і дні — зі знімка; рядок до 2026-12-04 — увесь період.
+      const fixedAmount =
+        l.fixedAmount !== null && l.fixedAmount !== undefined ? Number(l.fixedAmount) : null;
+      const salaryRanges = isSalary
+        ? (parseSalaryRanges(l.salaryRanges) ?? [{ from: periodStart, to: periodEnd }])
+        : null;
       const allocation = allocateAccruedByWorkOrder({
         rateSchemeType: l.rateSchemeType,
         accruedAmount,
         scheme,
+        fixedAmount,
         periodStart,
         periodEnd,
         workOrders: (l.workOrders ?? []).map(w => ({
@@ -745,6 +908,7 @@ export class PayrollService {
         rateParams: scheme?.params ?? derived,
         rateDerived: derived !== null,
         ...(allocation.fixedPart !== null ? { fixedPart: allocation.fixedPart } : {}),
+        ...(salaryRanges ? { salaryDays: daysInRanges(salaryRanges) } : {}),
         ...(workOrders ? { workOrders } : {}),
       };
     });

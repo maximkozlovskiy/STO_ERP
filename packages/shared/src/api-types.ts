@@ -7996,8 +7996,10 @@ export interface components {
             rateParams: components["schemas"]["PayrollRateParamsDto"] | null;
             /** @description Умови виведено з нарахування (рядок розраховано до знімка умов) — «≈» у вікні */
             rateDerived: boolean;
-            /** @description Оклад за період («оклад + бонус», BR-PAYR-016) — окремий рядок розшифровки */
+            /** @description Оклад за період («оклад + бонус», BR-PAYR-016) — окремий рядок розшифровки; лише за дні окладу (BR-PAYR-006/017) */
             fixedPart?: number;
+            /** @description Днів окладу в періоді («оклад + бонус», BR-PAYR-006/017): дні роботи між прийомом і звільненням, ще не оплачені окладом в іншій відомості; для рядків до 2026-12-04 — усі дні періоду */
+            salaryDays?: number;
             /** @description Фактично виплачено (лише у збереженому періоді) */
             paidAmount?: number;
             /** @description Розшифровка по нарядах (лише у GET /payroll/periods/:id) */

@@ -151,9 +151,17 @@ export class PayrollLineDto {
   })
   rateDerived!: boolean;
   @ApiPropertyOptional({
-    description: 'Оклад за період («оклад + бонус», BR-PAYR-016) — окремий рядок розшифровки',
+    description:
+      'Оклад за період («оклад + бонус», BR-PAYR-016) — окремий рядок розшифровки; лише за дні ' +
+      'окладу (BR-PAYR-006/017)',
   })
   fixedPart?: number;
+  @ApiPropertyOptional({
+    description:
+      'Днів окладу в періоді («оклад + бонус», BR-PAYR-006/017): дні роботи між прийомом і ' +
+      'звільненням, ще не оплачені окладом в іншій відомості; для рядків до 2026-12-04 — усі дні періоду',
+  })
+  salaryDays?: number;
   @ApiPropertyOptional({ description: 'Фактично виплачено (лише у збереженому періоді)' })
   paidAmount?: number;
   @ApiPropertyOptional({
