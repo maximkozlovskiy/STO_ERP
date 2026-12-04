@@ -84,7 +84,7 @@ export function WorkOrderPartsSection({
   // Товари наряду змінились — стан закупівлі (нестача рядків, позиції списків) перечитується.
   const invalidateProcurement = useInvalidateProcurement();
   const partsChanged = () => {
-    invalidateProcurement();
+    void invalidateProcurement();
     onChanged();
   };
 

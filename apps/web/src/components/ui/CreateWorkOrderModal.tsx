@@ -837,6 +837,99 @@ export function CreateWorkOrderModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, workOrderId]);
 
+  /**
+   * Завантажений наряд — у картку: стан, рядки й нова «чиста» база форми (`reset`). Те саме після
+   * збереження без закриття (`save({ close: false })`, «До списку купівлі»): рядки отримують `id`,
+   * тож повторне збереження не POST-ить їх удруге. `references: false` — довідники клієнта (авто,
+   * договори) не перечитуються: клієнт той самий.
+   */
+  const applyLoadedWorkOrder = (
+    id: string,
+    wo: WorkOrderDetail,
+    { references = true }: { references?: boolean } = {},
+  ) => {
+    setDeletedDocId(wo.deletedAt ? id : null);
+    setLoadedDocId(id);
+    setWoNumber(wo.number);
+    setCurrentStatus(wo.status);
+    setPayState(toPayState(wo));
+    const loadedLines: LocalLine[] = wo.lines.map(l => ({
+      _key: nextKey(),
+      id: l.id,
+      workId: l.workId,
+      workName: l.workName ?? '',
+      employeeId: l.employeeId,
+      employeeName: l.employeeName ?? '',
+      normoHours: String(l.normoHours),
+      actualHours: l.actualHours != null ? String(l.actualHours) : '',
+      price: String(l.price),
+    }));
+    const loadedParts: LocalPart[] = wo.parts.map(p => ({
+      _key: nextKey(),
+      id: p.id,
+      goodId: p.goodId,
+      goodName: p.goodName ?? '',
+      goodInternalCode: p.goodInternalCode ?? null,
+      goodSku: p.goodSku ?? null,
+      goodBrandName: p.goodBrandName ?? null,
+      warehouseId: p.warehouseId,
+      quantity: String(p.quantity),
+      costPrice: p.costPrice ?? null,
+      price: String(p.price),
+      // зберігаємо UoM що повернув backend, інакше inline-edit dropdown
+      // скине вибір до дефолту "шт" навіть якщо реально товар у "кг".
+      unitOfMeasureId: p.unitOfMeasureId ?? '',
+      unitShortName: p.unitShortName ?? '',
+    }));
+    savedScheduleRef.current = {
+      plannedStartAt: isoToKyivLocalDateTime(wo.plannedAt),
+      plannedEndAt: isoToKyivLocalDateTime(wo.dueDate),
+      liftId: wo.liftId ?? '',
+    };
+    // reset() із завантаженими даними → нова «чиста» база (rhfDirty=false для незмінених даних).
+    // lines/parts несуть _key/display-поля поза схемою (widened у field-array item).
+    reset({
+      ...emptyDefaults(),
+      branchId: wo.branchId ?? '',
+      vehicleId: wo.vehicleId ?? '',
+      counterpartyId: wo.counterpartyId ?? '',
+      contractId: wo.contractId ?? '',
+      currencyId: wo.currencyId ?? '',
+      liftId: wo.liftId ?? '',
+      description: wo.description ?? '',
+      priority: wo.priority ?? 'NORMAL',
+      repairCategory: wo.repairCategory ?? '',
+      documentDate: wo.documentDate ? wo.documentDate.slice(0, 10) : kyivToday(),
+      plannedStartAt: savedScheduleRef.current.plannedStartAt,
+      plannedEndAt: savedScheduleRef.current.plannedEndAt,
+      plannedHours: wo.plannedHours != null ? String(wo.plannedHours) : '',
+      actualHours: wo.actualHours != null ? String(wo.actualHours) : '',
+      lines: loadedLines as unknown as WorkOrderFormInput['lines'],
+      parts: loadedParts as unknown as WorkOrderFormInput['parts'],
+    });
+    setCounterpartyDisplayName(wo.counterpartyName ?? '');
+    setCpPhone('');
+    if (!references) return;
+    // Роль без довідників авто й підйомників бачить у полях лише значення самого наряду.
+    seedOwnLift(wo.liftId ? { id: wo.liftId, name: wo.liftName ?? '' } : null);
+    if (wo.counterpartyId) {
+      loadVehicles(
+        wo.counterpartyId,
+        wo.vehicleId,
+        wo.vehicleId
+          ? {
+              id: wo.vehicleId,
+              make: '',
+              model: '',
+              licensePlate: null,
+              summary: wo.vehicleSummary,
+            }
+          : undefined,
+      );
+      loadContracts(wo.counterpartyId);
+    }
+  };
+
   // Edit mode — load existing WO data when modal opens or workOrderId changes.
   // Cancellation guard: at TabBar restore time, the user can click tab B while A's
   // fetch is still in flight — without `cancelled` flag A's late-resolved data would
@@ -852,85 +945,7 @@ export function CreateWorkOrderModal({
     apiFetch<WorkOrderDetail>(`/work-orders/${workOrderId}?withDeleted=true`)
       .then(wo => {
         if (cancelled) return;
-        setDeletedDocId(wo.deletedAt ? workOrderId : null);
-        setLoadedDocId(workOrderId);
-        setWoNumber(wo.number);
-        setCurrentStatus(wo.status);
-        setPayState(toPayState(wo));
-        const loadedLines: LocalLine[] = wo.lines.map(l => ({
-          _key: nextKey(),
-          id: l.id,
-          workId: l.workId,
-          workName: l.workName ?? '',
-          employeeId: l.employeeId,
-          employeeName: l.employeeName ?? '',
-          normoHours: String(l.normoHours),
-          actualHours: l.actualHours != null ? String(l.actualHours) : '',
-          price: String(l.price),
-        }));
-        const loadedParts: LocalPart[] = wo.parts.map(p => ({
-          _key: nextKey(),
-          id: p.id,
-          goodId: p.goodId,
-          goodName: p.goodName ?? '',
-          goodInternalCode: p.goodInternalCode ?? null,
-          goodSku: p.goodSku ?? null,
-          goodBrandName: p.goodBrandName ?? null,
-          warehouseId: p.warehouseId,
-          quantity: String(p.quantity),
-          costPrice: p.costPrice ?? null,
-          price: String(p.price),
-          // зберігаємо UoM що повернув backend, інакше inline-edit dropdown
-          // скине вибір до дефолту "шт" навіть якщо реально товар у "кг".
-          unitOfMeasureId: p.unitOfMeasureId ?? '',
-          unitShortName: p.unitShortName ?? '',
-        }));
-        savedScheduleRef.current = {
-          plannedStartAt: isoToKyivLocalDateTime(wo.plannedAt),
-          plannedEndAt: isoToKyivLocalDateTime(wo.dueDate),
-          liftId: wo.liftId ?? '',
-        };
-        // reset() із завантаженими даними → нова «чиста» база (rhfDirty=false для незмінених даних).
-        // lines/parts несуть _key/display-поля поза схемою (widened у field-array item).
-        reset({
-          ...emptyDefaults(),
-          branchId: wo.branchId ?? '',
-          vehicleId: wo.vehicleId ?? '',
-          counterpartyId: wo.counterpartyId ?? '',
-          contractId: wo.contractId ?? '',
-          currencyId: wo.currencyId ?? '',
-          liftId: wo.liftId ?? '',
-          description: wo.description ?? '',
-          priority: wo.priority ?? 'NORMAL',
-          repairCategory: wo.repairCategory ?? '',
-          documentDate: wo.documentDate ? wo.documentDate.slice(0, 10) : kyivToday(),
-          plannedStartAt: savedScheduleRef.current.plannedStartAt,
-          plannedEndAt: savedScheduleRef.current.plannedEndAt,
-          plannedHours: wo.plannedHours != null ? String(wo.plannedHours) : '',
-          actualHours: wo.actualHours != null ? String(wo.actualHours) : '',
-          lines: loadedLines as unknown as WorkOrderFormInput['lines'],
-          parts: loadedParts as unknown as WorkOrderFormInput['parts'],
-        });
-        setCounterpartyDisplayName(wo.counterpartyName ?? '');
-        setCpPhone('');
-        // Роль без довідників авто й підйомників бачить у полях лише значення самого наряду.
-        seedOwnLift(wo.liftId ? { id: wo.liftId, name: wo.liftName ?? '' } : null);
-        if (wo.counterpartyId) {
-          loadVehicles(
-            wo.counterpartyId,
-            wo.vehicleId,
-            wo.vehicleId
-              ? {
-                  id: wo.vehicleId,
-                  make: '',
-                  model: '',
-                  licensePlate: null,
-                  summary: wo.vehicleSummary,
-                }
-              : undefined,
-          );
-          loadContracts(wo.counterpartyId);
-        }
+        applyLoadedWorkOrder(workOrderId, wo);
       })
       .catch(e => {
         if (cancelled) return;
@@ -1205,6 +1220,7 @@ export function CreateWorkOrderModal({
 
   // ── BR-WO-040: філія наряду — філія підйомника ─────────────────────────────────
   const branchHintId = useId();
+  const liftFrozenHintId = useId();
   const liftBranchOf = useCallback(
     (liftId: string) => (liftId ? (liftsById.get(liftId)?.branchId ?? null) : null),
     [liftsById],
@@ -1267,6 +1283,15 @@ export function CreateWorkOrderModal({
   // Підйомник у зоні філії — «Філія» не вибирається: значення — філія підйомника (сервер, BR-WO-040,
   // збереже саме її). Без підйомника чи підйомник без зони — поле вільне.
   const branchLockedByLift = liftBranchOf(form.liftId) !== null;
+  // BR-WO-040: є проведена оплата чи рахунок — філію наряду (каса, ПРРО) не змінити, тож підйомники
+  // інших філій недоступні (сервер відповів би 400 liftBranchLocked). Підйомник без зони — вільний.
+  const liftBranchFrozen =
+    isEditMode && ((payState?.paidAmount ?? 0) > 0 || (linkedDocsCounts?.invoices ?? 0) > 0);
+  const liftOfOtherBranch = (liftId: string) => {
+    const branch = liftBranchOf(liftId);
+    return branch !== null && branch !== form.branchId;
+  };
+  const showLiftBranchFrozen = liftBranchFrozen && lifts.some(l => liftOfOtherBranch(l.id));
   const activeMechanicIds = useMemo(() => employees.map(e => e.id), [employees]);
   // Свіжі входи правила для «+ Послуга»: категорії її робіт приходять після await.
   const executorInputsRef = useRef({
@@ -1603,11 +1628,16 @@ export function CreateWorkOrderModal({
     }
   };
 
-  const save = async () => {
+  /**
+   * «Зберегти зміни». `close: false` — картка лишається відкритою й перечитує наряд (рядки з `id`,
+   * нова «чиста» база форми) і стан закупівлі: так «До списку купівлі» спершу зберігає незбережені
+   * товари (рішення власника 2026-12-04). `true` — збережено (і перечитано).
+   */
+  const save = async ({ close = true }: { close?: boolean } = {}): Promise<boolean> => {
     // Ctrl+Enter у модалці кличе цей самий обробник — видалений наряд не зберігаємо.
-    if (!workOrderId || viewOnly) return;
+    if (!workOrderId || viewOnly) return false;
     // WEB-H3: синхронний guard проти concurrent double-submit (savingRef фліпається до re-render).
-    if (savingRef.current || transitioningRef.current) return;
+    if (savingRef.current || transitioningRef.current) return false;
     // Commit any open inline-edit row synchronously so save() reads the latest actualHours.
     // setLines is async (React batched), so compute the merged snapshot here and use it
     // directly in the rest of save() via committedLines instead of the stale `lines` closure.
@@ -1633,7 +1663,7 @@ export function CreateWorkOrderModal({
       });
       if (!parsed.success) {
         setError(validationText(parsed.error.issues[0]?.message ?? t('card.checkFields')));
-        return;
+        return false;
       }
     }
     setSavingBoth(true);
@@ -1821,18 +1851,54 @@ export function CreateWorkOrderModal({
           form.liftId !== saved.liftId)
       )
         notifyCalendarChanged();
+      if (!close) {
+        // Перечитати наряд ДО скидання postedPartKeysRef: не вдалось — нові рядки лишаються без
+        // `id`, і повторне «Зберегти» пропустить уже збережені за `_key`, а не задвоїть їх.
+        const requestedId = workOrderId;
+        let fresh: WorkOrderDetail;
+        try {
+          fresh = await apiFetch<WorkOrderDetail>(`/work-orders/${requestedId}?withDeleted=true`);
+        } catch (e: unknown) {
+          setError(e instanceof Error ? e.message : t('detail.loadError'));
+          return false;
+        }
+        if (workOrderIdRef.current !== requestedId) return false;
+        applyLoadedWorkOrder(requestedId, fresh, { references: false });
+      }
       postedLineKeysRef.current = new Set();
       postedPartKeysRef.current = new Set();
       dirty.resetDirty();
-      // Товари наряду могли змінитись — стан закупівлі (нестача, позиції списків) перечитується.
-      invalidateProcurement();
       onUpdated?.();
+      // Товари наряду могли змінитись — стан закупівлі (нестача, позиції списків) перечитується;
+      // без закриття картки — дочекатися: діалог «До списку купівлі» рахує нестачу з нього.
+      if (!close) {
+        await invalidateProcurement();
+        return true;
+      }
+      void invalidateProcurement();
       onClose();
+      return true;
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t('detail.saveError'));
+      return false;
     } finally {
       setSavingBoth(false);
     }
+  };
+
+  /**
+   * «До списку купівлі» з незбереженими товарами: нестачу рахує сервер за збереженими рядками, тож
+   * спершу — підтвердження й збереження без закриття картки (рішення власника 2026-12-04; раніше —
+   * лише попередження, і нові товари в діалог не потрапляли). `false` — відмова чи помилка.
+   */
+  const saveBeforeSendToList = async (): Promise<boolean> => {
+    const ok = await confirmOverCard({
+      title: t('card.saveBeforeList.title'),
+      message: t('card.saveBeforeList.message', { n: unsavedParts }),
+      confirmLabel: t('card.saveBeforeList.confirm'),
+    });
+    if (!ok) return false;
+    return save({ close: false });
   };
 
   const doTransition = async (newStatus: string) => {
@@ -1896,7 +1962,7 @@ export function CreateWorkOrderModal({
       // «Виконано» перераховує суму наряду — перечитуємо гроші для «Оплатити».
       void reloadPayState();
       // Перехід міняє резерв і позиції списків купівлі наряду (BR-WO-021, BR-PL-013).
-      invalidateProcurement();
+      void invalidateProcurement();
       onUpdated?.();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t('card.transitionError'));
@@ -2660,15 +2726,39 @@ export function CreateWorkOrderModal({
                             value={form.liftId}
                             onChange={e => pickLift(e.target.value)}
                             disabled={!canEdit}
-                            aria-describedby={showBranchFromLift ? branchHintId : undefined}
+                            aria-describedby={
+                              [
+                                showBranchFromLift && branchHintId,
+                                showLiftBranchFrozen && liftFrozenHintId,
+                              ]
+                                .filter(Boolean)
+                                .join(' ') || undefined
+                            }
                           >
                             <option value="">{t('card.noLift')}</option>
                             {lifts.map(l => (
-                              <option key={l.id} value={l.id}>
+                              <option
+                                key={l.id}
+                                value={l.id}
+                                disabled={
+                                  liftBranchFrozen &&
+                                  l.id !== form.liftId &&
+                                  liftOfOtherBranch(l.id)
+                                }
+                              >
                                 {l.name}
                               </option>
                             ))}
                           </Select>
+                          {showLiftBranchFrozen && (
+                            <p
+                              id={liftFrozenHintId}
+                              className="mt-1 text-[12px] text-muted-foreground"
+                              data-testid="wo-lift-branch-frozen"
+                            >
+                              {t('card.liftBranchFrozen')}
+                            </p>
+                          )}
                           {showBranchFromLift && (
                             <p
                               id={branchHintId}
@@ -2816,6 +2906,7 @@ export function CreateWorkOrderModal({
                         status={currentStatus}
                         parts={savedPartsForProcurement}
                         unsavedParts={unsavedParts}
+                        onSaveFirst={saveBeforeSendToList}
                         procurement={procurement}
                         disabled={saving}
                       />

@@ -185,6 +185,48 @@ describe('CreateWorkOrderModal — філія з підйомника (BR-WO-040
     expect(branchSelect().value).toBe(SECOND);
     expect(screen.getByTestId('wo-branch-from-lift')).toHaveTextContent(HINT);
   });
+
+  // Сервер відповідає 400 liftBranchLocked, коли в наряду є проведена оплата чи рахунок (каса й ПРРО
+  // філії) — картка не дає обрати підйомник іншої філії, а не чекає відмови.
+  const FROZEN = 'Є оплата чи рахунок — філію наряду не змінити, підйомники інших філій недоступні';
+  const optionOf = (liftId: string) =>
+    Array.from(liftSelect().options).find(o => o.value === liftId)!;
+
+  // guards: BR-WO-040
+  it.each([
+    ['передоплата', { paidAmount: 500 }, []],
+    ['рахунок', {}, [{ id: 'inv-1' }]],
+  ])(
+    'збережений наряд із %s: підйомник іншої філії недоступний, підказка; та сама філія й без зони — доступні',
+    async (_l, wo, invoices) => {
+      apiFetchMock.mockImplementation(async (path: string, init?: { method?: string }) => {
+        if (path === `/work-orders/${WO}/linked-documents`)
+          return { invoices, payments: [], calendarSlots: [], warranties: [] };
+        const res = await defaultImpl(path, init);
+        return path === `/work-orders/${WO}?withDeleted=true`
+          ? { ...(res as object), totalAmount: 1000, ...wo }
+          : res;
+      });
+      renderWithQueryClient(<CreateWorkOrderModal open onClose={vi.fn()} workOrderId={WO} />);
+      await waitFor(() => expect(liftSelect().options.length).toBe(4));
+
+      await waitFor(() => expect(optionOf(LIFT_SECOND)).toBeDisabled());
+      expect(optionOf(LIFT_MAIN)).not.toBeDisabled();
+      expect(optionOf(LIFT_NO_ZONE)).not.toBeDisabled();
+      expect(screen.getByTestId('wo-lift-branch-frozen')).toHaveTextContent(FROZEN);
+      expect(liftSelect()).toHaveAccessibleDescription(FROZEN);
+    },
+  );
+
+  // guards: BR-WO-040
+  it('контроль: без оплати й рахунку — підйомник іншої філії доступний, підказки немає', async () => {
+    renderWithQueryClient(<CreateWorkOrderModal open onClose={vi.fn()} workOrderId={WO} />);
+    await waitFor(() => expect(liftSelect().options.length).toBe(4));
+    await waitFor(() => expect(branchSelect().value).toBe(MAIN));
+
+    expect(optionOf(LIFT_SECOND)).not.toBeDisabled();
+    expect(screen.queryByTestId('wo-lift-branch-frozen')).not.toBeInTheDocument();
+  });
 });
 
 /**

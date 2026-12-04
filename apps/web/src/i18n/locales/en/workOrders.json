@@ -442,6 +442,12 @@
     "lift": "Lift",
     "noLift": "— No lift —",
     "branchFromLift": "Branch changed to the lift’s branch “{{branch}}”",
+    "liftBranchFrozen": "The work order has a payment or an invoice — its branch cannot change, lifts of other branches are unavailable",
+    "saveBeforeList": {
+      "title": "Save changes and continue?",
+      "message": "Unsaved goods: {{n}}. The purchase list shortage is counted from saved goods — the work order will be saved and the card stays open.",
+      "confirm": "Save and continue"
+    },
     "conflict": {
       "lift": "Lift is busy.",
       "employee": "Mechanic is busy.",

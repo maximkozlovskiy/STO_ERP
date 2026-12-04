@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { ListPlus } from 'lucide-react';
@@ -61,11 +61,10 @@ export function useWorkOrderProcurementState(
  * інакше не має нестачі в закешованій відповіді, і «До списку купівлі» каже «нестачі немає», а
  * менша кількість урізає позиції списків (BR-PL-013) — бейдж показував би старі.
  */
-export function useInvalidateProcurement(): () => void {
+export function useInvalidateProcurement(): () => Promise<void> {
   const qc = useQueryClient();
-  return useCallback(() => {
-    void qc.invalidateQueries({ queryKey: purchaseListsKeys.all });
-  }, [qc]);
+  // Promise — до кінця перечитування активних запитів: картка після «Зберегти» чекає свіжої нестачі.
+  return useCallback(() => qc.invalidateQueries({ queryKey: purchaseListsKeys.all }), [qc]);
 }
 
 interface SendToListButtonProps {
@@ -75,10 +74,15 @@ interface SendToListButtonProps {
   parts: Array<{ id: string; goodName: string }>;
   /**
    * Скільки товарів у картці не збережено (нові рядки, змінені кількості). Нестачу рахує сервер
-   * за збереженими рядками, тож вони в діалог не потрапляють — при відкритті попереджаємо
-   * (TECH-DEBT §14, рішення: попередження, не блокування).
+   * за збереженими рядками, тож перед діалогом картка їх спершу зберігає (`onSaveFirst`).
    */
   unsavedParts?: number;
+  /**
+   * Є незбережені товари — картка питає «Зберегти зміни й продовжити?» і зберігає без закриття
+   * (рішення власника 2026-12-04). `false` — відмова чи помилка збереження: діалог не відкривається.
+   * Діалог після збереження рахує нестачу з уже свіжих `parts` і `procurement`.
+   */
+  onSaveFirst?: () => Promise<boolean>;
   procurement: WorkOrderProcurementState | undefined;
   disabled?: boolean;
   /** `link` (типово) — посилання над таблицею; `section` — кнопка в заголовку `DocumentSection`. */
@@ -95,6 +99,7 @@ export function SendToListButton({
   status,
   parts,
   unsavedParts = 0,
+  onSaveFirst,
   procurement,
   disabled,
   appearance = 'link',
@@ -103,13 +108,12 @@ export function SendToListButton({
   const { employee } = useAuth();
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<AddToListRow[]>([]);
+  // Після збереження діалог відкривається в ефекті — з `parts` / `procurement` уже нового рендера,
+  // а не з замикання кліку (там товари без `id` і нестача до збереження).
+  const [openAfterSave, setOpenAfterSave] = useState(false);
+  const savingRef = useRef(false);
 
-  // Надсилати товари з наряду до списку купівлі (BR-PL-003, BR-PL-015).
-  if (!PROCUREMENT_READ_ROLES.includes(employee?.role ?? '')) return null;
-  if (!WO_PROCUREMENT_ACTIVE_STATUSES.includes(status)) return null;
-
-  const openDialog = () => {
-    if (unsavedParts > 0) toast.warning(t('card.unsavedWarning'));
+  const showDialog = useCallback(() => {
     const missing = parts
       .map(p => ({ part: p, shortage: procurement?.shortageByPart.get(p.id) ?? 0 }))
       .filter(x => x.shortage > 0);
@@ -127,16 +131,42 @@ export function SendToListButton({
       })),
     );
     setOpen(true);
+  }, [parts, procurement, workOrderId, t]);
+
+  useEffect(() => {
+    if (!openAfterSave) return;
+    setOpenAfterSave(false);
+    showDialog();
+  }, [openAfterSave, showDialog]);
+
+  // Надсилати товари з наряду до списку купівлі (BR-PL-003, BR-PL-015).
+  if (!PROCUREMENT_READ_ROLES.includes(employee?.role ?? '')) return null;
+  if (!WO_PROCUREMENT_ACTIVE_STATUSES.includes(status)) return null;
+
+  const openDialog = async () => {
+    if (unsavedParts > 0 && onSaveFirst) {
+      if (savingRef.current) return;
+      savingRef.current = true;
+      try {
+        if (await onSaveFirst()) setOpenAfterSave(true);
+      } finally {
+        savingRef.current = false;
+      }
+      return;
+    }
+    showDialog();
   };
   const close = () => setOpen(false);
+  // Збережених товарів ще немає, але є незбережені — кнопка активна: спершу збереже їх.
+  const nothingToSend = parts.length === 0 && !(unsavedParts > 0 && onSaveFirst);
 
   return (
     <>
       {appearance === 'section' ? (
         <SectionActionButton
-          onClick={openDialog}
-          disabled={disabled || parts.length === 0}
-          title={parts.length === 0 ? t('card.saveFirst') : undefined}
+          onClick={() => void openDialog()}
+          disabled={disabled || nothingToSend}
+          title={nothingToSend ? t('card.saveFirst') : undefined}
         >
           <ListPlus className="h-3.5 w-3.5" aria-hidden="true" />
           {t('card.addToList')}
@@ -144,9 +174,9 @@ export function SendToListButton({
       ) : (
         <button
           type="button"
-          onClick={openDialog}
-          disabled={disabled || parts.length === 0}
-          title={parts.length === 0 ? t('card.saveFirst') : undefined}
+          onClick={() => void openDialog()}
+          disabled={disabled || nothingToSend}
+          title={nothingToSend ? t('card.saveFirst') : undefined}
           className="flex items-center gap-1 text-xs text-primary hover:text-primary/80 font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <ListPlus className="h-3.5 w-3.5" />
