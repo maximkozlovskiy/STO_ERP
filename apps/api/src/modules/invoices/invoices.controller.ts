@@ -25,6 +25,7 @@ import {
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiExtraModels,
+  ApiBody,
   ApiProduces,
   getSchemaPath,
 } from '@nestjs/swagger';
@@ -41,6 +42,8 @@ import {
   invoiceUpdateSchema,
   invoiceLineSchema,
   invoiceLineUpdateSchema,
+  invoiceFromWorkOrderSchema,
+  type InvoiceFromWorkOrderValues,
   type InvoiceHeaderValues,
   type InvoiceUpdateValues,
   type InvoiceLineValues,
@@ -60,6 +63,7 @@ import {
   InvoiceLineResponseDto,
   PaginatedInvoicesDto,
   InvoiceByWorkOrderResponseDto,
+  WorkOrderInvoicesResponseDto,
   InvoiceLinkedDocumentsDto,
   InvoiceLinkedCountsEntryDto,
 } from './invoices.dto';
@@ -174,6 +178,18 @@ export class InvoicesController {
     return this.service.refreshFromWorkOrder(orgId, workOrderId);
   }
 
+  // BR-INV-029: усі рахунки наряду — ДО базового `from-work-order/:workOrderId` (Fastify ordering).
+  @Get('from-work-order/:workOrderId/all')
+  @Roles('OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST')
+  @ApiOperation({ summary: 'Усі активні рахунки наряду з платниками й частка замовника' })
+  @ApiOkResponse({ type: WorkOrderInvoicesResponseDto })
+  findAllByWorkOrder(
+    @OrgContext() orgId: string,
+    @Param('workOrderId', ParseUUIDPipe) workOrderId: string,
+  ): Promise<WorkOrderInvoicesResponseDto> {
+    return this.service.findAllByWorkOrder(orgId, workOrderId);
+  }
+
   @Get('from-work-order/:workOrderId/find')
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST')
   @ApiOperation({ summary: 'Знайти рахунок за нарядом (id, number, status, amount, documentDate)' })
@@ -187,14 +203,34 @@ export class InvoicesController {
 
   @Post('from-work-order/:workOrderId')
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST')
-  @ApiOperation({ summary: 'Виставити рахунок з наряду' })
+  @ApiOperation({
+    summary: 'Виставити рахунок з наряду (замовнику або іншому платнику — BR-INV-029)',
+  })
+  @ApiBody({
+    required: false,
+    schema: {
+      type: 'object',
+      properties: {
+        payerCounterpartyId: {
+          type: 'string',
+          format: 'uuid',
+          description: 'Платник, не замовник наряду, — рахунок іншому платнику (страховій)',
+        },
+        amount: {
+          type: 'number',
+          description: 'Сума рахунку іншому платнику; без неї — несплачена частка замовника',
+        },
+      },
+    },
+  })
   @ApiCreatedResponse({ type: InvoiceResponseDto })
   createFromWorkOrder(
     @OrgContext() orgId: string,
     @Param('workOrderId', ParseUUIDPipe) workOrderId: string,
+    @Body(new ZodValidationPipe(invoiceFromWorkOrderSchema)) dto: InvoiceFromWorkOrderValues,
     @CurrentUser() user: { id: string },
   ) {
-    return this.service.createFromWorkOrder(orgId, workOrderId, user?.id);
+    return this.service.createFromWorkOrder(orgId, workOrderId, user?.id, dto);
   }
 
   @Patch(':id')

@@ -212,6 +212,41 @@ export class InvoiceByWorkOrderResponseDto {
   documentDate!: string | null;
 }
 
+/** Рахунок наряду в списку `GET /invoices/from-work-order/:workOrderId/all` (BR-INV-029). */
+export class WorkOrderInvoiceItemDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() number!: string;
+  @ApiProperty({ enum: InvoiceStatus }) status!: InvoiceStatus;
+  @ApiProperty() amount!: number;
+  @ApiProperty() paidAmount!: number;
+  @ApiProperty({ description: 'Платник рахунку' }) counterpartyId!: string;
+  @ApiProperty() counterpartyName!: string;
+  @ApiProperty({ description: 'Платник — не замовник наряду (рахунок іншому платнику)' })
+  isThirdParty!: boolean;
+  @ApiPropertyOptional({ nullable: true }) currencyCode!: string | null;
+  @ApiPropertyOptional({ nullable: true }) totalAmountBase!: number | null;
+  @ApiPropertyOptional({ nullable: true }) rateUsed!: number | null;
+  @ApiPropertyOptional({ nullable: true, description: 'ISO-datetime' })
+  documentDate!: string | null;
+}
+
+/** Відповідь `GET /invoices/from-work-order/:workOrderId/all` — рахунки наряду й частки платників. */
+export class WorkOrderInvoicesResponseDto {
+  @ApiProperty({
+    type: [WorkOrderInvoiceItemDto],
+    description: 'Активні рахунки наряду: спершу рахунок замовнику, далі іншим платникам',
+  })
+  items!: WorkOrderInvoiceItemDto[];
+  @ApiProperty({ description: 'Частка замовника = сума наряду − виставлене іншим платникам' })
+  customerShare!: number;
+  @ApiProperty({
+    description: 'Сплачено замовником = сплачено наряду − сплачено іншими платниками',
+  })
+  customerPaid!: number;
+  @ApiProperty({ description: 'Σ виставлених рахунків іншим платникам' })
+  thirdPartyIssued!: number;
+}
+
 export class PaginatedInvoicesDto {
   @ApiProperty({ type: [InvoiceResponseDto] }) items!: InvoiceResponseDto[];
   @ApiProperty() total!: number;

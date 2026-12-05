@@ -43,14 +43,22 @@ type Fn = ReturnType<typeof vi.fn>;
 export interface InvoicesHarness {
   service: InvoicesService;
   prisma: {
-    invoice: { findFirst: Fn; findFirstOrThrow: Fn; create: Fn; update: Fn; updateMany: Fn };
+    invoice: {
+      findFirst: Fn;
+      findFirstOrThrow: Fn;
+      findMany: Fn;
+      create: Fn;
+      update: Fn;
+      updateMany: Fn;
+    };
     invoiceLine: { deleteMany: Fn; createMany: Fn };
     workOrder: { findFirst: Fn; updateMany: Fn };
     counterparty: { findFirst: Fn };
     settlementTransaction: { count: Fn; aggregate: Fn; findFirst: Fn };
-    payment: { aggregate: Fn };
+    payment: { aggregate: Fn; groupBy: Fn; count: Fn };
     domainEvent: { create: Fn; createMany: Fn };
     $transaction: Fn;
+    $queryRaw: Fn;
   };
   docNumbers: { next: Fn };
   pdf: { generateInvoicePdf: Fn };
@@ -78,6 +86,8 @@ export async function makeInvoicesHarness(): Promise<InvoicesHarness> {
       findFirstOrThrow: vi.fn(
         () => prisma.invoice.create.mock.results[0]?.value as Promise<unknown>,
       ),
+      // BR-INV-029: частки платників наряду читають усі його рахунки; за замовчуванням — жодного.
+      findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
@@ -94,12 +104,18 @@ export async function makeInvoicesHarness(): Promise<InvoicesHarness> {
       // Дефолт null → legacy-fallback (re-конвертація за датою); тести з валютою перевизначають.
       findFirst: vi.fn().mockResolvedValue(null),
     },
-    payment: { aggregate: vi.fn().mockResolvedValue({ _sum: { amountBase: 0 } }) },
+    payment: {
+      aggregate: vi.fn().mockResolvedValue({ _sum: { amountBase: 0 } }),
+      groupBy: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
+    },
     domainEvent: domainEventMock(),
     $transaction: vi.fn().mockImplementation((arg: unknown) => {
       if (typeof arg === 'function') return (arg as (tx: unknown) => Promise<unknown>)(prisma);
       return Promise.resolve(undefined);
     }),
+    // BR-INV-030: перехід рахунку наряду блокує наряд (`SELECT … FOR UPDATE`).
+    $queryRaw: vi.fn().mockResolvedValue([]),
   };
   const docNumbers = { next: vi.fn().mockResolvedValue('INV-2026-0001') };
   const pdf = { generateInvoicePdf: vi.fn() };

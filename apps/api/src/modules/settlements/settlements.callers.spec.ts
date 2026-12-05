@@ -514,6 +514,72 @@ const CALL_SITES: Record<string, CallSite> = {
       'Кейс «CAS програв на INVOICED→CANCELLED → returnPartsAndCredit не викликається» — ' +
       '`work-orders.cancel-invoiced.spec.ts` (BR-WO-031); для COMPLETED→CANCELLED окремого немає.',
   },
+  // ── Рахунок наряду іншому платнику (BR-SETL-017, BR-INV-031) ───────────────────────────────
+  'modules/invoices/third-party-invoice-debt.ts#transferDebtToPayerInTx:CHARGE': {
+    guard:
+      'Захист у єдиному викликачі InvoicesService.transition: CAS статусу рахунку (DRAFT → SENT) у тій ' +
+      'самій tx перед проводками; назад у DRAFT виставлений рахунок не повертається. Друга лінія — ' +
+      'унікальний індекс «один CHARGE на документ» (settlement_charge_one_per_document_uq).',
+    anchors: [
+      ...INVOICE_STATUS_CAS,
+      /inv\.status === InvoiceStatus\.DRAFT && newStatus === InvoiceStatus\.SENT/,
+    ],
+    guardedBy: {
+      file: 'modules/invoices/invoices.service.ts',
+      method: 'transition',
+      calls: 'transferDebtToPayerInTx',
+    },
+    raceTests: [
+      {
+        spec: 'invoices/invoices.third-party.spec.ts',
+        title: 'CAS виставлення програв → 400, боргу на платника не переносить',
+      },
+    ],
+  },
+  'modules/invoices/third-party-invoice-debt.ts#transferDebtToPayerInTx:CREDIT_NOTE': {
+    guard:
+      'Пара до CHARGE платника в тому самому виклику — той самий CAS статусу рахунку в єдиному ' +
+      'викликачі InvoicesService.transition.',
+    anchors: [
+      ...INVOICE_STATUS_CAS,
+      /inv\.status === InvoiceStatus\.DRAFT && newStatus === InvoiceStatus\.SENT/,
+    ],
+    guardedBy: {
+      file: 'modules/invoices/invoices.service.ts',
+      method: 'transition',
+      calls: 'transferDebtToPayerInTx',
+    },
+    raceTests: [
+      {
+        spec: 'invoices/invoices.third-party.spec.ts',
+        title: 'CAS виставлення програв → 400, боргу на платника не переносить',
+      },
+    ],
+  },
+  'modules/invoices/third-party-invoice-debt.ts#returnDebtToCustomerInTx:CREDIT_NOTE': {
+    guard:
+      'Перевірка наявної проводки в самому методі: CREDIT_NOTE платника за цим рахунком уже є → без ' +
+      'проводок (скасований рахунок термінальний — повернення одне). Викликачі (скасування рахунку й ' +
+      'наряду) ще й тримають CAS статусу в тій самій tx.',
+    anchors: [/payerEntry\('CREDIT_NOTE'\)/, /if \(!charge \|\| alreadyReturned\) return false;/],
+    raceTests: [
+      {
+        spec: 'invoices/invoices.third-party.spec.ts',
+        title: 'повернення боргу вдруге (CREDIT_NOTE платника вже є) → нових проводок немає',
+      },
+    ],
+  },
+  'modules/invoices/third-party-invoice-debt.ts#returnDebtToCustomerInTx:CREDIT_NOTE_CANCEL': {
+    guard:
+      'Пара до CREDIT_NOTE платника в тому самому виклику — та сама перевірка наявної проводки.',
+    anchors: [/payerEntry\('CREDIT_NOTE'\)/, /if \(!charge \|\| alreadyReturned\) return false;/],
+    raceTests: [
+      {
+        spec: 'invoices/invoices.third-party.spec.ts',
+        title: 'повернення боргу вдруге (CREDIT_NOTE платника вже є) → нових проводок немає',
+      },
+    ],
+  },
 };
 
 // ── Обхід коду ───────────────────────────────────────────────────────────────────────────
@@ -558,7 +624,7 @@ function enclosingMethod(node: ts.Node): ts.MethodDeclaration | ts.FunctionDecla
   return undefined;
 }
 
-/** Усі виклики `<вираз>.<name>(…)` у продукт-коді `apps/api/src`. */
+/** Усі виклики `<вираз>.<name>(…)` і функції `<name>(…)` у продукт-коді `apps/api/src`. */
 function findMethodCalls(name: string): MethodCall[] {
   const hits: MethodCall[] = [];
   for (const file of collectSourceFiles(SRC_DIR)) {
@@ -568,8 +634,8 @@ function findMethodCalls(name: string): MethodCall[] {
     const visit = (node: ts.Node): void => {
       if (
         ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        node.expression.name.text === name
+        ((ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === name) ||
+          (ts.isIdentifier(node.expression) && node.expression.text === name))
       ) {
         const owner = enclosingMethod(node);
         hits.push({

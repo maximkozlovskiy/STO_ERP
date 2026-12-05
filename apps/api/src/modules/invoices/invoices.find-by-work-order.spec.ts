@@ -27,6 +27,8 @@ describe('InvoicesService — find-by-work-order', () => {
 
   beforeEach(async () => {
     ({ service, prisma } = await makeInvoicesHarness());
+    // BR-INV-029: спершу читається замовник наряду — рахунок замовника шукається за ним.
+    prisma.workOrder.findFirst.mockResolvedValue({ counterpartyId: 'c-1' });
   });
 
   // ─── Bug #405: findByWorkOrder returns null (not 404) ───────────────────
@@ -129,6 +131,24 @@ describe('InvoicesService — find-by-work-order', () => {
           }),
         }),
       );
+    });
+
+    // guards: BR-INV-029
+    it('шукає лише рахунок замовника: платник = замовник наряду (рахунки іншим — через /all)', async () => {
+      prisma.invoice.findFirst.mockResolvedValue(null);
+      await service.findByWorkOrder(ORG, WO_ID);
+      expect(prisma.invoice.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ workOrderId: WO_ID, counterpartyId: 'c-1' }),
+        }),
+      );
+    });
+
+    // guards: BR-INV-029
+    it('наряду немає → null без пошуку рахунку', async () => {
+      prisma.workOrder.findFirst.mockResolvedValue(null);
+      await expect(service.findByWorkOrder(ORG, WO_ID)).resolves.toBeNull();
+      expect(prisma.invoice.findFirst).not.toHaveBeenCalled();
     });
   });
 });

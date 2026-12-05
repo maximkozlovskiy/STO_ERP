@@ -5,6 +5,7 @@ import { WORK_ORDER_EVENTS } from '../work-orders/events/work-order.events';
 import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { CompletionActStatus } from '@prisma/client';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { translateError } from '@sto/shared';
 import { CompletionActsService } from './completion-acts.service';
 import { CompletionActsController } from './completion-acts.controller';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -179,6 +180,26 @@ describe('CompletionActsService — sign() idempotency + auto-invoice', () => {
     const res = await service.sign(ORG, ACT_ID, { signedBy: 'Іван' } as never);
     expect(res.status).toBe(CompletionActStatus.SIGNED);
     expect(prisma.completionAct.updateMany).toHaveBeenCalled();
+  });
+
+  // BR-INV-029: сторонні рахунки вже на всю суму наряду — рахунку замовнику немає, і це не збій.
+  // guards: BR-INV-029
+  it('sign(): auto-invoice «замовнику нічого виставляти» — підписано, у лог як збій не пишеться', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    prisma.completionAct.findFirst.mockResolvedValueOnce({
+      status: CompletionActStatus.DRAFT,
+      workOrder: { id: WO_ID, status: 'COMPLETED' },
+    });
+    prisma.completionAct.findFirst.mockResolvedValueOnce(signedActRow);
+    invoices.createFromWorkOrder.mockRejectedValueOnce(
+      new BadRequestException(translateError('err.invoice.nothingToInvoice', 'uk')),
+    );
+
+    const res = await service.sign(ORG, ACT_ID, {} as never, 'user-1');
+
+    expect(res.status).toBe(CompletionActStatus.SIGNED);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Auto-invoice failed'));
+    warn.mockRestore();
   });
 
   it('sign(): WO НЕ у COMPLETED → перехід INVOICED пропускається, підписання відбувається', async () => {

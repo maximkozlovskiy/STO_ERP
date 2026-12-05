@@ -153,14 +153,19 @@ describe('ReconciliationProcessor', () => {
       id: `inv-${i}`,
       paidAmount: 0,
     }));
-    prisma.invoice.findMany
-      .mockResolvedValueOnce(fullBatch) // сторінка 1 (повна) → триггерить наступний запит
-      .mockResolvedValueOnce([{ id: 'inv-last', paidAmount: 0 }]); // сторінка 2 (неповна) → стоп
+    // Скан звірки 3 (усі рахунки) — окремо від скану виставлених рахунків наряду (звірка 5).
+    const pages = [fullBatch, [{ id: 'inv-last', paidAmount: 0 }]]; // повна → дозапит; неповна → стоп
+    prisma.invoice.findMany.mockImplementation((args: { where: Record<string, unknown> }) =>
+      Promise.resolve(args.where.status ? [] : (pages.shift() ?? [])),
+    );
     prisma.payment.groupBy.mockResolvedValue([]);
     await processor.process(job);
-    expect(prisma.invoice.findMany).toHaveBeenCalledTimes(2);
+    const paidScan = prisma.invoice.findMany.mock.calls.filter(
+      c => !(c[0] as { where: Record<string, unknown> }).where.status,
+    );
+    expect(paidScan).toHaveLength(2);
     // 2-й виклик має cursor+skip (keyset), а не повторний скан з початку.
-    const secondCall = prisma.invoice.findMany.mock.calls[1][0];
+    const secondCall = paidScan[1]![0] as { cursor?: unknown; skip?: number };
     expect(secondCall.cursor).toEqual({ id: 'inv-999' });
     expect(secondCall.skip).toBe(1);
   });
@@ -247,6 +252,147 @@ describe('ReconciliationProcessor', () => {
       c => (c[0] as { by: string[] }).by[0] === 'workOrderId',
     )![0] as { where: Record<string, unknown> };
     expect(woGroup.where).toEqual({ orgId: 'org-1', workOrderId: { not: null }, reversedAt: null });
+  });
+
+  // ── BR-INV-029/030 · BR-SETL-017: рахунки наряду іншим платникам ─────────────────────────
+
+  /** Рахунок наряду wo1 (замовник cust, сума наряду 1000). */
+  const woInvoice = (o: {
+    id: string;
+    counterpartyId: string;
+    amount: number;
+    paidAmount: number;
+    status?: string;
+  }) => ({
+    status: 'SENT',
+    ...o,
+    workOrderId: 'wo1',
+    workOrder: { counterpartyId: 'cust', totalAmount: 1000 },
+  });
+
+  // guards: BR-PAY-034, BR-INV-029
+  it('сторонній рахунок звіряється з оплатами за ним, рахунок замовнику — з оплатами замовника', async () => {
+    prisma.invoice.findMany.mockResolvedValue([
+      woInvoice({
+        id: 'ins',
+        counterpartyId: 'insurer',
+        amount: 700,
+        paidAmount: 700,
+        status: 'PAID',
+      }),
+      // Замовник сплатив 100 з франшизи 300: оплати страхової на його рахунок не лягають.
+      woInvoice({
+        id: 'cus',
+        counterpartyId: 'cust',
+        amount: 300,
+        paidAmount: 100,
+        status: 'PARTIALLY_PAID',
+      }),
+    ]);
+    prisma.workOrder.findMany.mockResolvedValue([{ id: 'wo1', paidAmount: 800 }]);
+    prisma.payment.groupBy.mockImplementation((args: { by: string[] }) =>
+      Promise.resolve(
+        args.by.length === 2
+          ? [
+              { workOrderId: 'wo1', counterpartyId: 'insurer', _sum: { amount: 700 } },
+              { workOrderId: 'wo1', counterpartyId: 'cust', _sum: { amount: 100 } },
+            ]
+          : args.by[0] === 'workOrderId'
+            ? [{ workOrderId: 'wo1', _sum: { amount: 800 } }]
+            : [{ invoiceId: 'ins', _sum: { amount: 700 } }],
+      ),
+    );
+    prisma.settlementAccount.findMany.mockResolvedValue([
+      { id: 'acc-ins', counterpartyId: 'insurer' },
+    ]);
+    prisma.settlementTransaction.groupBy.mockImplementation((args: { by: string[] }) =>
+      Promise.resolve(
+        args.by[0] === 'documentId' && args.by[1] === 'settlementAccountId'
+          ? [{ documentId: 'ins', settlementAccountId: 'acc-ins', _count: { id: 1 } }]
+          : [],
+      ),
+    );
+    const errSpy = vi.spyOn(processor['logger'], 'error');
+    await processor.process(job);
+    // MUTATION-VERIFY: рахунок замовнику за Σ оплат наряду (800 → min 300) чи за оплатами з
+    // invoiceId (0) → DRIFT paidAmount invoice=cus.
+    expect(errSpy).not.toHaveBeenCalled();
+  });
+
+  // guards: BR-SETL-017
+  it('виставлений сторонній рахунок без CHARGE платника (або з двома) → DRIFT third-party invoice', async () => {
+    prisma.invoice.findMany.mockImplementation((args: { where: Record<string, unknown> }) =>
+      Promise.resolve(
+        args.where.status
+          ? [
+              woInvoice({ id: 'ins1', counterpartyId: 'insurer', amount: 300, paidAmount: 0 }),
+              woInvoice({ id: 'ins2', counterpartyId: 'insurer', amount: 200, paidAmount: 0 }),
+              woInvoice({ id: 'ins3', counterpartyId: 'insurer', amount: 100, paidAmount: 0 }),
+            ]
+          : [],
+      ),
+    );
+    prisma.settlementAccount.findMany.mockResolvedValue([
+      { id: 'acc-ins', counterpartyId: 'insurer' },
+    ]);
+    prisma.settlementTransaction.groupBy.mockImplementation((args: { by: string[] }) =>
+      Promise.resolve(
+        args.by[1] === 'settlementAccountId'
+          ? [
+              { documentId: 'ins2', settlementAccountId: 'acc-ins', _count: { id: 2 } },
+              { documentId: 'ins3', settlementAccountId: 'acc-ins', _count: { id: 1 } },
+              // CHARGE за рахунком, але на рахунку ІНШОГО контрагента — не рахується.
+              { documentId: 'ins1', settlementAccountId: 'acc-cust', _count: { id: 1 } },
+            ]
+          : [],
+      ),
+    );
+    const errSpy = vi.spyOn(processor['logger'], 'error');
+    await expect(processor.process(job)).resolves.toBeUndefined();
+    const thirdPartyDrift = errSpy.mock.calls
+      .map(c => String(c[0]))
+      .filter(m => m.includes('DRIFT third-party invoice'));
+    expect(thirdPartyDrift).toHaveLength(2);
+    expect(thirdPartyDrift.join(' ')).toContain('invoice=ins1');
+    expect(thirdPartyDrift.join(' ')).toContain('invoice=ins2');
+  });
+
+  // guards: BR-INV-030
+  it('Σ виставлених рахунків наряду > суми наряду → DRIFT workOrder invoices (I1); рівно сума — тиша', async () => {
+    const issued = (extra: number) => [
+      woInvoice({ id: 'cus', counterpartyId: 'cust', amount: 300 + extra, paidAmount: 0 }),
+      woInvoice({ id: 'ins', counterpartyId: 'insurer', amount: 700, paidAmount: 0 }),
+    ];
+    prisma.settlementAccount.findMany.mockResolvedValue([
+      { id: 'acc-ins', counterpartyId: 'insurer' },
+    ]);
+    prisma.settlementTransaction.groupBy.mockImplementation((args: { by: string[] }) =>
+      Promise.resolve(
+        args.by[1] === 'settlementAccountId'
+          ? [{ documentId: 'ins', settlementAccountId: 'acc-ins', _count: { id: 1 } }]
+          : [],
+      ),
+    );
+    const errSpy = vi.spyOn(processor['logger'], 'error');
+    prisma.invoice.findMany.mockImplementation((args: { where: Record<string, unknown> }) =>
+      Promise.resolve(args.where.status ? issued(0) : []),
+    );
+    await processor.process(job);
+    expect(errSpy).not.toHaveBeenCalled();
+
+    prisma.invoice.findMany.mockImplementation((args: { where: Record<string, unknown> }) =>
+      Promise.resolve(args.where.status ? issued(0.5) : []),
+    );
+    await processor.process(job);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('DRIFT workOrder invoices'));
+    // Скан бере лише виставлені рахунки наряду — чернетки й скасовані частку не займають.
+    const issuedScan = prisma.invoice.findMany.mock.calls
+      .map(c => (c[0] as { where: Record<string, unknown> }).where)
+      .find(w => w.status)!;
+    expect(issuedScan).toMatchObject({
+      workOrderId: { not: null },
+      status: { in: ['SENT', 'PARTIALLY_PAID', 'OVERDUE', 'PAID'] },
+    });
   });
 
   it('READ-ONLY: жоден prisma-метод не є write (create/update/delete/upsert)', () => {

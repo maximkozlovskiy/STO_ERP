@@ -87,6 +87,7 @@ function setup(preStatus: string) {
     reserveParts: vi.fn().mockResolvedValue(undefined),
     releaseAllNetReservations: vi.fn().mockResolvedValue(undefined),
     returnPartsAndCredit: vi.fn().mockResolvedValue(undefined),
+    returnThirdPartyInvoiceDebt: vi.fn().mockResolvedValue(undefined),
   };
   const service = new WorkOrdersService(
     prisma,

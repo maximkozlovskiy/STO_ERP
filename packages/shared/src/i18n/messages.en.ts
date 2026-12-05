@@ -452,6 +452,8 @@ export const en: Record<string, string> = {
     'The other payer’s invoice already has payments — reverse them first, then cancel the invoice',
   'err.invoice.payerChangeHasPayments':
     'The payer cannot be changed: the invoice already has payments',
+  'err.invoice.nothingToInvoice':
+    'Nothing to invoice the customer: the whole work order total is invoiced to other payers',
   'err.invoice.concurrentIssueConflict':
     'Another user has just issued an invoice for this work order. Refresh the page.',
   'err.invoice.concurrentRefreshConflict':

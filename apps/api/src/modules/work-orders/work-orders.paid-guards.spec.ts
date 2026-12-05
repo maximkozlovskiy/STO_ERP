@@ -98,6 +98,7 @@ function makeHarness(over: MemRow = {}) {
     reserveParts: vi.fn().mockResolvedValue(undefined),
     releaseAllNetReservations: vi.fn().mockResolvedValue(undefined),
     returnPartsAndCredit: vi.fn().mockResolvedValue(undefined),
+    returnThirdPartyInvoiceDebt: vi.fn().mockResolvedValue(undefined),
     postFxIfSettled: vi.fn().mockResolvedValue(undefined),
   };
   const events = { emit: vi.fn() };

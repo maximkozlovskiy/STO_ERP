@@ -6,6 +6,7 @@ import {
   translateError,
   WO_INVOICE_CREATABLE_STATUSES,
   WORK_UNIT_SHORT_NAME,
+  type InvoiceFromWorkOrderValues,
 } from '@sto/shared';
 
 import { getLocale } from '../../common/tenant/tenant-context';
@@ -16,6 +17,7 @@ import { assertMoneyFits, money, moneyFromDecimal } from '../../common/utils/mon
 import { sumLineTotals, calcLineVat } from '../../common/utils/vat';
 import {
   buildInvoiceLinesFromWorkOrder,
+  buildWorkOrderShareLine,
   WorkOrderTotalsMismatchError,
   workOrderVatRateLabel,
   type InvoiceLineDraft,
@@ -37,6 +39,17 @@ import { AuditService } from '../audit/audit.service';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { INVOICEABLE_STATUSES } from '../work-orders/work-orders.fsm';
 import { syncWorkOrderInvoicePaid } from './work-order-invoice-mirror';
+import {
+  assertIssueWithinWorkOrderTotal,
+  assertThirdPartyAmount,
+  customerUnpaidShare,
+} from './work-order-invoice-limits';
+import { returnDebtToCustomerInTx, transferDebtToPayerInTx } from './third-party-invoice-debt';
+import {
+  isIssuedInvoiceStatus,
+  workOrderPayerSharesInTx,
+} from '../work-orders/work-order-payer-shares';
+import { lockWorkOrdersForUpdate } from '../work-orders/work-order-stock-requirements';
 import { hasNetFx, netFxBalanceEffect } from '../settlements/fx-net';
 import { recordDocumentEvent } from '../automation/record-document-event';
 import {
@@ -48,6 +61,7 @@ import {
   InvoiceResponseDto,
   InvoiceByWorkOrderResponseDto,
   PaginatedInvoicesDto,
+  WorkOrderInvoicesResponseDto,
 } from './invoices.dto';
 
 type InvStatus = InvoiceStatus;
@@ -238,32 +252,33 @@ export class InvoicesService {
     return this.toDto(inv, true, await this.lineUoMs(orgId, inv.lines));
   }
 
+  /**
+   * BR-INV-020 / BR-INV-029: рахунок з наряду. Без `opts.payerCounterpartyId` (чи з замовником) —
+   * рахунок замовнику: на всю суму рядками наряду, а якщо вже виставлено рахунки іншим платникам — на
+   * частку замовника (франшиза) одним підсумковим рядком. З іншим платником — рахунок іншому
+   * платнику (страховій) на `opts.amount` (без суми — уся несплачена частка замовника), лише для
+   * наряду в базовій валюті; межі суми — BR-INV-030 (I3).
+   */
   async createFromWorkOrder(
     orgId: string,
     workOrderId: string,
     userId?: string,
+    opts: InvoiceFromWorkOrderValues = {},
   ): Promise<InvoiceResponseDto> {
     // Pre-tx check WO existence + duplicate for fast 4xx feedback.
     // Race still possible — actual create wrapped in Serializable tx with re-check below.
-    const [wo, existingPre] = await Promise.all([
-      this.prisma.workOrder.findFirst({
-        // sto-optimize: narrow select — використовуються лише id/status/counterpartyId/totalAmount.
-        // Full-row guard тягнув би 20+ колонок (vehicle/branch/lift FKs, syncVersion, timestamps)
-        // — wire payload зайвий, V8 alloc на гарячому шляху invoice create.
-        where: { id: workOrderId, orgId, deletedAt: null },
-        // Мультивалюта (Фаза 3): валюта наряду → успадковується рахунком (amount у тій самій валюті).
-        select: {
-          id: true,
-          status: true,
-          counterpartyId: true,
-          currencyId: true,
-        },
-      }),
-      this.prisma.invoice.findFirst({
-        where: { workOrderId, orgId, deletedAt: null, status: { not: InvoiceStatus.CANCELLED } },
-        select: { id: true },
-      }),
-    ]);
+    const wo = await this.prisma.workOrder.findFirst({
+      // sto-optimize: narrow select — повний рядок наряду тут не потрібен.
+      where: { id: workOrderId, orgId, deletedAt: null },
+      // Мультивалюта (Фаза 3): валюта наряду → успадковується рахунком (amount у тій самій валюті).
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        counterpartyId: true,
+        currencyId: true,
+      },
+    });
     if (!wo)
       throw new NotFoundException(translateError('err.invoice.workOrderNotFound', getLocale()));
     // BR-INV-020: ширше за INVOICEABLE_STATUSES (гейт «Оновити з наряду») — повністю сплачений
@@ -273,8 +288,23 @@ export class InvoicesService {
         translateError('err.invoice.onlyCompletedInvoiceable', getLocale()),
       );
     }
-    if (existingPre)
-      throw new BadRequestException(translateError('err.invoice.activeExists', getLocale()));
+    const payerId = opts.payerCounterpartyId ?? wo.counterpartyId;
+    const thirdParty = payerId !== wo.counterpartyId;
+    if (thirdParty) await this.assertThirdPartyPayer(orgId, payerId, wo.currencyId);
+    const activeExistsKey = thirdParty
+      ? 'err.invoice.activeExistsForPayer'
+      : 'err.invoice.activeExists';
+    const existingPre = await this.prisma.invoice.findFirst({
+      where: {
+        workOrderId,
+        orgId,
+        counterpartyId: payerId,
+        deletedAt: null,
+        status: { not: InvoiceStatus.CANCELLED },
+      },
+      select: { id: true },
+    });
+    if (existingPre) throw new BadRequestException(translateError(activeExistsKey, getLocale()));
 
     // docNumbers.next() opens its own $tx (SELECT FOR UPDATE counter) — must run BEFORE
     // the outer Serializable tx to avoid nested-tx deadlock. Trade-off: if outer tx aborts
@@ -320,22 +350,32 @@ export class InvoicesService {
                   translateError('err.invoice.onlyCompletedInvoiceable', getLocale()),
                 );
           }
+          // BR-INV-029: не більше одного активного рахунку на платника наряду.
           const existing = await tx.invoice.findFirst({
             where: {
               workOrderId,
               orgId,
+              counterpartyId: payerId,
               deletedAt: null,
               status: { not: InvoiceStatus.CANCELLED },
             },
             select: { id: true },
           });
-          if (existing)
-            throw new BadRequestException(translateError('err.invoice.activeExists', getLocale()));
+          if (existing) throw new BadRequestException(translateError(activeExistsKey, getLocale()));
+
+          // Сума рахунку: undefined — уся сума наряду рядками наряду (як до BR-INV-029).
+          const shareAmount = await this.workOrderInvoiceShareInTx(
+            tx,
+            orgId,
+            workOrderId,
+            thirdParty,
+            opts.amount,
+          );
 
           const created = await tx.invoice.create({
             data: {
               orgId,
-              counterpartyId: wo.counterpartyId,
+              counterpartyId: payerId,
               workOrderId: wo.id,
               number,
               // суми й base-конвертацію одразу нижче пише writeLinesFromWorkOrder
@@ -367,6 +407,7 @@ export class InvoicesService {
             taxRates,
             currencyId: wo.currencyId,
             documentDate,
+            shareAmount,
           });
           // BR-INV-020: рахунок одразу переносить сплачене за нарядом (дзеркало, BR-INV-018).
           await syncWorkOrderInvoicePaid(tx, orgId, workOrderId, userId);
@@ -392,6 +433,57 @@ export class InvoicesService {
   }
 
   /**
+   * BR-INV-029: платник рахунку іншому платнику — живий контрагент організації з роллю клієнта, а
+   * наряд — у базовій валюті (валюта рахунку = валюта наряду).
+   */
+  private async assertThirdPartyPayer(
+    orgId: string,
+    payerId: string,
+    workOrderCurrencyId: string | null,
+  ): Promise<void> {
+    const [payer, baseCurrency] = await Promise.all([
+      this.prisma.counterparty.findFirst({
+        where: { id: payerId, orgId, deletedAt: null },
+        select: { id: true, type: true },
+      }),
+      this.exchangeRates.sameCurrency(orgId, null, workOrderCurrencyId),
+    ]);
+    if (!payer)
+      throw new NotFoundException(translateError('err.invoice.counterpartyNotFound', getLocale()));
+    assertCounterpartyRole(payer.type, 'client'); // BR-CP-001
+    if (!baseCurrency)
+      throw new BadRequestException(
+        translateError('err.invoice.thirdPartyBaseCurrencyOnly', getLocale()),
+      );
+  }
+
+  /**
+   * Сума нового рахунку наряду за частками платників (BR-INV-029/030), у транзакції після блокування
+   * наряду. `undefined` — рахунок на всю суму наряду його рядками (рахунок замовнику, поки сторонніх
+   * не виставлено; сторонній на всю суму наряду).
+   */
+  private async workOrderInvoiceShareInTx(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    workOrderId: string,
+    thirdParty: boolean,
+    requested: number | undefined,
+  ): Promise<number | undefined> {
+    const shares = await workOrderPayerSharesInTx(tx, orgId, workOrderId);
+    if (!shares) return undefined;
+    if (thirdParty) {
+      const amount = requested ?? customerUnpaidShare(shares);
+      assertThirdPartyAmount(shares, amount);
+      return Math.abs(amount - shares.total) < 1e-9 ? undefined : money(amount);
+    }
+    if (!(shares.thirdPartyIssued > 0)) return undefined;
+    if (!(shares.customerShare > 0)) {
+      throw new BadRequestException(translateError('err.invoice.nothingToInvoice', getLocale()));
+    }
+    return shares.customerShare;
+  }
+
+  /**
    * §13 config-over-hardcode: якщо термін оплати явно не заданий, обчислюємо його від
    * дати документа за OrganisationSettings.invoiceDueDays (дефолт 7). Kyiv DST-aware.
    * explicit === null/undefined → застосувати дефолт; explicit заданий → поважати його.
@@ -414,25 +506,21 @@ export class InvoicesService {
   }
 
   async create(orgId: string, dto: CreateInvoiceDto, userId?: string): Promise<InvoiceResponseDto> {
-    // Validate counterparty + workOrder in parallel instead of sequential round-trips.
-    // Narrow projection — guards перевіряють лише існування (NotFoundException).
-    const [counterparty, wo] = await Promise.all([
-      this.prisma.counterparty.findFirst({
-        where: { id: dto.counterpartyId, orgId, deletedAt: null },
-        select: { id: true, type: true },
-      }),
-      dto.workOrderId
-        ? this.prisma.workOrder.findFirst({
-            where: { id: dto.workOrderId, orgId, deletedAt: null },
-            select: { id: true },
-          })
-        : Promise.resolve(null),
-    ]);
+    // BR-INV-029: рахунок наряду — лише з наряду (`createFromWorkOrder`): там перевіряються платник,
+    // межі суми й частки платників. Ручний рахунок з `workOrderId` обходив би їх усі.
+    if (dto.workOrderId) {
+      throw new BadRequestException(
+        translateError('err.invoice.workOrderInvoiceFromWorkOrder', getLocale()),
+      );
+    }
+    // Narrow projection — guard перевіряє лише існування (NotFoundException) і роль.
+    const counterparty = await this.prisma.counterparty.findFirst({
+      where: { id: dto.counterpartyId, orgId, deletedAt: null },
+      select: { id: true, type: true },
+    });
     if (!counterparty)
       throw new NotFoundException(translateError('err.invoice.counterpartyNotFound', getLocale()));
     assertCounterpartyRole(counterparty.type, 'client'); // BR-CP-001
-    if (dto.workOrderId && !wo)
-      throw new NotFoundException(translateError('err.invoice.workOrderNotFound', getLocale()));
 
     const number = await this.docNumbers.next(orgId, 'INVOICE');
 
@@ -458,7 +546,7 @@ export class InvoicesService {
           data: {
             orgId,
             counterpartyId: dto.counterpartyId,
-            workOrderId: dto.workOrderId ?? null,
+            workOrderId: null,
             number,
             amount: dto.amount,
             currencyId,
@@ -508,17 +596,24 @@ export class InvoicesService {
     // Раніше тягнуло amount/dueDate/notes/totalWithVat/syncVersion + counterpartyId/workOrderId/orgId.
     const inv = await this.prisma.invoice.findFirst({
       where: { id, orgId, deletedAt: null },
-      select: { status: true, counterpartyId: true, workOrderId: true },
+      select: {
+        status: true,
+        counterpartyId: true,
+        workOrderId: true,
+        amount: true,
+        workOrder: { select: { counterpartyId: true, currencyId: true } },
+      },
     });
     if (!inv) throw new NotFoundException(translateError('err.invoice.notFound', getLocale()));
     if (inv.status !== InvoiceStatus.DRAFT)
       throw new BadRequestException(translateError('err.invoice.onlyDraftEditable', getLocale()));
+    const payerChanged = !!dto.counterpartyId && dto.counterpartyId !== inv.counterpartyId;
 
     // Зміна контрагента: FK з тіла запиту має належати цій org (інакше рахунок можна було
     // переписати на контрагента чужої організації — update нижче перевіряє лише сам рахунок)
     // і проходити BR-CP-001. Той самий контрагент не перевіряється — рахунок, створений до
     // 2026-10-07 на постачальника, лишається редагованим.
-    if (dto.counterpartyId && dto.counterpartyId !== inv.counterpartyId) {
+    if (payerChanged && dto.counterpartyId) {
       const counterparty = await this.prisma.counterparty.findFirst({
         where: { id: dto.counterpartyId, orgId, deletedAt: null },
         select: { id: true, type: true },
@@ -528,6 +623,16 @@ export class InvoicesService {
           translateError('err.invoice.counterpartyNotFound', getLocale()),
         );
       assertCounterpartyRole(counterparty.type, 'client'); // BR-CP-001
+      // BR-INV-029: новий платник рахунку наряду, не замовник, — лише для наряду в базовій валюті.
+      if (
+        inv.workOrder &&
+        dto.counterpartyId !== inv.workOrder.counterpartyId &&
+        !(await this.exchangeRates.sameCurrency(orgId, null, inv.workOrder.currencyId))
+      ) {
+        throw new BadRequestException(
+          translateError('err.invoice.thirdPartyBaseCurrencyOnly', getLocale()),
+        );
+      }
     }
 
     const data = {
@@ -559,6 +664,12 @@ export class InvoicesService {
     // у тій самій транзакції, що й запис суми.
     const updated = await this.prisma.$transaction(
       async tx => {
+        if (payerChanged && dto.counterpartyId) {
+          await this.assertWorkOrderPayerChangeInTx(tx, orgId, id, workOrderId, {
+            payerId: dto.counterpartyId,
+            amount: dto.amount ?? moneyFromDecimal(inv.amount),
+          });
+        }
         await tx.invoice.update({ where: { id, orgId }, data });
         await syncWorkOrderInvoicePaid(tx, orgId, workOrderId);
         return tx.invoice.findFirstOrThrow({ where: { id, orgId }, include });
@@ -566,6 +677,41 @@ export class InvoicesService {
       { timeout: TRANSACTION_TIMEOUT_MS },
     );
     return this.toDto(updated);
+  }
+
+  /**
+   * BR-INV-029: зміна платника чернетки рахунку наряду — ті самі перевірки, що й створення (один
+   * активний рахунок на платника, межі суми рахунку іншому платнику), під блокуванням наряду. За
+   * рахунком уже є оплати → 400: вони лягли на баланс попереднього платника.
+   */
+  private async assertWorkOrderPayerChangeInTx(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    invoiceId: string,
+    workOrderId: string,
+    next: { payerId: string; amount: number },
+  ): Promise<void> {
+    await lockWorkOrdersForUpdate(tx, orgId, [workOrderId]);
+    const paidCount = await tx.payment.count({
+      where: { orgId, invoiceId, reversedAt: null },
+    });
+    if (paidCount > 0) {
+      throw new BadRequestException(
+        translateError('err.invoice.payerChangeHasPayments', getLocale()),
+      );
+    }
+    const shares = await workOrderPayerSharesInTx(tx, orgId, workOrderId);
+    if (!shares) return;
+    const thirdParty = next.payerId !== shares.customerId;
+    if (shares.invoices.some(i => i.id !== invoiceId && i.counterpartyId === next.payerId)) {
+      throw new BadRequestException(
+        translateError(
+          thirdParty ? 'err.invoice.activeExistsForPayer' : 'err.invoice.activeExists',
+          getLocale(),
+        ),
+      );
+    }
+    if (thirdParty) assertThirdPartyAmount(shares, next.amount);
   }
 
   async transition(
@@ -586,11 +732,28 @@ export class InvoicesService {
         currencyId: true,
         documentDate: true,
         _count: { select: { lines: true } },
+        workOrder: { select: { counterpartyId: true } },
       },
     });
     if (!inv) throw new NotFoundException(translateError('err.invoice.notFound', getLocale()));
 
     assertFsmTransition(INV_TRANSITIONS, inv.status, newStatus);
+    // BR-INV-029: рахунок наряду іншому платнику (страховій) — платник не замовник наряду.
+    const workOrderId = inv.workOrderId;
+    const thirdParty =
+      workOrderId !== null &&
+      !!inv.workOrder &&
+      inv.counterpartyId !== inv.workOrder.counterpartyId;
+    if (
+      thirdParty &&
+      inv.status === InvoiceStatus.DRAFT &&
+      newStatus === InvoiceStatus.SENT &&
+      !(await this.exchangeRates.sameCurrency(orgId, null, inv.currencyId))
+    ) {
+      throw new BadRequestException(
+        translateError('err.invoice.thirdPartyBaseCurrencyOnly', getLocale()),
+      );
+    }
 
     // BR-INV-023: рахунок без рядків не виставляється — ні standalone, ні рахунок наряду
     // (РАХ-2026-004310 пішов клієнту на 100,00 без жодного рядка). До CAS і до CHARGE (FIN-C2).
@@ -644,6 +807,24 @@ export class InvoicesService {
     const fromStatus = inv.status;
     await this.prisma.$transaction(
       async tx => {
+        // BR-INV-030: рахунок наряду — спершу блокування наряду, потім рахунок (той самий порядок, що
+        // в оплаті наряду); межі сум і оплати стороннього рахунку перевіряються вже під блокуванням.
+        let thirdPartyAmount = 0;
+        if (workOrderId !== null) {
+          await lockWorkOrdersForUpdate(tx, orgId, [workOrderId]);
+          thirdPartyAmount = await this.assertWorkOrderInvoiceTransitionInTx(
+            tx,
+            orgId,
+            {
+              id,
+              workOrderId,
+              status: inv.status,
+              thirdParty,
+              amount: moneyFromDecimal(inv.amount),
+            },
+            newStatus,
+          );
+        }
         const moved = await tx.invoice.updateMany({
           // F6 (BR-INV-012): paidAmount у where — CAS має ловити й паралельну ОПЛАТУ, не лише зміну
           // статусу. Для PARTIALLY_PAID/OVERDUE→PAID paymentRemaining (:570, поза tx) рахується зі
@@ -674,8 +855,27 @@ export class InvoicesService {
         // BR-INV-018: на DRAFT → SENT статус рахунку наряду береться за сплаченим наряду
         // (аванс уже міг покрити рахунок повністю чи частково). Дзеркало пише власну подію
         // SENT → PARTIALLY_PAID / PAID, якщо аванс уже є.
-        if (inv.workOrderId !== null && newStatus === InvoiceStatus.SENT) {
-          await syncWorkOrderInvoicePaid(tx, orgId, inv.workOrderId, userId);
+        if (workOrderId !== null && newStatus === InvoiceStatus.SENT) {
+          await syncWorkOrderInvoicePaid(tx, orgId, workOrderId, userId);
+        }
+        // BR-INV-031 / BR-SETL-017: виставлення рахунку іншому платнику переносить на нього борг
+        // наряду, скасування виставленого — повертає замовнику.
+        if (thirdParty && inv.workOrder) {
+          const debt = {
+            invoiceId: id,
+            payerId: inv.counterpartyId,
+            customerId: inv.workOrder.counterpartyId,
+            currencyId: inv.currencyId,
+            userId,
+          };
+          if (inv.status === InvoiceStatus.DRAFT && newStatus === InvoiceStatus.SENT) {
+            await transferDebtToPayerInTx(tx, this.settlements, orgId, {
+              ...debt,
+              amount: thirdPartyAmount,
+            });
+          } else if (newStatus === InvoiceStatus.CANCELLED && inv.status !== InvoiceStatus.DRAFT) {
+            await returnDebtToCustomerInTx(tx, this.settlements, orgId, debt);
+          }
         }
         if (chargesStandaloneOnSend) {
           await this.settlements.createTransaction(
@@ -815,6 +1015,50 @@ export class InvoicesService {
       { timeout: 10_000 },
     ); // updateMany + до 3 settlement-write (CHARGE/PAYMENT/FX/CREDIT_NOTE) — узгоджено з іншими tx
     return this.findOne(orgId, id);
+  }
+
+  /**
+   * Перевірки переходу рахунку наряду під блокуванням наряду (BR-INV-030/031). Повертає свіжу суму
+   * рахунку (для проводок рахунку іншому платнику).
+   *  - DRAFT → SENT: (I1) Σ виставлених рахунків наряду разом із цим ≤ суми наряду; для рахунку
+   *    іншому платнику ще й (I3) межі суми за часткою замовника.
+   *  - виставлений рахунок іншому платнику → CANCELLED: лише без оплат платника за ним.
+   */
+  private async assertWorkOrderInvoiceTransitionInTx(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    inv: {
+      id: string;
+      workOrderId: string;
+      status: InvStatus;
+      thirdParty: boolean;
+      amount: number;
+    },
+    newStatus: InvStatus,
+  ): Promise<number> {
+    const shares = await workOrderPayerSharesInTx(tx, orgId, inv.workOrderId);
+    const own = shares?.invoices.find(i => i.id === inv.id);
+    // Наряду чи рахунку вже немає серед активних — перевіряти нічого; CAS переходу нижче відкине
+    // рахунок, що встиг змінитись (статус і `deletedAt` у його умові).
+    if (!shares || !own) return inv.amount;
+    if (own.status !== inv.status) {
+      throw new BadRequestException(translateError('err.invoice.statusChanged', getLocale()));
+    }
+    if (inv.status === InvoiceStatus.DRAFT && newStatus === InvoiceStatus.SENT) {
+      if (inv.thirdParty) assertThirdPartyAmount(shares, own.amount);
+      assertIssueWithinWorkOrderTotal(shares, inv.id, own.amount);
+    }
+    if (
+      inv.thirdParty &&
+      newStatus === InvoiceStatus.CANCELLED &&
+      isIssuedInvoiceStatus(inv.status) &&
+      own.paidByPayer > 0
+    ) {
+      throw new BadRequestException(
+        translateError('err.invoice.thirdPartyPaidCannotCancel', getLocale()),
+      );
+    }
+    return own.amount;
   }
 
   async clone(orgId: string, id: string, userId?: string): Promise<InvoiceResponseDto> {
@@ -1128,11 +1372,17 @@ export class InvoicesService {
       taxRates: readonly number[];
       currencyId: string | null;
       documentDate: Date;
+      /**
+       * BR-INV-029: рахунок на частину суми наряду — один підсумковий рядок на цю суму (ПДВ за
+       * ставкою рядків наряду). Не задано — усі рядки наряду на його суму.
+       */
+      shareAmount?: number;
     },
   ): Promise<void> {
     const wo = await tx.workOrder.findFirst({
       where: { id: workOrderId, orgId, deletedAt: null },
       select: {
+        number: true,
         totalNet: true,
         totalAmount: true,
         // Порядок рядків рахунку = порядок рядків наряду (як на екрані й в акті). Без orderBy
@@ -1212,14 +1462,26 @@ export class InvoicesService {
       throw err;
     }
 
+    let totalWithVat = moneyFromDecimal(wo.totalAmount);
+    let totalWithoutVat = moneyFromDecimal(wo.totalNet);
+    if (ctx.shareAmount !== undefined) {
+      const share = buildWorkOrderShareLine({
+        workOrderNumber: wo.number,
+        amount: ctx.shareAmount,
+        vatRate: drafts[0]?.vatRate ?? 0,
+        vatIncluded: ctx.settingsVat.vatMode === 'INCLUSIVE',
+      });
+      drafts = [share];
+      totalWithVat = money(share.priceWithVat);
+      totalWithoutVat = money(share.priceWithoutVat);
+    }
+
     if (drafts.length > 0) {
       await tx.invoiceLine.createMany({
         data: drafts.map(d => ({ ...d, orgId, invoiceId })),
       });
     }
 
-    const totalWithVat = moneyFromDecimal(wo.totalAmount);
-    const totalWithoutVat = moneyFromDecimal(wo.totalNet);
     // Мультивалюта (Фаза 3): рахунок успадковує валюту наряду; base-сума — по курсу на дату рахунку
     // (rate-on-date per event; fallbackToLatest — документний потік). Без валюти → base (rate=1).
     const conv = ctx.currencyId
@@ -1310,8 +1572,20 @@ export class InvoicesService {
     // InvoiceSection рендерить foreign+base пару. Без них UI мовчки падав би на base-символ ₴.
     // Крок 4: форма винесена в InvoiceByWorkOrderResponseDto, щоб потрапити у Swagger/кодоген.
   ): Promise<InvoiceByWorkOrderResponseDto | null> {
+    // BR-INV-029: рахунок замовника — платник = замовник наряду (рахунки іншим платникам — `/all`).
+    const wo = await this.prisma.workOrder.findFirst({
+      where: { id: workOrderId, orgId, deletedAt: null },
+      select: { counterpartyId: true },
+    });
+    if (!wo) return null;
     const inv = await this.prisma.invoice.findFirst({
-      where: { workOrderId, orgId, deletedAt: null, status: { not: InvoiceStatus.CANCELLED } },
+      where: {
+        workOrderId,
+        orgId,
+        counterpartyId: wo.counterpartyId,
+        deletedAt: null,
+        status: { not: InvoiceStatus.CANCELLED },
+      },
       select: {
         id: true,
         number: true,
@@ -1336,23 +1610,87 @@ export class InvoicesService {
     };
   }
 
+  /**
+   * BR-INV-029: усі активні рахунки наряду з платником і сплаченим (спершу рахунок замовнику) плюс
+   * частка й сплачене замовника — для секції «Рахунки» картки наряду й межі його оплати (BR-PAY-034).
+   */
+  async findAllByWorkOrder(
+    orgId: string,
+    workOrderId: string,
+  ): Promise<WorkOrderInvoicesResponseDto> {
+    const shares = await workOrderPayerSharesInTx(this.prisma, orgId, workOrderId);
+    if (!shares)
+      throw new NotFoundException(translateError('err.invoice.workOrderNotFound', getLocale()));
+    const ids = shares.invoices.map(i => i.id);
+    const rows = ids.length
+      ? await this.prisma.invoice.findMany({
+          where: { id: { in: ids }, orgId, deletedAt: null },
+          select: {
+            id: true,
+            number: true,
+            totalAmountBase: true,
+            rateUsed: true,
+            documentDate: true,
+            currency: { select: { code: true } },
+            counterparty: { select: { firstName: true, lastName: true, companyName: true } },
+          },
+          take: ids.length,
+        })
+      : [];
+    const byId = new Map(rows.map(r => [r.id, r]));
+    const items = [...shares.invoices]
+      .sort((a, b) => Number(a.thirdParty) - Number(b.thirdParty))
+      .flatMap(inv => {
+        const row = byId.get(inv.id);
+        if (!row) return [];
+        const cp = row.counterparty;
+        return [
+          {
+            id: inv.id,
+            number: row.number,
+            status: inv.status,
+            amount: inv.amount,
+            paidAmount: inv.paidAmount,
+            counterpartyId: inv.counterpartyId,
+            counterpartyName: formatPersonName(cp?.lastName, cp?.firstName, cp?.companyName) || '',
+            isThirdParty: inv.thirdParty,
+            currencyCode: row.currency?.code ?? null,
+            totalAmountBase: row.totalAmountBase != null ? Number(row.totalAmountBase) : null,
+            rateUsed: row.rateUsed != null ? Number(row.rateUsed) : null,
+            documentDate: row.documentDate ? row.documentDate.toISOString() : null,
+          },
+        ];
+      });
+    return {
+      items,
+      customerShare: shares.customerShare,
+      customerPaid: shares.customerPaid,
+      thirdPartyIssued: shares.thirdPartyIssued,
+    };
+  }
+
   async refreshFromWorkOrder(orgId: string, workOrderId: string): Promise<InvoiceResponseDto> {
     // Narrow pre-check outside tx: fast 4xx for missing WO / wrong status / no active invoice.
     // Lines+parts are fetched inside the tx to close the TOCTOU window between reading
     // WO contents and writing invoice lines (a concurrent addLine/removePart would otherwise
     // be silently missed).
-    const [woPre, existing] = await Promise.all([
-      this.prisma.workOrder.findFirst({
-        where: { id: workOrderId, orgId, deletedAt: null },
-        select: { id: true, status: true },
-      }),
-      this.prisma.invoice.findFirst({
-        where: { workOrderId, orgId, deletedAt: null, status: { not: InvoiceStatus.CANCELLED } },
-        select: { id: true, status: true },
-      }),
-    ]);
+    const woPre = await this.prisma.workOrder.findFirst({
+      where: { id: workOrderId, orgId, deletedAt: null },
+      select: { id: true, status: true, counterpartyId: true },
+    });
     if (!woPre)
       throw new NotFoundException(translateError('err.invoice.workOrderNotFound', getLocale()));
+    // BR-INV-029: оновлюється лише рахунок замовника (франшиза); рахунки іншим платникам — свої суми.
+    const existing = await this.prisma.invoice.findFirst({
+      where: {
+        workOrderId,
+        orgId,
+        counterpartyId: woPre.counterpartyId,
+        deletedAt: null,
+        status: { not: InvoiceStatus.CANCELLED },
+      },
+      select: { id: true, status: true },
+    });
     if (!INVOICEABLE_STATUSES.includes(woPre.status))
       throw new BadRequestException(
         translateError('err.invoice.onlyCompletedInvoiceable', getLocale()),
@@ -1386,6 +1724,14 @@ export class InvoicesService {
               translateError('err.invoice.onlyDraftRefresh', getLocale()),
             );
 
+          // Після виставлення рахунків іншим платникам — рахунок замовника на його частку.
+          const shareAmount = await this.workOrderInvoiceShareInTx(
+            tx,
+            orgId,
+            workOrderId,
+            false,
+            undefined,
+          );
           await tx.invoiceLine.deleteMany({
             where: { invoiceId: existing.id, orgId },
           });
@@ -1394,6 +1740,7 @@ export class InvoicesService {
             taxRates,
             currencyId: invInTx.currencyId,
             documentDate: invInTx.documentDate ?? new Date(),
+            shareAmount,
           });
           // BR-INV-018: сума рахунку могла змінитись — сплачене перераховується з наряду.
           await syncWorkOrderInvoicePaid(tx, orgId, workOrderId);

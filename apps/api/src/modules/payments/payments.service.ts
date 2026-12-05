@@ -41,6 +41,8 @@ import {
 import { postWorkOrderFxInTx, workOrderFxDocuments } from '../work-orders/work-order-fx';
 import { lockWorkOrdersForUpdate } from '../work-orders/work-order-stock-requirements';
 import { syncWorkOrderInvoicePaid } from '../invoices/work-order-invoice-mirror';
+import { customerUnpaidShare } from '../invoices/work-order-invoice-limits';
+import { workOrderPayerSharesInTx } from '../work-orders/work-order-payer-shares';
 import { invoiceStatusForPaid } from '../invoices/invoice-paid-status';
 import { hasNetFx, netFxBalanceEffect, reverseNetFxInTx } from '../settlements/fx-net';
 import { LoyaltyService, type LoyaltyEarnReversal } from '../loyalty/loyalty.service';
@@ -647,9 +649,11 @@ export class PaymentsService {
     let paymentInvoiceId: string | null = dto.invoiceId ?? null;
 
     if (workOrderId) {
-      // BR-PAY-005: рядок наряду — ПЕРШИЙ запис транзакції (раніше за рахунок; так само в
-      // reverse). Статус, сума і сплачене читаються тут і стоять у CAS: аванс, проведений
-      // проти статусу, що встиг змінитись, або оплата понад залишок не проскочать.
+      // BR-PAY-005: рядок наряду — ПЕРШЕ блокування транзакції (раніше за рахунок; так само в
+      // reverse і в переходах рахунку наряду). Статус, сума і сплачене читаються вже під ним і стоять
+      // у CAS: аванс, проведений проти статусу, що встиг змінитись, або оплата понад залишок не
+      // проскочать; частки платників (BR-PAY-034) не зміниться виставленням рахунку до коміту.
+      await lockWorkOrdersForUpdate(tx, orgId, [workOrderId]);
       const wo = await tx.workOrder.findFirst({
         where: { id: workOrderId, orgId, deletedAt: null },
         select: { status: true, totalAmount: true, paidAmount: true },
@@ -658,6 +662,8 @@ export class PaymentsService {
       this.assertWorkOrderPayable(wo.status);
       woKind = woPaymentKind(wo.status) ?? 'PAYMENT';
       this.assertWithinWorkOrderRemaining(wo.totalAmount, wo.paidAmount, dto.amount);
+      // BR-PAY-021 / BR-PAY-034: рахунок оплати і межа за платником (до запису сплаченого наряду).
+      paymentInvoiceId = await this.workOrderPaymentInvoiceInTx(tx, orgId, workOrderId, dto);
       // Мультивалюта (Фаза 3): WorkOrder.paidAmount у ВАЛЮТІ наряду; оплата збігається з нею
       // (перевірено вище) → додаємо dto.amount, не conv.amountBase.
       const woUpdated = await tx.workOrder.updateMany({
@@ -678,37 +684,6 @@ export class PaymentsService {
           translateError('err.payment.workOrderConcurrentChange', getLocale()),
         );
       }
-
-      // BR-PAY-021: рахунок із запиту — того ж наряду й того ж платника. Його статус оплату не
-      // обмежує (обмежує статус наряду), а сплачене й статус перерахує дзеркало нижче.
-      if (dto.invoiceId) {
-        const inv = await tx.invoice.findFirst({
-          where: { id: dto.invoiceId, orgId, deletedAt: null },
-          select: { workOrderId: true, counterpartyId: true },
-        });
-        if (!inv) throw new NotFoundException(translateError('err.invoice.notFound', getLocale()));
-        if (inv.workOrderId !== workOrderId) {
-          throw new BadRequestException(
-            translateError('err.payment.invoiceNotForWorkOrder', getLocale()),
-          );
-        }
-        if (inv.counterpartyId !== dto.counterpartyId) {
-          throw new BadRequestException(
-            translateError('err.payment.invoiceNotForCounterparty', getLocale()),
-          );
-        }
-      }
-      // Оплата наряду отримує invoiceId активного рахунку наряду, якщо платник — його контрагент.
-      const active = await tx.invoice.findFirst({
-        where: {
-          workOrderId,
-          orgId,
-          deletedAt: null,
-          status: { not: InvoiceStatus.CANCELLED },
-        },
-        select: { id: true, counterpartyId: true },
-      });
-      paymentInvoiceId = active && active.counterpartyId === dto.counterpartyId ? active.id : null;
     } else if (dto.invoiceId) {
       // Рахунок БЕЗ наряду (BR-PAY-003) — шлях не змінювався. Часткова оплата з захистом від
       // переплати під concurrency (FIN-C1): читаємо amount/paidAmount/status; сума ≤ залишку;
@@ -1520,6 +1495,87 @@ export class PaymentsService {
       },
       tx,
     );
+  }
+
+  /**
+   * BR-PAY-021 / BR-PAY-034: рахунок оплати наряду і межа суми за платником, у транзакції під
+   * блокуванням наряду. Повертає `invoiceId` оплати: рахунок іншого платника з запиту або активний
+   * рахунок замовнику (немає — `null`).
+   *  - рахунок іншому платнику: лише його платником і лише виставлений; межа — залишок рахунку
+   *    (Σ його несторнованих оплат);
+   *  - замовник: не більше несплаченої частки (частка − сплачено замовником); без виставлених
+   *    рахунків іншим платникам частка = сума наряду, і межу вже тримає BR-PAY-017.
+   * Статус рахунку замовнику оплату не обмежує (обмежує статус наряду) — сплачене й статус
+   * перерахує дзеркало (BR-INV-018).
+   */
+  private async workOrderPaymentInvoiceInTx(
+    tx: Prisma.TransactionClient,
+    orgId: string,
+    workOrderId: string,
+    dto: CreatePaymentInput,
+  ): Promise<string | null> {
+    const shares = await workOrderPayerSharesInTx(tx, orgId, workOrderId);
+    if (!shares) throw new NotFoundException(translateError('err.workOrder.notFound', getLocale()));
+    if (dto.invoiceId) {
+      const inv = await tx.invoice.findFirst({
+        where: { id: dto.invoiceId, orgId, deletedAt: null },
+        select: { workOrderId: true, counterpartyId: true, status: true },
+      });
+      if (!inv) throw new NotFoundException(translateError('err.invoice.notFound', getLocale()));
+      if (inv.workOrderId !== workOrderId) {
+        throw new BadRequestException(
+          translateError('err.payment.invoiceNotForWorkOrder', getLocale()),
+        );
+      }
+      if (inv.counterpartyId !== dto.counterpartyId) {
+        throw new BadRequestException(
+          translateError('err.payment.invoiceNotForCounterparty', getLocale()),
+        );
+      }
+      if (inv.counterpartyId !== shares.customerId) {
+        // Рахунок іншому платнику (BR-INV-031): борг на платнику — лише після виставлення.
+        if (inv.status === InvoiceStatus.DRAFT) {
+          throw new BadRequestException(
+            translateError('err.payment.thirdPartyInvoiceNotIssued', getLocale()),
+          );
+        }
+        const own = shares.invoices.find(i => i.id === dto.invoiceId);
+        if (!own) {
+          throw new BadRequestException(
+            translateError('err.payment.invoiceStatusNoPayment', getLocale(), {
+              status: inv.status,
+            }),
+          );
+        }
+        const remaining = money(Math.max(0, own.amount - own.paidByPayer));
+        if (dto.amount > remaining + 1e-9) {
+          throw new BadRequestException(
+            translateError('err.payment.amountExceedsInvoiceRemaining', getLocale(), {
+              remaining: remaining.toFixed(2),
+            }),
+          );
+        }
+        return own.id;
+      }
+    }
+    if (dto.counterpartyId !== shares.customerId) {
+      // Пряма оплата наряду не замовником — лише через його рахунок (BR-PAY-016).
+      throw new BadRequestException(
+        translateError('err.payment.workOrderNotForCounterparty', getLocale()),
+      );
+    }
+    if (shares.thirdPartyIssued > 0) {
+      const remaining = customerUnpaidShare(shares);
+      if (dto.amount > remaining + 1e-9) {
+        throw new BadRequestException(
+          translateError('err.payment.exceedsCustomerShare', getLocale(), {
+            remaining: remaining.toFixed(2),
+          }),
+        );
+      }
+    }
+    // Оплата замовника — за його активним рахунком (скасований рахунок із запиту оплату не тримає).
+    return shares.invoices.find(i => i.counterpartyId === shares.customerId)?.id ?? null;
   }
 
   /** BR-PAY-017: оплата наряду не перевищує залишок до сплати (total − paid). */

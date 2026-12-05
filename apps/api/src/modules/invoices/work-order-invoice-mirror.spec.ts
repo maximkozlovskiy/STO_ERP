@@ -24,7 +24,10 @@ const CP = '33333333-3333-4333-8333-333333333333';
 
 function tables(wo: MemRow, invoices: MemRow[]) {
   return {
-    workOrder: memoryTable([{ id: WO, orgId: ORG, deletedAt: null, ...wo }]),
+    // Замовник наряду — платник рахунку CP (рахунок замовнику, BR-INV-029).
+    workOrder: memoryTable([
+      { id: WO, orgId: ORG, deletedAt: null, counterpartyId: CP, totalAmount: 1000, ...wo },
+    ]),
     invoice: memoryTable(
       invoices.map(i => ({
         id: INV,
@@ -37,6 +40,8 @@ function tables(wo: MemRow, invoices: MemRow[]) {
     ),
     // BR-AUT-060: зміна статусу рахунку дзеркалом — подія outbox у тій самій транзакції.
     domainEvent: memoryTable([]),
+    // BR-PAY-034: оплати рахунків іншим платникам (сплачене стороннього — з них).
+    payment: memoryTable([]),
   };
 }
 
@@ -84,7 +89,7 @@ describe('syncWorkOrderInvoicePaid — прострочений рахунок �
       expect.objectContaining({ fromStatus: 'PAID', toStatus: 'OVERDUE' }),
     ]);
     // Термін читається тим самим запитом, що й суми рахунку (без нього правило сліпе).
-    const readArgs = t.invoice.findFirst.mock.calls[0]![0] as { select?: Record<string, boolean> };
+    const readArgs = t.invoice.findMany.mock.calls[0]![0] as { select?: Record<string, boolean> };
     expect(readArgs.select).toMatchObject({ dueDate: true });
   });
 
@@ -108,6 +113,66 @@ describe('syncWorkOrderInvoicePaid — прострочений рахунок �
     await syncWorkOrderInvoicePaid(t as never, ORG, WO);
 
     expect(t.invoice.rows[0]).toMatchObject({ paidAmount: 300, status: 'PARTIALLY_PAID' });
+  });
+});
+
+describe('syncWorkOrderInvoicePaid — кілька платників наряду (BR-PAY-034, BR-INV-029)', () => {
+  const INS = '44444444-4444-4444-8444-444444444444';
+  const INS_INV = '55555555-5555-4555-8555-555555555555';
+
+  // guards: BR-PAY-034
+  it('сторонній рахунок — Σ оплат за ним; рахунок замовнику — сплачене наряду без них', async () => {
+    const t = tables({ paidAmount: 800 }, [
+      { id: INS_INV, counterpartyId: INS, status: 'SENT', amount: 700, paidAmount: 0 },
+      { status: 'SENT', amount: 300, paidAmount: 0 },
+    ]);
+    t.payment.rows.push(
+      { id: 'p1', orgId: ORG, workOrderId: WO, invoiceId: INS_INV, amount: 700, reversedAt: null },
+      { id: 'p2', orgId: ORG, workOrderId: WO, invoiceId: INV, amount: 100, reversedAt: null },
+      // Сторнована оплата страхової не рахується.
+      {
+        id: 'p3',
+        orgId: ORG,
+        workOrderId: WO,
+        invoiceId: INS_INV,
+        amount: 50,
+        reversedAt: new Date(),
+      },
+    );
+
+    await syncWorkOrderInvoicePaid(t as never, ORG, WO, 'u');
+
+    expect(t.invoice.rows.find(r => r.id === INS_INV)).toMatchObject({
+      paidAmount: 700,
+      status: 'PAID',
+    });
+    // MUTATION-VERIFY: рахунок замовнику за всім сплаченим наряду (800 → 300, «Оплачено»).
+    expect(t.invoice.rows.find(r => r.id === INV)).toMatchObject({
+      paidAmount: 100,
+      status: 'PARTIALLY_PAID',
+    });
+  });
+
+  // guards: BR-PAY-034
+  it('оплата за скасованим стороннім рахунком лишається стороннім — замовнику не зараховується', async () => {
+    const t = tables({ paidAmount: 200 }, [
+      { id: INS_INV, counterpartyId: INS, status: 'CANCELLED', amount: 700, paidAmount: 200 },
+      { status: 'SENT', amount: 1000, paidAmount: 0 },
+    ]);
+    t.payment.rows.push({
+      id: 'p1',
+      orgId: ORG,
+      workOrderId: WO,
+      invoiceId: INS_INV,
+      amount: 200,
+      reversedAt: null,
+    });
+
+    await syncWorkOrderInvoicePaid(t as never, ORG, WO);
+
+    expect(t.invoice.rows.find(r => r.id === INV)).toMatchObject({ paidAmount: 0, status: 'SENT' });
+    // Скасований рахунок дзеркало не чіпає.
+    expect(t.invoice.rows.find(r => r.id === INS_INV)).toMatchObject({ status: 'CANCELLED' });
   });
 });
 
@@ -203,10 +268,10 @@ describe('syncWorkOrderInvoicePaid — дзеркало сплаченого н�
   // guards: BR-INV-018
   it('CAS програв один раз → перечитує рахунок і пише за свіжим станом', async () => {
     const t = tables({ paidAmount: 500 }, [{ status: 'DRAFT', amount: 1000, paidAmount: 0 }]);
-    const readInvoice = t.invoice.findFirst.getMockImplementation()!;
-    t.invoice.findFirst.mockImplementationOnce((args?: { where?: unknown }) =>
-      readInvoice(args).then(r => {
-        const snapshot = { ...r };
+    const readInvoices = t.invoice.findMany.getMockImplementation()!;
+    t.invoice.findMany.mockImplementationOnce((args?: { where?: unknown }) =>
+      readInvoices(args).then(rows => {
+        const snapshot = (rows as MemRow[]).map(r => ({ ...r }));
         // Між читанням і записом рахунок відправили (DRAFT → SENT).
         t.invoice.rows[0]!.status = 'SENT';
         return snapshot;
@@ -253,7 +318,7 @@ function makeService(opts: { wo: MemRow; invoices?: MemRow[]; lines?: MemRow[] }
     createdAt: new Date('2026-10-15'),
     updatedAt: new Date('2026-10-15'),
     counterparty: { firstName: null, lastName: null, companyName: 'ТОВ' },
-    workOrder: { number: 'НРД-1' },
+    workOrder: { number: 'НРД-1', counterpartyId: CP },
   });
   const lineRows = opts.lines ?? [];
   // `_count.lines` (BR-INV-023) рахується з таблиці рядків за invoiceId, а не задається заготовкою.
@@ -269,6 +334,7 @@ function makeService(opts: { wo: MemRow; invoices?: MemRow[]; lines?: MemRow[] }
   const prisma: Record<string, unknown> = {
     workOrder: t.workOrder,
     domainEvent: t.domainEvent,
+    payment: t.payment,
     invoice,
     invoiceLine,
     good: memoryTable([]),
@@ -276,6 +342,8 @@ function makeService(opts: { wo: MemRow; invoices?: MemRow[]; lines?: MemRow[] }
     goodUoM: memoryTable([]),
   };
   prisma.$transaction = vi.fn((cb: (tx: unknown) => Promise<unknown>) => cb(prisma));
+  // BR-INV-030: перехід рахунку наряду блокує наряд (`SELECT … FOR UPDATE`).
+  prisma.$queryRaw = vi.fn().mockResolvedValue([]);
   const settings = {
     getDefaultVatRate: vi.fn().mockResolvedValue({ vatMode: 'NONE', vatRate: 0 }),
     getTaxRates: vi.fn().mockResolvedValue([]),

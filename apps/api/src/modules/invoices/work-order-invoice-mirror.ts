@@ -2,7 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import { InvoiceStatus, type Prisma } from '@prisma/client';
 import { translateError } from '@sto/shared';
 import { getLocale } from '../../common/tenant/tenant-context';
-import { money, moneyFromDecimal } from '../../common/utils/money';
+import { money } from '../../common/utils/money';
+import { workOrderPayerSharesInTx } from '../work-orders/work-order-payer-shares';
 import { recordDocumentEvent } from '../automation/record-document-event';
 import { invoiceStatusForPaid } from './invoice-paid-status';
 
@@ -36,16 +37,18 @@ export function mirroredInvoiceStatus(
 }
 
 /**
- * BR-INV-018: рахунок наряду — дзеркало наряду. Активний (не скасований, не видалений) рахунок
- * наряду отримує `paidAmount = min(сплачено наряду, сума рахунку)` і статус за
- * `mirroredInvoiceStatus`. Викликати в ТІЙ САМІЙ транзакції після кожної зміни `paidAmount` наряду
- * (оплата, сторно) і після зміни суми чи статусу рахунку наряду (створення, оновлення з наряду,
- * перерахунок, відправка).
+ * BR-INV-018 / BR-PAY-034: рахунки наряду — дзеркало оплат наряду. Кожен активний (не скасований, не
+ * видалений) рахунок наряду отримує своє сплачене і статус за `mirroredInvoiceStatus`:
+ *   рахунок іншому платнику (BR-INV-031) — `min(Σ несторнованих оплат з його invoiceId, сума)`;
+ *   рахунок замовнику — `min(сплачено замовником, сума)` (`workOrderPayerSharesInTx`); без сторонніх
+ *   рахунків це `min(сплачено наряду, сума)`, як і раніше.
+ * Викликати в ТІЙ САМІЙ транзакції після кожної зміни `paidAmount` наряду (оплата, сторно) і після
+ * зміни суми чи статусу рахунку наряду (створення, оновлення з наряду, перерахунок, відправка).
  *
  * Запис — CAS за прочитаними статусом, сумою і сплаченим (він же блокує рядок рахунку): паралельна
  * зміна рахунку → перечитати й порахувати заново. Рядок наряду викликач блокує раніше (оплата,
  * сторно, створення рахунку) — порядок блокувань «наряд → рахунок» той самий, що в оплаті.
- * Нічого не пише, якщо рахунку немає або він уже збігається з нарядом. Зміна статусу рахунку —
+ * Нічого не пише, якщо рахунків немає або вони вже збігаються з оплатами. Зміна статусу рахунку —
  * подія outbox у тій самій транзакції (BR-AUT-060); зміна лише «сплачено» подією не є.
  */
 export async function syncWorkOrderInvoicePaid(
@@ -55,52 +58,42 @@ export async function syncWorkOrderInvoicePaid(
   actorId?: string | null,
 ): Promise<void> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    const [wo, inv] = await Promise.all([
-      tx.workOrder.findFirst({
-        where: { id: workOrderId, orgId },
-        select: { paidAmount: true },
-      }),
-      tx.invoice.findFirst({
+    const shares = await workOrderPayerSharesInTx(tx, orgId, workOrderId);
+    if (!shares) return;
+
+    let conflict = false;
+    for (const inv of shares.invoices) {
+      const target = inv.thirdParty ? inv.paidByPayer : shares.customerPaid;
+      const paid = money(Math.min(target, inv.amount));
+      const status = mirroredInvoiceStatus(inv.status, inv.amount, paid, inv.dueDate);
+      if (paid === inv.paidAmount && status === inv.status) continue;
+
+      const moved = await tx.invoice.updateMany({
         where: {
-          workOrderId,
+          id: inv.id,
           orgId,
           deletedAt: null,
-          status: { not: InvoiceStatus.CANCELLED },
+          status: inv.status,
+          amount: inv.rawAmount,
+          paidAmount: inv.rawPaidAmount,
         },
-        select: { id: true, status: true, amount: true, paidAmount: true, dueDate: true },
-      }),
-    ]);
-    if (!wo || !inv) return;
-
-    const amount = moneyFromDecimal(inv.amount);
-    const paid = money(Math.min(moneyFromDecimal(wo.paidAmount), amount));
-    const status = mirroredInvoiceStatus(inv.status, amount, paid, inv.dueDate);
-    if (paid === moneyFromDecimal(inv.paidAmount) && status === inv.status) return;
-
-    const fromStatus = inv.status;
-    const moved = await tx.invoice.updateMany({
-      where: {
-        id: inv.id,
-        orgId,
-        deletedAt: null,
-        status: inv.status,
-        amount: inv.amount,
-        paidAmount: inv.paidAmount,
-      },
-      data: { paidAmount: paid, status },
-    });
-    if (moved.count === 1) {
+        data: { paidAmount: paid, status },
+      });
+      if (moved.count !== 1) {
+        conflict = true;
+        break;
+      }
       await recordDocumentEvent(tx, {
         orgId,
         documentType: 'INVOICE',
         documentId: inv.id,
         kind: 'STATUS_CHANGED',
-        fromStatus,
+        fromStatus: inv.status,
         toStatus: status,
         actorId,
       });
-      return;
     }
+    if (!conflict) return;
   }
   throw new BadRequestException(translateError('err.payment.invoiceConcurrentChange', getLocale()));
 }

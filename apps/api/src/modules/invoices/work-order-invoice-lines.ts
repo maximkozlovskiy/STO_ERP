@@ -251,3 +251,34 @@ export function buildInvoiceLinesFromWorkOrder(
     `розбіжність із рядками: без ПДВ ${lastGap.net}, ПДВ ${lastGap.vat} — понад копійку на рядок`,
   );
 }
+
+/**
+ * BR-INV-029: рахунок наряду на частину суми (рахунок іншому платнику на часткову суму, рахунок
+ * замовнику на франшизу) — один підсумковий рядок «Частка за нарядом № …» на суму з ПДВ. ПДВ
+ * виділяється з суми за ставкою наряду (`vatRate` — ставка його рядків, 0 — без ПДВ); ціна рядка —
+ * з ПДВ, якщо організація рахує «ПДВ у ціні», інакше без нього (як у рядках наряду).
+ */
+export function buildWorkOrderShareLine(input: {
+  workOrderNumber: string;
+  amount: number;
+  vatRate: number;
+  vatIncluded: boolean;
+}): InvoiceLineDraft {
+  const priceWithVat = money(input.amount);
+  const vatAmount =
+    input.vatRate > 0 ? calcLineVat(priceWithVat, 1, input.vatRate, 'INCLUSIVE').vatAmount : 0;
+  const priceWithoutVat = money(priceWithVat - vatAmount);
+  return {
+    workId: null,
+    goodId: null,
+    description: `Частка за нарядом № ${input.workOrderNumber}`,
+    quantity: 1,
+    unitPrice: input.vatIncluded ? priceWithVat : priceWithoutVat,
+    vatRate: input.vatRate,
+    priceWithoutVat,
+    vatAmount,
+    priceWithVat,
+    sortOrder: 0,
+    unitOfMeasureId: null,
+  };
+}

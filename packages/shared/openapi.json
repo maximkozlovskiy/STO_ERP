@@ -14615,6 +14615,42 @@
         ]
       }
     },
+    "/api/v1/invoices/from-work-order/{workOrderId}/all": {
+      "get": {
+        "operationId": "InvoicesController_findAllByWorkOrder_v1",
+        "parameters": [
+          {
+            "name": "workOrderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderInvoicesResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Усі активні рахунки наряду з платниками й частка замовника",
+        "tags": [
+          "Invoices"
+        ]
+      }
+    },
     "/api/v1/invoices/from-work-order/{workOrderId}/find": {
       "get": {
         "operationId": "InvoicesController_findByWorkOrder_v1",
@@ -14664,6 +14700,27 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "payerCounterpartyId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Платник, не замовник наряду, — рахунок іншому платнику (страховій)"
+                  },
+                  "amount": {
+                    "type": "number",
+                    "description": "Сума рахунку іншому платнику; без неї — несплачена частка замовника"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "",
@@ -14681,7 +14738,7 @@
             "bearer": []
           }
         ],
-        "summary": "Виставити рахунок з наряду",
+        "summary": "Виставити рахунок з наряду (замовнику або іншому платнику — BR-INV-029)",
         "tags": [
           "Invoices"
         ]
@@ -27079,7 +27136,8 @@
               "PAYMENT_CANCEL",
               "PREPAYMENT_CANCEL",
               "SUPPLIER_PAYMENT_CANCEL",
-              "SUPPLIER_PAYMENT_RETURN_CANCEL"
+              "SUPPLIER_PAYMENT_RETURN_CANCEL",
+              "CREDIT_NOTE_CANCEL"
             ],
             "type": "string"
           },
@@ -27202,7 +27260,8 @@
               "PAYMENT_CANCEL",
               "PREPAYMENT_CANCEL",
               "SUPPLIER_PAYMENT_CANCEL",
-              "SUPPLIER_PAYMENT_RETURN_CANCEL"
+              "SUPPLIER_PAYMENT_RETURN_CANCEL",
+              "CREDIT_NOTE_CANCEL"
             ],
             "type": "string"
           },
@@ -33105,6 +33164,102 @@
           "workOrder",
           "payments",
           "counterparty"
+        ]
+      },
+      "WorkOrderInvoiceItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "DRAFT",
+              "SENT",
+              "PARTIALLY_PAID",
+              "PAID",
+              "OVERDUE",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "paidAmount": {
+            "type": "number"
+          },
+          "counterpartyId": {
+            "type": "string",
+            "description": "Платник рахунку"
+          },
+          "counterpartyName": {
+            "type": "string"
+          },
+          "isThirdParty": {
+            "type": "boolean",
+            "description": "Платник — не замовник наряду (рахунок іншому платнику)"
+          },
+          "currencyCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "totalAmountBase": {
+            "type": "number",
+            "nullable": true
+          },
+          "rateUsed": {
+            "type": "number",
+            "nullable": true
+          },
+          "documentDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "ISO-datetime"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "amount",
+          "paidAmount",
+          "counterpartyId",
+          "counterpartyName",
+          "isThirdParty"
+        ]
+      },
+      "WorkOrderInvoicesResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Активні рахунки наряду: спершу рахунок замовнику, далі іншим платникам",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkOrderInvoiceItemDto"
+            }
+          },
+          "customerShare": {
+            "type": "number",
+            "description": "Частка замовника = сума наряду − виставлене іншим платникам"
+          },
+          "customerPaid": {
+            "type": "number",
+            "description": "Сплачено замовником = сплачено наряду − сплачено іншими платниками"
+          },
+          "thirdPartyIssued": {
+            "type": "number",
+            "description": "Σ виставлених рахунків іншим платникам"
+          }
+        },
+        "required": [
+          "items",
+          "customerShare",
+          "customerPaid",
+          "thirdPartyIssued"
         ]
       },
       "InvoiceByWorkOrderResponseDto": {

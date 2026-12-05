@@ -2145,6 +2145,8 @@ export class WorkOrdersService {
           // 2026-10-22) — інакше він лишався живим і міг стати «Простроченим». Проводки немає:
           // рахунок наряду власного CHARGE не має (борг — на наряді, сторнує returnPartsAndCredit).
           // Після CAS наряду — порядок блокувань «наряд → рахунок», як у createFromWorkOrder.
+          // BR-WO-043: борг, перенесений на інших платників (страхову), — спершу назад замовнику.
+          await this.stockEffects.returnThirdPartyInvoiceDebt(orgId, wo, userId, tx);
           await this.cancelWorkOrderInvoicesInTx(tx, orgId, id, userId);
           // BR-WO-031 (Bug #945): гарантія наряду без звернення гасне разом із ним — запчастини
           // повернулись на склад, борг сторновано; лишалась «Активною» в журналі й віджеті, і на неї

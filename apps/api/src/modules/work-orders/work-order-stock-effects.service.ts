@@ -7,6 +7,8 @@ import { InventoryService } from '../inventory/inventory.service';
 import { SettlementsService } from '../settlements/settlements.service';
 import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { postWorkOrderFxInTx } from './work-order-fx';
+import { ISSUED_INVOICE_STATUSES } from './work-order-payer-shares';
+import { returnDebtToCustomerInTx } from '../invoices/third-party-invoice-debt';
 import { PurchaseListLinkService } from '../purchase-lists/purchase-list-link.service';
 import {
   fetchPartCoefficients,
@@ -342,6 +344,42 @@ export class WorkOrderStockEffectsService {
    * Викликається лише з CANCELLED-гілки transition() під wo.status==='COMPLETED' → single-shot
    * (in-tx status re-read + термінальний CANCELLED, як double-CHARGE guard).
    */
+  /**
+   * BR-WO-043: скасування наряду спершу повертає замовнику борг, перенесений на інших платників, —
+   * для кожного виставленого рахунку іншому платнику: платнику `CREDIT_NOTE`, замовнику
+   * `CREDIT_NOTE_CANCEL` (BR-SETL-017). Викликати в транзакції скасування після CAS наряду й до
+   * скасування його рахунків і `returnPartsAndCredit`. Оплат платників тут немає: CAS скасування
+   * вимагає нульового сплаченого наряду (BR-WO-014), а оплати платників у нього входять.
+   */
+  async returnThirdPartyInvoiceDebt(
+    orgId: string,
+    wo: { id: string; counterpartyId: string },
+    userId: string | undefined,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    const issued = await tx.invoice.findMany({
+      where: {
+        orgId,
+        workOrderId: wo.id,
+        deletedAt: null,
+        counterpartyId: { not: wo.counterpartyId },
+        status: { in: [...ISSUED_INVOICE_STATUSES] },
+      },
+      select: { id: true, counterpartyId: true, currencyId: true },
+      orderBy: { id: 'asc' },
+      take: 100,
+    });
+    for (const inv of issued) {
+      await returnDebtToCustomerInTx(tx, this.settlements, orgId, {
+        invoiceId: inv.id,
+        payerId: inv.counterpartyId,
+        customerId: wo.counterpartyId,
+        currencyId: inv.currencyId,
+        userId,
+      });
+    }
+  }
+
   async returnPartsAndCredit(
     orgId: string,
     wo: ChargedWorkOrder,

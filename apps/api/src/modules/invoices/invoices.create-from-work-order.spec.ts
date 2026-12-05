@@ -175,7 +175,10 @@ describe('InvoicesService — create-from-work-order', () => {
           return Promise.resolve(value);
         });
       const tx = {
+        // BR-INV-029: частки платників читають усі рахунки наряду й оплати сторонніх (тут — жодних).
+        payment: { groupBy: vi.fn().mockResolvedValue([]) },
         invoice: {
+          findMany: vi.fn().mockResolvedValue([]),
           findFirst: vi.fn().mockResolvedValue(null),
           create: step('create', { id: INV_ID }),
           update: step('update', {}),
@@ -342,8 +345,11 @@ describe('InvoicesService — create-from-work-order', () => {
 
       await service.createFromWorkOrder(ORG, WO_ID);
 
+      // Перше читання наряду в транзакції — частки платників (BR-INV-029); рядки — те, що з `lines`.
       const select = (
-        tx.workOrder.findFirst.mock.calls[0][0] as {
+        tx.workOrder.findFirst.mock.calls
+          .map(c => c[0] as { select?: Record<string, unknown> })
+          .find(arg => arg.select?.lines) as {
           select: { lines: { orderBy: unknown }; parts: { orderBy: unknown } };
         }
       ).select;

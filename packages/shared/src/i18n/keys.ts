@@ -586,6 +586,7 @@ export const VALIDATION_KEYS = [
   'err.invoice.workOrderInvoiceFromWorkOrder',
   'err.invoice.thirdPartyPaidCannotCancel',
   'err.invoice.payerChangeHasPayments',
+  'err.invoice.nothingToInvoice',
   'err.invoice.concurrentIssueConflict',
   'err.invoice.concurrentRefreshConflict',
   'err.invoice.noLinesToIssue',

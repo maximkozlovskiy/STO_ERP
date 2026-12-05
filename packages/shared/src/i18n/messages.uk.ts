@@ -451,6 +451,8 @@ export const uk: Record<string, string> = {
   'err.invoice.thirdPartyPaidCannotCancel':
     'За рахунком іншого платника вже є оплати — спершу сторнуйте їх, потім скасуйте рахунок',
   'err.invoice.payerChangeHasPayments': 'Платника не можна змінити: за рахунком уже є оплати',
+  'err.invoice.nothingToInvoice':
+    'Замовнику нічого виставляти: усю суму наряду виставлено іншим платникам',
   'err.invoice.concurrentIssueConflict':
     'Інший користувач щойно виставив рахунок для цього наряду. Оновіть сторінку.',
   'err.invoice.concurrentRefreshConflict':

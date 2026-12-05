@@ -4438,6 +4438,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invoices/from-work-order/{workOrderId}/all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Усі активні рахунки наряду з платниками й частка замовника */
+        get: operations["InvoicesController_findAllByWorkOrder_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invoices/from-work-order/{workOrderId}/find": {
         parameters: {
             query?: never;
@@ -4464,7 +4481,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Виставити рахунок з наряду */
+        /** Виставити рахунок з наряду (замовнику або іншому платнику — BR-INV-029) */
         post: operations["InvoicesController_createFromWorkOrder_v1"];
         delete?: never;
         options?: never;
@@ -8265,7 +8282,7 @@ export interface components {
         SettlementTransactionDto: {
             id: string;
             /** @enum {string} */
-            type: "CHARGE" | "PAYMENT" | "REFUND" | "PREPAYMENT" | "CREDIT_NOTE" | "SUPPLIER_CHARGE" | "SUPPLIER_PAYMENT" | "SUPPLIER_REFUND" | "FX_GAIN" | "FX_LOSS" | "REFUND_OUT" | "REFUND_OUT_CANCEL" | "SUPPLIER_PAYMENT_RETURN" | "PAYMENT_CANCEL" | "PREPAYMENT_CANCEL" | "SUPPLIER_PAYMENT_CANCEL" | "SUPPLIER_PAYMENT_RETURN_CANCEL";
+            type: "CHARGE" | "PAYMENT" | "REFUND" | "PREPAYMENT" | "CREDIT_NOTE" | "SUPPLIER_CHARGE" | "SUPPLIER_PAYMENT" | "SUPPLIER_REFUND" | "FX_GAIN" | "FX_LOSS" | "REFUND_OUT" | "REFUND_OUT_CANCEL" | "SUPPLIER_PAYMENT_RETURN" | "PAYMENT_CANCEL" | "PREPAYMENT_CANCEL" | "SUPPLIER_PAYMENT_CANCEL" | "SUPPLIER_PAYMENT_RETURN_CANCEL" | "CREDIT_NOTE_CANCEL";
             /** @description Сума у валюті транзакції */
             amount: number;
             currencyId: string | null;
@@ -8294,7 +8311,7 @@ export interface components {
             /** Format: date-time */
             date: string;
             /** @enum {string} */
-            type: "CHARGE" | "PAYMENT" | "REFUND" | "PREPAYMENT" | "CREDIT_NOTE" | "SUPPLIER_CHARGE" | "SUPPLIER_PAYMENT" | "SUPPLIER_REFUND" | "FX_GAIN" | "FX_LOSS" | "REFUND_OUT" | "REFUND_OUT_CANCEL" | "SUPPLIER_PAYMENT_RETURN" | "PAYMENT_CANCEL" | "PREPAYMENT_CANCEL" | "SUPPLIER_PAYMENT_CANCEL" | "SUPPLIER_PAYMENT_RETURN_CANCEL";
+            type: "CHARGE" | "PAYMENT" | "REFUND" | "PREPAYMENT" | "CREDIT_NOTE" | "SUPPLIER_CHARGE" | "SUPPLIER_PAYMENT" | "SUPPLIER_REFUND" | "FX_GAIN" | "FX_LOSS" | "REFUND_OUT" | "REFUND_OUT_CANCEL" | "SUPPLIER_PAYMENT_RETURN" | "PAYMENT_CANCEL" | "PREPAYMENT_CANCEL" | "SUPPLIER_PAYMENT_CANCEL" | "SUPPLIER_PAYMENT_RETURN_CANCEL" | "CREDIT_NOTE_CANCEL";
             /** @description Сума у валюті транзакції */
             amount: number;
             /** @description Сума у базовій валюті (фолбек — amount) */
@@ -9861,6 +9878,34 @@ export interface components {
             workOrder: components["schemas"]["InvoiceLinkedWorkOrderRowDto"][];
             payments: components["schemas"]["InvoiceLinkedPaymentRowDto"][];
             counterparty: components["schemas"]["InvoiceLinkedCounterpartyRowDto"][];
+        };
+        WorkOrderInvoiceItemDto: {
+            id: string;
+            number: string;
+            /** @enum {string} */
+            status: "DRAFT" | "SENT" | "PARTIALLY_PAID" | "PAID" | "OVERDUE" | "CANCELLED";
+            amount: number;
+            paidAmount: number;
+            /** @description Платник рахунку */
+            counterpartyId: string;
+            counterpartyName: string;
+            /** @description Платник — не замовник наряду (рахунок іншому платнику) */
+            isThirdParty: boolean;
+            currencyCode?: string | null;
+            totalAmountBase?: number | null;
+            rateUsed?: number | null;
+            /** @description ISO-datetime */
+            documentDate?: string | null;
+        };
+        WorkOrderInvoicesResponseDto: {
+            /** @description Активні рахунки наряду: спершу рахунок замовнику, далі іншим платникам */
+            items: components["schemas"]["WorkOrderInvoiceItemDto"][];
+            /** @description Частка замовника = сума наряду − виставлене іншим платникам */
+            customerShare: number;
+            /** @description Сплачено замовником = сплачено наряду − сплачено іншими платниками */
+            customerPaid: number;
+            /** @description Σ виставлених рахунків іншим платникам */
+            thirdPartyIssued: number;
         };
         InvoiceByWorkOrderResponseDto: {
             id: string;
@@ -19535,6 +19580,27 @@ export interface operations {
             };
         };
     };
+    InvoicesController_findAllByWorkOrder_v1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workOrderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkOrderInvoicesResponseDto"];
+                };
+            };
+        };
+    };
     InvoicesController_findByWorkOrder_v1: {
         parameters: {
             query?: never;
@@ -19565,7 +19631,19 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Платник, не замовник наряду, — рахунок іншому платнику (страховій)
+                     */
+                    payerCounterpartyId?: string;
+                    /** @description Сума рахунку іншому платнику; без неї — несплачена частка замовника */
+                    amount?: number;
+                };
+            };
+        };
         responses: {
             201: {
                 headers: {

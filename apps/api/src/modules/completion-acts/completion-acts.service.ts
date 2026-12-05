@@ -325,6 +325,8 @@ export class CompletionActsService {
     }
 
     // Рахунок створюється й для вже оплаченого наряду (BR-INV-020): чернетка зі сплаченим = сума.
+    // BR-INV-029: рахунок замовнику — на його частку, якщо частину суми вже виставлено іншим
+    // платникам; уся сума в них — «нічого виставляти» замовнику, це не збій.
     if (workOrderId) {
       try {
         await this.invoices.createFromWorkOrder(orgId, workOrderId, userId);
@@ -332,7 +334,10 @@ export class CompletionActsService {
         const msg = e instanceof Error ? e.message : String(e);
         // Порівнюємо з перекладом ключа, а не з українським рядком: з локаллю en очікуване
         // «рахунок уже є» писалось у лог як збій.
-        if (msg !== translateError('err.invoice.activeExists', getLocale())) {
+        const expected = ['err.invoice.activeExists', 'err.invoice.nothingToInvoice'].map(k =>
+          translateError(k, getLocale()),
+        );
+        if (!expected.includes(msg)) {
           this.logger.warn(`Auto-invoice failed for act ${id}: ${msg}`);
         }
       }

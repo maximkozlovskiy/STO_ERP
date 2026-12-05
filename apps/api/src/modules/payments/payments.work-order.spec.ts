@@ -150,6 +150,8 @@ function makeHarness(seed: Seed = {}) {
   };
   const begin = vi.fn(runTx);
   prisma.$transaction = begin;
+  // BR-PAY-005: блокування рядка наряду (`SELECT … FOR UPDATE`) — першим у транзакції.
+  prisma.$queryRaw = vi.fn().mockResolvedValue([]);
 
   const settlementRows: MemRow[] = [];
   const settlements = {
@@ -705,9 +707,10 @@ describe('PaymentsService.create — рахунок наряду (BR-PAY-021)', 
     expect(h.invoice!.paidAmount).toBe(0);
   });
 
-  // guards: BR-PAY-021
+  // guards: BR-PAY-021, BR-PAY-034
   it('активний рахунок наряду виписано на іншого платника → оплата з наряду йде без invoiceId', async () => {
-    const h = makeHarness({ invoice: { counterpartyId: OTHER_CP } });
+    // Чернетка іншому платнику частку замовника не зменшує — межа оплати замовника вся сума наряду.
+    const h = makeHarness({ invoice: { counterpartyId: OTHER_CP, status: 'DRAFT' } });
 
     await h.service.create(ORG, woDto, 'user-1');
 

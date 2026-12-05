@@ -130,7 +130,6 @@ describe('Рахунок — одиниця рядка як у наряді (Bug
     h.prisma.invoice.findFirst
       .mockResolvedValueOnce({ id: INV_ID, orgId: ORG, status: 'DRAFT', workOrderId: WO_ID })
       .mockResolvedValueOnce({ status: 'DRAFT' })
-      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(invoiceRow([pakLine()]));
 
     await h.service.refreshFromWorkOrder(ORG, WO_ID);

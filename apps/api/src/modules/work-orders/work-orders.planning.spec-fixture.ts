@@ -247,6 +247,7 @@ export function planningHarness(
     releaseAllNetReservations: vi.fn().mockResolvedValue(undefined),
     writeOffPartsAndCharge: vi.fn().mockResolvedValue(undefined),
     returnPartsAndCredit: vi.fn().mockResolvedValue(undefined),
+    returnThirdPartyInvoiceDebt: vi.fn().mockResolvedValue(undefined),
   };
   const service = new WorkOrdersService(
     prisma as unknown as PrismaService,

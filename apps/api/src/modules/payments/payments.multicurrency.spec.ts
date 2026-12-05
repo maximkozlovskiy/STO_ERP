@@ -70,7 +70,8 @@ describe('PaymentsService — мультивалюта Фаза 2 (Payment curre
         update: vi.fn(),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
-      invoice: { findFirst: vi.fn(), updateMany: vi.fn() },
+      // BR-PAY-034: частки платників наряду читають усі рахунки наряду (тут — жодного).
+      invoice: { findFirst: vi.fn(), updateMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
       garageBranch: { findFirst: vi.fn().mockResolvedValue({ id: 'br-1' }) },
       payment: {
         create: vi.fn().mockImplementation((args: { data: Record<string, unknown> }) => {
@@ -101,6 +102,8 @@ describe('PaymentsService — мультивалюта Фаза 2 (Payment curre
       bankAccount: { findFirst: vi.fn() },
       cashRegister: { findFirst: vi.fn() },
       domainEvent: domainEventMock(),
+      // BR-PAY-005: блокування рядка наряду (`SELECT … FOR UPDATE`).
+      $queryRaw: vi.fn().mockResolvedValue([]),
       $transaction: vi.fn().mockImplementation(async (arg: unknown) => {
         if (typeof arg === 'function') return (arg as (tx: unknown) => Promise<unknown>)(prisma);
         return undefined;
@@ -670,6 +673,7 @@ describe('PaymentsService.create — курсова різниця наряду 
     };
     const prisma: Record<string, unknown> = { ...tables };
     prisma.$transaction = vi.fn((cb: (tx: unknown) => Promise<unknown>) => cb(prisma));
+    prisma.$queryRaw = vi.fn().mockResolvedValue([]);
     const settlements = { createTransaction: vi.fn().mockResolvedValue(undefined) };
     const exchangeRates = {
       // 100 USD × 41.50 = 4150 UAH base за курсом дати оплати.
