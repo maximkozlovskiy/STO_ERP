@@ -383,7 +383,8 @@
     "advanceTitle": "Advance for work order {{number}}",
     "payTitle": "Payment for work order {{number}}",
     "paidToast": "Payment of {{amount}} recorded",
-    "nothingToPay": "Nothing left to pay"
+    "nothingToPay": "Nothing left to pay",
+    "customerShareSettled": "The customer’s share is paid — the rest is paid by the other payer on their invoice"
   },
   "card": {
     "clientVehicle": "Client and vehicle",

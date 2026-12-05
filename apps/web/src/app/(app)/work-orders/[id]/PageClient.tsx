@@ -926,7 +926,15 @@ export default function WorkOrderCardPage() {
           <Button
             onClick={() => setPayOpen(true)}
             disabled={payRemaining <= 0 || transitioning}
-            title={payRemaining <= 0 ? t('payment.nothingToPay') : undefined}
+            title={
+              payRemaining <= 0
+                ? t(
+                    customerSharePay.customerShare
+                      ? 'payment.customerShareSettled'
+                      : 'payment.nothingToPay',
+                  )
+                : undefined
+            }
           >
             <CreditCard className="h-4 w-4 mr-1" />
             {t('payment.pay')}

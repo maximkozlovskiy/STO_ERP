@@ -383,7 +383,8 @@
     "advanceTitle": "Аванс за нарядом {{number}}",
     "payTitle": "Оплата наряду {{number}}",
     "paidToast": "Оплату {{amount}} зареєстровано",
-    "nothingToPay": "Залишку до сплати немає"
+    "nothingToPay": "Залишку до сплати немає",
+    "customerShareSettled": "Частку замовника сплачено — решту платить інший платник за своїм рахунком"
   },
   "card": {
     "clientVehicle": "Клієнт і автомобіль",

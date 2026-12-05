@@ -2109,11 +2109,34 @@ export function CreateWorkOrderModal({
     !!payState &&
     WO_PAYABLE_STATUSES.includes(currentStatus) &&
     PAYMENT_CREATE_ROLES.includes(employee?.role ?? '');
-  const payRemaining = payState ? invoiceRemaining(payState.totalAmount, payState.paidAmount) : 0;
   // BR-PAY-034: частину наряду виставлено іншим платникам — замовник платить лише свою частку; вікно
   // з залишком усього наряду отримало б від сервера «перевищує несплачену частку замовника».
   // Рахунки бувають лише з «Виконано» (WO_INVOICE_CREATABLE_STATUSES); `GET …/all` має ті самі ролі,
   // що й оплата (PAYMENT_CREATE_ROLES). Збій читання — межа наряду, як без сторонніх рахунків.
+  const sharesApplicable = canPay && WO_INVOICE_CREATABLE_STATUSES.includes(currentStatus);
+  // Частки читаються разом із грошима наряду (payState), а не лише на клік: частку замовника вже
+  // сплачено, а страхова ще ні — «Оплатити» неактивна з підказкою, а не вікно із залишком 0.
+  useEffect(() => {
+    const requestedId = workOrderId;
+    if (!requestedId || !sharesApplicable) {
+      setPayShares(null);
+      return;
+    }
+    let cancelled = false;
+    void apiFetch<WorkOrderPayerShareSums>(`/invoices/from-work-order/${requestedId}/all`)
+      .catch(() => null)
+      .then(shares => {
+        if (!cancelled && workOrderIdRef.current === requestedId) setPayShares(shares);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [workOrderId, sharesApplicable, payState]);
+  const paySums = payState ? customerPaySums(payState, payShares) : null;
+  const payRemaining = paySums ? invoiceRemaining(paySums.amount, paySums.paidAmount) : 0;
+  const payDisabledHint = paySums?.customerShare
+    ? t('payment.customerShareSettled')
+    : t('payment.nothingToPay');
   const openPay = async () => {
     const requestedId = workOrderId;
     if (!requestedId || payOpeningRef.current) return;
@@ -2416,7 +2439,7 @@ export function CreateWorkOrderModal({
                     size="sm"
                     onClick={() => void openPay()}
                     disabled={payRemaining <= 0 || saving || transitioning}
-                    title={payRemaining <= 0 ? t('payment.nothingToPay') : undefined}
+                    title={payRemaining <= 0 ? payDisabledHint : undefined}
                   >
                     <CreditCard size={15} className="mr-1" />
                     {t('payment.pay')}

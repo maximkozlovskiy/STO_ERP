@@ -7,8 +7,9 @@ import { workOrderPayerSharesInTx } from '../work-orders/work-order-payer-shares
 import { recordDocumentEvent } from '../automation/record-document-event';
 import { invoiceStatusForPaid } from './invoice-paid-status';
 
-// Статуси, які дзеркало перераховує за сплаченим. DRAFT показує сплачене, але лишається DRAFT;
-// CANCELLED — не активний рахунок, його дзеркало не чіпає (BR-INV-018).
+// Статуси, які дзеркало перераховує за сплаченим. DRAFT показує сплачене й лишається DRAFT, доки
+// його не сплачено повністю (тоді — «Оплачено», BR-INV-032); CANCELLED — не активний рахунок, його
+// дзеркало не чіпає (BR-INV-018).
 const MIRRORED_STATUSES: ReadonlySet<InvoiceStatus> = new Set([
   InvoiceStatus.SENT,
   InvoiceStatus.PARTIALLY_PAID,
@@ -23,7 +24,9 @@ const MAX_ATTEMPTS = 3;
 /**
  * Статус рахунку наряду за сплаченим (BR-INV-018). Чиста функція — її ж перевіряють спеки.
  * SENT / PARTIALLY_PAID / OVERDUE / PAID → за `invoiceStatusForPaid` (BR-INV-025: прострочений
- * несплачений чи частково сплачений — одразу «Прострочено»); DRAFT і CANCELLED не змінюються.
+ * несплачений чи частково сплачений — одразу «Прострочено»). DRAFT, сплачений повністю, →
+ * «Оплачено» (BR-INV-032: до сплати по ньому нічого, «Чернетка» вводила в оману); частково — лишається
+ * DRAFT. CANCELLED не змінюється.
  */
 export function mirroredInvoiceStatus(
   status: InvoiceStatus,
@@ -32,6 +35,9 @@ export function mirroredInvoiceStatus(
   dueDate?: Date | null,
   today?: Date,
 ): InvoiceStatus {
+  if (status === InvoiceStatus.DRAFT) {
+    return amount > 0 && paid >= amount - 1e-9 ? InvoiceStatus.PAID : InvoiceStatus.DRAFT;
+  }
   if (!MIRRORED_STATUSES.has(status)) return status;
   return invoiceStatusForPaid(status, amount, paid, dueDate, today);
 }

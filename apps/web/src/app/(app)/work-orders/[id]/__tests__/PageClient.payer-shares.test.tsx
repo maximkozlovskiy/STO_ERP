@@ -156,4 +156,26 @@ describe('сторінка наряду — оплата замовника за
 
     expect(target).toMatchObject({ amount: 1000, paidAmount: 700, customerShare: false });
   });
+
+  // guards: BR-PAY-034
+  it('частку замовника сплачено, страхова ще ні → «Оплатити» неактивна з підказкою', async () => {
+    payers = {
+      items: [
+        item({ id: 'cust-inv', counterpartyId: 'cust', status: 'PAID', paidAmount: 300 }),
+        item({ id: 'ins-inv', counterpartyId: 'ins', isThirdParty: true, amount: 700 }),
+      ],
+      customerShare: 300,
+      customerPaid: 300,
+      thirdPartyIssued: 700,
+    };
+    renderPage();
+
+    await screen.findByText(/WO-0042/, undefined, { timeout: 5000 });
+    // Друга «Оплатити» — у рядку рахунку страхової (оплата від її імені); тут — кнопка замовника.
+    const pay = await screen.findByTitle(
+      'Частку замовника сплачено — решту платить інший платник за своїм рахунком',
+    );
+    expect(pay).toHaveAccessibleName('Оплатити');
+    expect(pay).toBeDisabled();
+  });
 });

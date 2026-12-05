@@ -270,6 +270,31 @@ describe('CreateWorkOrderModal — «Оплатити» з наряду', () => 
   });
 
   // guards: BR-PAY-034
+  it('частку замовника сплачено, страхова ще ні → «Оплатити» неактивна з підказкою', async () => {
+    // Наряд 1000: страховій виставлено 700 (ще не платила), замовник сплатив свої 300. Залишок наряду
+    // 700, але замовнику платити нічого — вікно із залишком 0 відкриватись не повинно.
+    woStatus = 'INVOICED';
+    paid = 300;
+    const base = apiFetchMock.getMockImplementation()!;
+    apiFetchMock.mockImplementation((path: string, init?: RequestInit) =>
+      path === '/invoices/from-work-order/wo-1/all'
+        ? Promise.resolve({
+            items: [],
+            thirdPartyIssued: 700,
+            customerShare: 300,
+            customerPaid: 300,
+          })
+        : base(path, init),
+    );
+    await open();
+    await waitFor(() => expect(payButton()).toBeDisabled());
+    expect(payButton()).toHaveAttribute(
+      'title',
+      'Частку замовника сплачено — решту платить інший платник за своїм рахунком',
+    );
+  });
+
+  // guards: BR-PAY-034
   it('до «Виконано» рахунків іншим платникам не буває — частки не запитуються', async () => {
     await open();
     await userEvent.click(payButton()!);

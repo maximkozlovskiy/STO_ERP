@@ -2,7 +2,8 @@
  * Рахунок наряду — дзеркало наряду (рішення власника 2026-10-15).
  *
  *   BR-INV-018 — активний рахунок наряду: `paidAmount = min(сплачено наряду, сума рахунку)`, статус
- *                за сплаченим; DRAFT показує сплачене, але лишається DRAFT; CANCELLED не чіпається;
+ *                за сплаченим; DRAFT показує сплачене й лишається DRAFT, сплачений повністю — PAID
+ *                (BR-INV-032); CANCELLED не чіпається;
  *                на DRAFT → SENT статус береться за сплаченим; перерахунок суми — теж через дзеркало;
  *   BR-INV-020 — рахунок з наряду одразу переносить сплачене; створюється й для «Оплачено».
  *
@@ -58,11 +59,24 @@ describe('mirroredInvoiceStatus — статус рахунку наряду з�
     ['OVERDUE', 1000, 0, 'OVERDUE'],
     ['OVERDUE', 1000, 300, 'PARTIALLY_PAID'],
     ['OVERDUE', 1000, 1000, 'PAID'],
-    ['DRAFT', 1000, 1000, 'DRAFT'],
+    ['DRAFT', 1000, 400, 'DRAFT'],
+    ['DRAFT', 1000, 0, 'DRAFT'],
     ['CANCELLED', 1000, 1000, 'CANCELLED'],
   ])('%s, сума %d, сплачено %d → %s', (status, amount, paid, expected) => {
     expect(mirroredInvoiceStatus(status as InvoiceStatus, amount, paid)).toBe(expected);
   });
+
+  // guards: BR-INV-032
+  it.each([
+    [1000, 1000, 'PAID'],
+    [300, 1000, 'PAID'],
+    [0, 0, 'DRAFT'],
+  ])(
+    'чернетка на %d, сплачено %d → %s (сплачена повністю — «Оплачено»)',
+    (amount, paid, expected) => {
+      expect(mirroredInvoiceStatus(InvoiceStatus.DRAFT, amount, paid)).toBe(expected);
+    },
+  );
 
   // guards: BR-INV-018
   it('рахунок на 0 при сплаченому 0 — не «Оплачено»', () => {
@@ -382,15 +396,15 @@ const LINE_1000 = {
 };
 
 describe('InvoicesService — рахунок наряду переносить сплачене (BR-INV-020, BR-INV-018)', () => {
-  // guards: BR-INV-020
-  it('рахунок для наряду «Оплачено» створюється: чернетка зі сплаченим = сума', async () => {
+  // guards: BR-INV-020, BR-INV-032
+  it('рахунок для наряду «Оплачено» створюється одразу «Оплаченим» зі сплаченим = сума', async () => {
     const h = makeService({ wo: { ...WO_1000, status: 'PAID', paidAmount: 1000 } });
 
     const dto = await h.service.createFromWorkOrder(ORG, WO);
 
-    expect(dto.status).toBe('DRAFT');
+    expect(dto.status).toBe('PAID');
     expect(dto.paidAmount).toBe(1000);
-    expect(h.invoice.rows[0]).toMatchObject({ status: 'DRAFT', amount: 1000, paidAmount: 1000 });
+    expect(h.invoice.rows[0]).toMatchObject({ status: 'PAID', amount: 1000, paidAmount: 1000 });
   });
 
   // guards: BR-INV-020
@@ -475,7 +489,8 @@ describe('InvoicesService — рахунок наряду переносить �
 
     await h.service.addLine(ORG, INV, { description: 'Знижка', quantity: 1, unitPrice: 300 });
 
-    expect(h.invoice.rows[0]).toMatchObject({ amount: 300, paidAmount: 300, status: 'DRAFT' });
+    // BR-INV-032: сума чернетки стала не більшою за сплачене — до сплати нічого, «Оплачено».
+    expect(h.invoice.rows[0]).toMatchObject({ amount: 300, paidAmount: 300, status: 'PAID' });
   });
 
   // guards: BR-INV-018
