@@ -6,9 +6,10 @@ import { money, moneyFromDecimal } from '../../common/utils/money';
 import { CacheService } from '../../redis/cache.service';
 import { normalizeKyivDateRange, kyivYmd } from '../../common/utils/kyiv-date';
 import type { DashboardSummaryDto, UnpaidByCurrencyDto } from './dashboard.dto';
+import { dashboardCacheKey } from './dashboard-cache-key';
 
-// Dashboard is polled every 30s via SSE — cache for 25s so each SSE tick
-// returns fresh data but we never hit the DB more than once per interval.
+// Знімок спільний для org і живе 25 с; запис через API скидає його одразу
+// (DashboardInvalidationInterceptor, BR-DASH-004), фонові зміни (черги) — лише по TTL.
 const DASHBOARD_TTL = 25;
 
 /**
@@ -81,7 +82,7 @@ export class DashboardService {
    * читання рахунків прибираються вже з готового знімка (BR-DASH-003).
    */
   async getSummary(orgId: string, role: string): Promise<DashboardSummaryDto> {
-    const cacheKey = `dashboard:summary:${orgId}`;
+    const cacheKey = dashboardCacheKey(orgId);
     const cached = await this.cache.get<DashboardSummaryDto>(cacheKey);
     const summary = cached ?? (await this.compute(orgId, cacheKey));
     return INVOICE_READ_ROLES.has(role)

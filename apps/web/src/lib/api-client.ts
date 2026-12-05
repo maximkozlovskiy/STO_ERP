@@ -157,6 +157,18 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return _apiFetch<T>(path, init);
 }
 
+/**
+ * BR-DASH-004: успішний запис (не-GET) повідомляє застосунок, що дані змінились, — `QueryProvider`
+ * перезапитує дашборд, якщо він відкритий. `/auth/*` (вхід, оновлення токена, вихід) — не дані.
+ */
+export const DATA_CHANGED_EVENT = 'sto:data-changed';
+
+function notifyDataChanged(method: string, path: string): void {
+  if (typeof window === 'undefined' || method === 'GET' || method === 'HEAD') return;
+  if (path.startsWith('/auth/')) return;
+  window.dispatchEvent(new Event(DATA_CHANGED_EVENT));
+}
+
 async function _apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   // Only add Content-Type: application/json when there is a body to send.
   // Sending Content-Type: application/json with an empty body causes Fastify to
@@ -190,6 +202,7 @@ async function _apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     await throwFromResponse(res, res.statusText);
   }
+  notifyDataChanged((init?.method ?? 'GET').toUpperCase(), path);
 
   // 204 No Content
   if (res.status === 204) return undefined as T;
@@ -278,6 +291,7 @@ export async function apiMultipartFetch<T>(
   if (!res.ok) {
     await throwFromResponse(res, `Помилка завантаження (${res.status})`);
   }
+  notifyDataChanged((init?.method ?? 'POST').toUpperCase(), path);
 
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;

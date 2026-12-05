@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render } from '@testing-library/react';
 import { QueryProvider } from '../QueryProvider';
 import { queryClient } from '@/lib/query-client';
+import { DATA_CHANGED_EVENT } from '@/lib/api-client';
 
 afterEach(() => {
   cleanup();
@@ -38,5 +39,28 @@ describe('QueryProvider — кеш запитів після виходу', () =
     queryClient.setQueryData(['x'], 1);
     window.dispatchEvent(new Event('sto:logout'));
     expect(queryClient.getQueryData(['x'])).toBe(1);
+  });
+});
+
+// guards: BR-DASH-004 — власний запис позначає знімок і списки дашборда застарілими; інші ключі живі.
+describe('QueryProvider — дашборд після власного запису', () => {
+  it('sto:data-changed інвалідовує знімок і списки дашборда, решту не чіпає', () => {
+    render(
+      <QueryProvider>
+        <div />
+      </QueryProvider>,
+    );
+    queryClient.setQueryData(['dashboard', 'summary'], { activeOrders: 1 });
+    queryClient.setQueryData(['dashboard-data', 'invoices'], []);
+    queryClient.setQueryData(['work-orders', 'list'], []);
+
+    act(() => {
+      window.dispatchEvent(new Event(DATA_CHANGED_EVENT));
+    });
+
+    const state = (key: readonly unknown[]) => queryClient.getQueryState(key);
+    expect(state(['dashboard', 'summary'])?.isInvalidated).toBe(true);
+    expect(state(['dashboard-data', 'invoices'])?.isInvalidated).toBe(true);
+    expect(state(['work-orders', 'list'])?.isInvalidated).toBe(false);
   });
 });

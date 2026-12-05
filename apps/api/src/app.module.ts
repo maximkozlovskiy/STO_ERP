@@ -19,6 +19,7 @@ import { TenantContextInterceptor } from './common/tenant/tenant-context.interce
 import { HealthModule } from './health/health.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { HttpMetricsInterceptor } from './metrics/http-metrics.interceptor';
+import { DashboardInvalidationInterceptor } from './common/interceptors/dashboard-invalidation.interceptor';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RedisModule } from './redis/redis.module';
@@ -275,6 +276,8 @@ import { TelegramBotModule } from './modules/telegram-bot/telegram-bot.module';
     { provide: APP_INTERCEPTOR, useClass: TenantContextInterceptor },
     // Метрики тривалості — глобально, щоб покрити ВСІ маршрути без правок контролерів.
     { provide: APP_INTERCEPTOR, useClass: HttpMetricsInterceptor },
+    // BR-DASH-004: успішний запис скидає знімок дашборда організації.
+    { provide: APP_INTERCEPTOR, useClass: DashboardInvalidationInterceptor },
   ],
 })
 export class AppModule implements NestModule {

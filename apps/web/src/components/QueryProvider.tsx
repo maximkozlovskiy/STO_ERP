@@ -4,6 +4,8 @@ import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query-client';
+import { DATA_CHANGED_EVENT } from '@/lib/api-client';
+import { dashboardKeys } from '@/hooks/api/useDashboardData';
 
 const ReactQueryDevtools =
   process.env.NODE_ENV === 'development'
@@ -39,9 +41,26 @@ function useClearCacheOnLogout(): void {
   }, []);
 }
 
+/**
+ * BR-DASH-004: після власного запису (оплата, рахунок, наряд) дашборд — знімок і списки — застаріває
+ * одразу. Перезапит іде лише для змонтованих запитів; на інших сторінках подія лише позначає ключі
+ * застарілими, і дашборд перечитає їх при відкритті.
+ */
+function useRefreshDashboardOnDataChange(): void {
+  useEffect(() => {
+    const onChange = () => {
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+    };
+    window.addEventListener(DATA_CHANGED_EVENT, onChange);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, onChange);
+  }, []);
+}
+
 export function QueryProvider({ children }: { children: ReactNode }) {
   const devtoolsEnabled = useDevtoolsEnabled();
   useClearCacheOnLogout();
+  useRefreshDashboardOnDataChange();
   return (
     <QueryClientProvider client={queryClient}>
       {children}

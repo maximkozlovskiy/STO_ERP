@@ -22,11 +22,12 @@
 | Що                               | Файл                                                                                            |
 | -------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Сторінка                         | `apps/web/src/app/(app)/dashboard/page.tsx`                                                     |
-| Опитування `summary`             | `apps/web/src/hooks/useDashboardStream.ts`                                                      |
+| Опитування `summary` (10 с)      | `apps/web/src/hooks/useDashboardStream.ts`                                                      |
 | Списки й рольова матриця читання | `apps/web/src/hooks/api/useDashboardData.ts` (`DASHBOARD_READ_ROLES`)                           |
 | Рядки сум за валютами на картці  | `apps/web/src/components/ui/card.tsx` (`KpiCard.lines`)                                         |
 | Тести сторінки                   | `apps/web/src/app/(app)/dashboard/__tests__/DashboardPage.roles.test.tsx`, `.links.test.tsx`    |
 | Очищення кешу запитів при виході | `apps/web/src/components/QueryProvider.tsx` (`sto:logout` → `queryClient.clear()`, BR-DASH-003) |
+| Перезапит після власного запису  | `apps/web/src/components/QueryProvider.tsx` (`sto:data-changed`, BR-DASH-004)                   |
 
 ---
 
@@ -51,6 +52,15 @@
   `unpaidByCurrency` і `draftByCurrency` = `null`, картка показує лише кількості (рядок чернеток —
   «Чернетки: N»); решта полів — як і раніше. Ключ кешу web `['dashboard','summary']` ролі не
   містить, тому вихід очищує кеш запитів — інакше наступна роль у тій самій вкладці бачила б суми (Bug #1074).
+- **BR-DASH-004**: **Дашборд живий** (рішення власника 2026-12-05). Успішний запис через API (метод
+  не GET/HEAD/OPTIONS, є `user.orgId`) скидає знімок `dashboard:summary:<orgId>` у Redis до відповіді
+  (`DashboardInvalidationInterceptor`, глобальний; Redis не відповів за 300 мс — відповідь не чекає,
+  знімок доживає TTL). Web після успішного запису (`apiFetch`/`apiMultipartFetch`, крім `/auth/*`) кидає
+  `sto:data-changed`, `QueryProvider` інвалідовує `['dashboard']` і `dashboardKeys.all` — відкритий
+  дашборд перечитує їх одразу, закритий — при відкритті. Зміни з інших пристроїв — опитування
+  `summary` раз на 10 с і при поверненні на вкладку. Фонові зміни (черги BullMQ: прострочення рахунків,
+  виписки) знімок не скидають — до 25 с (TTL). Відоме вікно: підрахунок, що почався до коміту чужого
+  запису, може покласти старий знімок уже після скидання — до 25 с.
 
 ## Аспекти і тести, що їх стережуть
 
@@ -65,4 +75,9 @@
 Разом api: **40** кейсів (цифри з `vitest --reporter=json`, не з grep).
 
 E2E — `apps/web/e2e/dashboard.spec.ts`: картки «Очікують», «В роботі» («завершено сьогодні») і
-«Несплачені рахунки» (рядок на валюту) звіряються з відповіддю `GET /dashboard/summary` (BR-DASH-001, 002).
+«Несплачені рахунки» (рядок на валюту) звіряються з відповіддю `GET /dashboard/summary` (BR-DASH-001, 002). Рахунок-чернетка, створена на сторінці
+«Рахунки», видна на дашборді після переходу назад без перезавантаження (BR-DASH-004).
+
+Поза модулем (BR-DASH-004): скидання знімка на сервері — `apps/api/src/common/interceptors/dashboard-invalidation.interceptor.spec.ts`;
+подія після запису — `apps/web/src/lib/api-client.data-changed.test.ts`; інвалідація ключів —
+`apps/web/src/components/__tests__/QueryProvider.test.tsx`.

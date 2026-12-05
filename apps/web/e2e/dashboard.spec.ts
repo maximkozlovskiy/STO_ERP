@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { API } from './api-url';
 
 test.use({ storageState: 'e2e/.auth/admin.json' });
 test.describe.configure({ mode: 'serial' });
@@ -149,6 +150,71 @@ test.describe('Дашборд', () => {
           timeout: 15_000,
         })
         .toEqual(expected);
+    }
+  });
+
+  // BR-DASH-004 (рішення власника 2026-12-05): власний запис оновлює дашборд одразу — без
+  // перезавантаження сторінки й без очікування опитування (10 с) чи TTL знімка на сервері (25 с).
+  test('рахунок-чернетка, створена на іншій сторінці, одразу на дашборді', async ({ page }) => {
+    const isSummary = (r: { url(): string; request(): { method(): string } }) =>
+      r.url().includes('/dashboard/summary') && r.request().method() === 'GET';
+    const first = page.waitForResponse(isSummary, { timeout: 30_000 });
+    await page.goto('/dashboard');
+    const before = (await (await first).json()) as { draftInvoices: number | null };
+    const draftsBefore = before.draftInvoices ?? 0;
+
+    const nav = page.locator('nav a, aside a');
+    await Promise.all([
+      page.waitForURL(/\/invoices/, { timeout: 15_000 }),
+      nav.filter({ hasText: 'Рахунки' }).first().click(),
+    ]);
+    await page
+      .getByRole('button', { name: /^Рахунок$/ })
+      .first()
+      .click();
+    const modal = page.locator('[role="dialog"]').first();
+    await expect(modal.locator('h2:has-text("Новий рахунок")')).toBeVisible({ timeout: 8_000 });
+    await modal.locator('button[aria-label="Обрати"]').first().click();
+    const picker = page
+      .locator('[role="dialog"]')
+      .filter({ has: page.locator(`input[placeholder="Ім'я, телефон, компанія..."]`) })
+      .first();
+    await picker.locator('button.w-full.text-left').first().click();
+    await expect(picker).not.toBeVisible({ timeout: 5_000 });
+    await modal.getByRole('button', { name: 'Додати', exact: true }).click();
+    await modal.getByPlaceholder('Опис позиції…').fill('E2E живий дашборд');
+    await modal.getByPlaceholder('0.00').first().fill('100');
+    await modal.locator('button:has(svg.lucide-plus)').last().click();
+
+    const created = page.waitForResponse(
+      r => /\/invoices$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST',
+      { timeout: 15_000 },
+    );
+    await modal.locator('button:has-text("Створити рахунок")').click();
+    const invoice = (await (await created).json()) as { id: string };
+
+    try {
+      // Знімок першого відкриття ще живий у Redis (TTL 25 с): без скидання на запис сервер віддав би
+      // старі числа. Миттєвий перезапит на клієнті стереже QueryProvider.test.tsx.
+      const refreshed = page.waitForResponse(isSummary, { timeout: 5_000 });
+      await Promise.all([
+        page.waitForURL(/\/dashboard/, { timeout: 15_000 }),
+        nav.filter({ hasText: 'Дашборд' }).first().click(),
+      ]);
+      const after = (await (await refreshed).json()) as { draftInvoices: number | null };
+      expect(after.draftInvoices ?? 0).toBeGreaterThanOrEqual(draftsBefore + 1);
+      const card = page
+        .locator('a')
+        .filter({ has: page.getByText('Несплачені рахунки', { exact: true }) });
+      await expect(card.getByTestId('kpi-lines')).toContainText(
+        `Чернетки: ${after.draftInvoices}`,
+        { timeout: 5_000 },
+      );
+    } finally {
+      const token = await page.evaluate(() => sessionStorage.getItem('sto_access_token'));
+      await page.request.delete(`${API}/invoices/${invoice.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
     }
   });
 });

@@ -12,13 +12,12 @@ import type { ApiSchema } from '@sto/shared';
  */
 export type DashboardSummary = ApiSchema<'DashboardSummaryDto'>;
 
-// Replaced SSE (EventSource long-lived connection) with React Query polling.
-// SSE required a slow TCP handshake + custom token-in-querystring auth workaround.
-// Polling via React Query:
-//   - reuses existing queryClient infra (caching, dedup, error handling)
-//   - first fetch runs in parallel with other dashboard queries
-//   - automatic 30s refresh via refetchInterval
-//   - no persistent open connection on the server
+/**
+ * BR-DASH-004: свіжість знімка. Власні записи перезапитують його одразу (`sto:data-changed` →
+ * `QueryProvider`), зміни з інших пристроїв — опитування раз на 10 с і повернення на вкладку.
+ * Опитування, а не SSE: без постійного з'єднання й обхідної авторизації токеном у рядку запиту.
+ */
+export const DASHBOARD_POLL_MS = 10_000;
 export function useDashboardStream() {
   const { employee } = useAuth();
 
@@ -26,9 +25,10 @@ export function useDashboardStream() {
     queryKey: ['dashboard', 'summary'],
     queryFn: ({ signal }) => apiFetch('/dashboard/summary', { signal }),
     enabled: !!employee,
-    staleTime: 25_000, // matches backend DASHBOARD_TTL (25s Redis cache)
-    refetchInterval: 30_000,
+    staleTime: 5_000,
+    refetchInterval: DASHBOARD_POLL_MS,
     refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
 
   return { data: data ?? null, isLive: isSuccess };
