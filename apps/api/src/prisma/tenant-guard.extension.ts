@@ -46,6 +46,7 @@ const GUARDED_WHERE_OPS = new Set<string>([
   'findMany',
   'update',
   'updateMany',
+  'updateManyAndReturn',
   'delete',
   'deleteMany',
   'count',
@@ -158,7 +159,8 @@ export function withTenantGuard(client: PrismaClient): PrismaClient {
       args = { ...args, data };
       return query(args);
     }
-    if (operation === 'createMany') {
+    // createManyAndReturn — той самий масовий запис, лише з RETURNING (імпорт виписки, BR-BANK-049).
+    if (operation === 'createMany' || operation === 'createManyAndReturn') {
       const rows = args.data as Record<string, unknown>[] | undefined;
       if (Array.isArray(rows)) {
         rows.forEach(r => stampOrThrowOrgId(model, operation, r));

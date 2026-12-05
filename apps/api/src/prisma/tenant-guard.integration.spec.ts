@@ -207,6 +207,28 @@ describe('tenant-guard extension (integration, live DB)', () => {
     expect(created.orgId).toBe(orgId);
   });
 
+  // createManyAndReturn (імпорт виписки, BR-BANK-049) — той самий стемп, що й createMany:
+  // до 2026-12-05 guard пропускав його як «іншу операцію» без перевірки orgId.
+  it('createManyAndReturn без orgId + ambient ALS → стемпить orgId у кожному рядку', async () => {
+    if (!dbAvailable) return;
+    const rows = await runWithTenant({ orgId }, async () =>
+      guarded.counterparty.createManyAndReturn({
+        data: [noOrgId({ type: 'CLIENT', firstName: 'A1-many', phone: '+380000000003' })],
+      }),
+    );
+    createdCounterpartyIds.push(...rows.map(r => r.id));
+    expect(rows.map(r => r.orgId)).toEqual([orgId]);
+  });
+
+  it('createManyAndReturn без orgId + БЕЗ ambient → кидає', async () => {
+    if (!dbAvailable) return;
+    await expect(
+      guarded.counterparty.createManyAndReturn({
+        data: [noOrgId({ type: 'CLIENT', firstName: 'A1-many-fail', phone: '+380000000004' })],
+      }),
+    ).rejects.toBeInstanceOf(TenantIsolationError);
+  });
+
   it('CREATE без orgId + БЕЗ ambient → кидає', async () => {
     if (!dbAvailable) return;
     await expect(

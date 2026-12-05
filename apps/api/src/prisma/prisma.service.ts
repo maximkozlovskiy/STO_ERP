@@ -95,7 +95,7 @@ function withSyncVersion(client: PrismaClient): PrismaClient {
         const data = (args.data ?? {}) as Record<string, unknown>;
         if (data.syncVersion === undefined) data.syncVersion = 1;
         args = { ...args, data };
-      } else if (operation === 'createMany') {
+      } else if (operation === 'createMany' || operation === 'createManyAndReturn') {
         const rows = args.data as Record<string, unknown>[];
         args = {
           ...args,
