@@ -79,10 +79,10 @@ export function useDashboardLowStock(enabled: boolean) {
 /**
  * Неоплачені рахунки для запасного шляху дашборда — ті самі статуси, що рахує сервер
  * (`GET /dashboard/summary`, Bug #854): лише `SENT` губив частково оплачені й прострочені
- * (TECH-DEBT §10 п. 26). Одна адреса для хука й prefetch у `TopShell` — ключ кешу спільний.
+ * (TECH-DEBT §10 п. 26). Чернетки — окремо (BR-DASH-002, 2026-12-05), у запасний лічильник не входять.
+ * Одна адреса для хука й prefetch у `TopShell` — ключ кешу спільний.
  */
-export const DASHBOARD_INVOICES_URL =
-  '/invoices?statuses=DRAFT,SENT,PARTIALLY_PAID,OVERDUE&limit=200';
+export const DASHBOARD_INVOICES_URL = '/invoices?statuses=SENT,PARTIALLY_PAID,OVERDUE&limit=200';
 
 export function useDashboardInvoices(enabled: boolean) {
   return useQuery({

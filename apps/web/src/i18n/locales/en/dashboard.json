@@ -32,6 +32,8 @@
     "netProfitMonth": "Net profit this month",
     "payrollNotComputed": "payroll not computed",
     "unpaidInvoices": "Unpaid invoices",
+    "unpaidDrafts": "Drafts: {{count}} · {{amounts}}",
+    "unpaidDraftsCount": "Drafts: {{count}}",
     "lowStock": "Low stock"
   },
   "revenue": {

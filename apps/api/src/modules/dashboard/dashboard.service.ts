@@ -44,8 +44,11 @@ const INVOICE_READ_ROLES: ReadonlySet<string> = new Set([
   'RECEPTIONIST',
 ]);
 
-/** Рахунки «до сплати» — і для кількості, і для сум за валютами (BR-DASH-002). */
-const PENDING_INVOICE_STATUSES = ['DRAFT', 'SENT', 'PARTIALLY_PAID', 'OVERDUE'] as const;
+/**
+ * Виставлені рахунки «до сплати» — і для кількості, і для сум за валютами (BR-DASH-002). Чернетки
+ * (`DRAFT`) рахуються окремо — `draftInvoices` / `draftByCurrency` (рішення власника 2026-12-05).
+ */
+const PENDING_INVOICE_STATUSES = ['SENT', 'PARTIALLY_PAID', 'OVERDUE'] as const;
 
 @Injectable()
 export class DashboardService {
@@ -81,7 +84,9 @@ export class DashboardService {
     const cacheKey = `dashboard:summary:${orgId}`;
     const cached = await this.cache.get<DashboardSummaryDto>(cacheKey);
     const summary = cached ?? (await this.compute(orgId, cacheKey));
-    return INVOICE_READ_ROLES.has(role) ? summary : { ...summary, unpaidByCurrency: null };
+    return INVOICE_READ_ROLES.has(role)
+      ? summary
+      : { ...summary, unpaidByCurrency: null, draftByCurrency: null };
   }
 
   private async compute(orgId: string, cacheKey: string): Promise<DashboardSummaryDto> {
@@ -90,14 +95,21 @@ export class DashboardService {
     // UTC-північ → виручка зсунута на TZ-offset і не збігалася б зі звітами (усі на Kyiv).
     const todayKyiv = kyivYmd(now);
     const today = normalizeKyivDateRange(todayKyiv, todayKyiv);
+    // До сплати лишається щось: рахунок, повністю віддзеркалений з оплаченого наряду
+    // (paidAmount = amount), боргу не має (TECH-DEBT §10 п. 18).
+    const unpaidLeft = { lt: this.prisma.invoice.fields.amount };
     const pendingInvoice: Prisma.InvoiceWhereInput = {
       orgId,
       deletedAt: null,
       // PARTIALLY_PAID — теж «до сплати»: залишок рахунку ще не погашено (Bug #854).
       status: { in: [...PENDING_INVOICE_STATUSES] },
-      // До сплати лишається щось: чернетка, повністю віддзеркалена з оплаченого наряду
-      // (paidAmount = amount), боргу не має (TECH-DEBT §10 п. 18).
-      paidAmount: { lt: this.prisma.invoice.fields.amount },
+      paidAmount: unpaidLeft,
+    };
+    const draftInvoice: Prisma.InvoiceWhereInput = {
+      orgId,
+      deletedAt: null,
+      status: 'DRAFT',
+      paidAmount: unpaidLeft,
     };
 
     // Кожен sub-query обгорнутий у withTimeout: 8s ceiling — slow Postgres або
@@ -110,6 +122,8 @@ export class DashboardService {
       todayRevenueData,
       pendingInvoiceCount,
       unpaidData,
+      draftInvoiceCount,
+      draftData,
       lowStockCount,
     ] = await Promise.allSettled([
       this.withTimeout(
@@ -159,6 +173,11 @@ export class DashboardService {
 
       this.withTimeout(this.unpaidByCurrency(orgId, pendingInvoice), SUBQUERY_TIMEOUT_MS),
 
+      // BR-DASH-002: чернетки — окремо від виставлених (рішення власника 2026-12-05).
+      this.withTimeout(this.prisma.invoice.count({ where: draftInvoice }), SUBQUERY_TIMEOUT_MS),
+
+      this.withTimeout(this.unpaidByCurrency(orgId, draftInvoice), SUBQUERY_TIMEOUT_MS),
+
       // Низькі залишки: StockItem де `quantity <= minStock` (per-warehouse minStock).
       // Raw COUNT via $queryRaw: Prisma does not support cross-field comparison in where
       // (quantity <= minStock), so we use SQL directly. Aligned with /stock-items/low endpoint.
@@ -186,6 +205,8 @@ export class DashboardService {
     const revenueGroups = this.settled('todayRevenue', todayRevenueData);
     const pendingInvoices = this.settled('pendingInvoices', pendingInvoiceCount);
     const unpaidByCurrency = this.settled('unpaidByCurrency', unpaidData);
+    const draftInvoices = this.settled('draftInvoices', draftInvoiceCount);
+    const draftByCurrency = this.settled('draftByCurrency', draftData);
     const lowStockRows = this.settled('lowStock', lowStockCount);
 
     // `amountBase` — Prisma.Decimal; порожня група (проводок не було) — 0, а не відмова підзапиту.
@@ -211,7 +232,9 @@ export class DashboardService {
       completedTodayWo,
       todayRevenue,
       pendingInvoices,
+      draftInvoices,
       unpaidByCurrency,
+      draftByCurrency,
       lowStockCount: lowStock,
       timestamp: now.toISOString(),
     };

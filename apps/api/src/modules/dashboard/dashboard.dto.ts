@@ -33,8 +33,20 @@ export class DashboardSummaryDto {
   @ApiProperty({ type: Number, nullable: true, description: 'Чиста виручка сьогодні, база' })
   todayRevenue!: number | null;
 
-  @ApiProperty({ type: Number, nullable: true, description: 'Рахунки до сплати' })
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'BR-DASH-002: виставлені неоплачені рахунки (SENT, PARTIALLY_PAID, OVERDUE), без чернеток',
+  })
   pendingInvoices!: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'BR-DASH-002: чернетки рахунків із залишком до сплати — окремо від виставлених',
+  })
+  draftInvoices!: number | null;
 
   @ApiProperty({
     type: [UnpaidByCurrencyDto],
@@ -44,6 +56,15 @@ export class DashboardSummaryDto {
       'або підзапит не встиг',
   })
   unpaidByCurrency!: UnpaidByCurrencyDto[] | null;
+
+  @ApiProperty({
+    type: [UnpaidByCurrencyDto],
+    nullable: true,
+    description:
+      'BR-DASH-002/003: чернетки рахунків за валютами (базова першою); null — роль не читає ' +
+      'рахунки або підзапит не встиг',
+  })
+  draftByCurrency!: UnpaidByCurrencyDto[] | null;
 
   @ApiProperty({ type: Number, nullable: true }) lowStockCount!: number | null;
 

@@ -74,7 +74,6 @@ describe('DASHBOARD_INVOICES_URL — запасний шлях лічильни�
     expect(url.pathname).toBe('/invoices');
     expect(url.searchParams.get('status')).toBeNull();
     expect(url.searchParams.get('statuses')?.split(',').sort()).toEqual([
-      'DRAFT',
       'OVERDUE',
       'PARTIALLY_PAID',
       'SENT',
@@ -88,6 +87,6 @@ describe('DASHBOARD_INVOICES_URL — запасний шлях лічильни�
       .split(',')
       .map(x => x.trim().replace(/['"]/g, ''))
       .filter(Boolean);
-    expect([...serverStatuses].sort()).toEqual(['DRAFT', 'OVERDUE', 'PARTIALLY_PAID', 'SENT']);
+    expect([...serverStatuses].sort()).toEqual(['OVERDUE', 'PARTIALLY_PAID', 'SENT']);
   });
 });

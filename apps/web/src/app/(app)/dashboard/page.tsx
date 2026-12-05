@@ -18,7 +18,7 @@ import {
 import { CalendarMonthSummary } from '../calendar/CalendarMonthSummary';
 import { useMonthSummaryData } from '../calendar/useMonthSummaryData';
 import { fmtKyivMonthYear } from '../calendar/calendar.utils';
-import { useDashboardStream } from '@/hooks/useDashboardStream';
+import { useDashboardStream, type DashboardSummary } from '@/hooks/useDashboardStream';
 import Link from 'next/link';
 import {
   Wrench,
@@ -223,14 +223,25 @@ export default function DashboardPage() {
   // F7: Live SSE dashboard stream
   const { data: streamData, isLive } = useDashboardStream();
   const completedToday = streamData?.completedTodayWo ?? null;
-  // BR-DASH-002: рядок на валюту — суми різних валют не додаються.
-  const unpaidLines = useMemo(
-    () =>
-      (streamData?.unpaidByCurrency ?? [])
+  // BR-DASH-002: рядок на валюту — суми різних валют не додаються; чернетки — окремим рядком
+  // (рішення власника 2026-12-05). Роль без читання рахунків бачить лише кількість чернеток.
+  const unpaidLines = useMemo(() => {
+    const amounts = (rows: DashboardSummary['unpaidByCurrency'] | undefined) =>
+      (rows ?? [])
         .filter(u => u.amount > 0)
-        .map(u => `${fmtMoney(u.amount)} ${fmtBankCurrencySuffix(u.currencyCode)}`),
-    [streamData?.unpaidByCurrency],
-  );
+        .map(u => `${fmtMoney(u.amount)} ${fmtBankCurrencySuffix(u.currencyCode)}`);
+    const lines = amounts(streamData?.unpaidByCurrency);
+    const drafts = streamData?.draftInvoices ?? 0;
+    if (drafts > 0) {
+      const draftAmounts = amounts(streamData?.draftByCurrency);
+      lines.push(
+        draftAmounts.length > 0
+          ? t('kpi.unpaidDrafts', { count: drafts, amounts: draftAmounts.join(' · ') })
+          : t('kpi.unpaidDraftsCount', { count: drafts }),
+      );
+    }
+    return lines;
+  }, [streamData?.unpaidByCurrency, streamData?.draftByCurrency, streamData?.draftInvoices, t]);
 
   // KPI — обчислюється синхронно з TanStack Query даних (no useEffect needed)
   const kpi = useMemo<KPI | null>(() => {

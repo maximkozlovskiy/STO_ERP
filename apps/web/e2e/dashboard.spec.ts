@@ -107,6 +107,8 @@ test.describe('Дашборд', () => {
       waitingWo: number | null;
       completedTodayWo: number | null;
       unpaidByCurrency: { currencyCode: string; amount: number; count: number }[] | null;
+      draftInvoices: number | null;
+      draftByCurrency: { currencyCode: string; amount: number; count: number }[] | null;
     };
     const norm = (t: string) => t.replace(/\s+/g, ' ').trim();
     const card = (label: string) =>
@@ -121,11 +123,17 @@ test.describe('Дашборд', () => {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     });
-    const expected = (s.unpaidByCurrency ?? [])
-      .filter(u => u.amount > 0)
-      .map(u =>
-        norm(`${money.format(u.amount)} ${u.currencyCode === 'UAH' ? '₴' : u.currencyCode}`),
-      );
+    const fmt = (rows: { currencyCode: string; amount: number }[] | null) =>
+      (rows ?? [])
+        .filter(u => u.amount > 0)
+        .map(u =>
+          norm(`${money.format(u.amount)} ${u.currencyCode === 'UAH' ? '₴' : u.currencyCode}`),
+        );
+    const expected = fmt(s.unpaidByCurrency);
+    // BR-DASH-002 (2026-12-05): чернетки — окремим рядком після виставлених.
+    if ((s.draftInvoices ?? 0) > 0) {
+      expected.push(norm(`Чернетки: ${s.draftInvoices} · ${fmt(s.draftByCurrency).join(' · ')}`));
+    }
     const lines = card('Несплачені рахунки').getByTestId('kpi-lines');
     if (expected.length === 0) {
       await expect(lines).toHaveCount(0);

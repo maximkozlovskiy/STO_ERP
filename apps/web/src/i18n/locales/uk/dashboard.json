@@ -32,6 +32,8 @@
     "netProfitMonth": "Чистий прибуток за місяць",
     "payrollNotComputed": "зарплату не розраховано",
     "unpaidInvoices": "Несплачені рахунки",
+    "unpaidDrafts": "Чернетки: {{count}} · {{amounts}}",
+    "unpaidDraftsCount": "Чернетки: {{count}}",
     "lowStock": "Низький залишок"
   },
   "revenue": {

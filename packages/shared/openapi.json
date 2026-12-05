@@ -35900,11 +35900,24 @@
           "pendingInvoices": {
             "type": "number",
             "nullable": true,
-            "description": "Рахунки до сплати"
+            "description": "BR-DASH-002: виставлені неоплачені рахунки (SENT, PARTIALLY_PAID, OVERDUE), без чернеток"
+          },
+          "draftInvoices": {
+            "type": "number",
+            "nullable": true,
+            "description": "BR-DASH-002: чернетки рахунків із залишком до сплати — окремо від виставлених"
           },
           "unpaidByCurrency": {
             "nullable": true,
             "description": "BR-DASH-002/003: неоплачені за валютами (базова першою); null — роль не читає рахунки або підзапит не встиг",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnpaidByCurrencyDto"
+            }
+          },
+          "draftByCurrency": {
+            "nullable": true,
+            "description": "BR-DASH-002/003: чернетки рахунків за валютами (базова першою); null — роль не читає рахунки або підзапит не встиг",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/UnpaidByCurrencyDto"
@@ -35924,7 +35937,9 @@
           "completedTodayWo",
           "todayRevenue",
           "pendingInvoices",
+          "draftInvoices",
           "unpaidByCurrency",
+          "draftByCurrency",
           "lowStockCount",
           "timestamp"
         ]

@@ -10713,10 +10713,14 @@ export interface components {
             completedTodayWo: number | null;
             /** @description Чиста виручка сьогодні, база */
             todayRevenue: number | null;
-            /** @description Рахунки до сплати */
+            /** @description BR-DASH-002: виставлені неоплачені рахунки (SENT, PARTIALLY_PAID, OVERDUE), без чернеток */
             pendingInvoices: number | null;
+            /** @description BR-DASH-002: чернетки рахунків із залишком до сплати — окремо від виставлених */
+            draftInvoices: number | null;
             /** @description BR-DASH-002/003: неоплачені за валютами (базова першою); null — роль не читає рахунки або підзапит не встиг */
             unpaidByCurrency: components["schemas"]["UnpaidByCurrencyDto"][] | null;
+            /** @description BR-DASH-002/003: чернетки рахунків за валютами (базова першою); null — роль не читає рахунки або підзапит не встиг */
+            draftByCurrency: components["schemas"]["UnpaidByCurrencyDto"][] | null;
             lowStockCount: number | null;
             timestamp: string;
         };

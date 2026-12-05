@@ -19,7 +19,9 @@ const summary = () => ({
   completedTodayWo: 0,
   todayRevenue: 0,
   pendingInvoices: 0,
+  draftInvoices: 0,
   unpaidByCurrency: [] as unknown[],
+  draftByCurrency: [] as unknown[],
   lowStockCount: 0,
   timestamp: 'x',
 });
@@ -286,6 +288,44 @@ describe('Дашборд — показники (TECH-DEBT §8, §10 п. 26)', (
   });
 
   // guards: BR-DASH-002
+  it('чернетки — окремим рядком «Чернетки: N · суми», не в числі й сумах виставлених', async () => {
+    streamData = {
+      ...summary(),
+      pendingInvoices: 1,
+      draftInvoices: 3,
+      unpaidByCurrency: [{ currencyCode: 'UAH', amount: 1_000, count: 1 }],
+      draftByCurrency: [
+        { currencyCode: 'UAH', amount: 700, count: 2 },
+        { currencyCode: 'USD', amount: 40, count: 1 },
+      ],
+    };
+    renderPage();
+    expect(await screen.findByText('Несплачені рахунки')).toBeInTheDocument();
+    expect(kpi('Несплачені рахунки').value).toBe('1');
+    const lines = within(screen.getByTestId('kpi-lines')).getAllByText(/./);
+    expect(lines.map(l => l.textContent?.replace(/\s+/g, ' '))).toEqual([
+      '1 000,00 ₴',
+      'Чернетки: 3 · 700,00 ₴ · 40,00 USD',
+    ]);
+  });
+
+  // guards: BR-DASH-003
+  it('роль без читання рахунків: чернетки — лише кількість', async () => {
+    role = 'MECHANIC';
+    streamData = {
+      ...summary(),
+      pendingInvoices: 4,
+      draftInvoices: 2,
+      unpaidByCurrency: null,
+      draftByCurrency: null,
+    };
+    renderPage();
+    expect(await screen.findByText('Несплачені рахунки')).toBeInTheDocument();
+    const lines = within(screen.getByTestId('kpi-lines')).getAllByText(/./);
+    expect(lines.map(l => l.textContent)).toEqual(['Чернетки: 2']);
+  });
+
+  // guards: BR-DASH-002
   it('запасний лічильник — зі списку (лише із залишком); суми зі списку не рахуються', async () => {
     invoices = [
       { amount: 100, paidAmount: 100 }, // чернетка, віддзеркалена з оплаченого наряду — боргу 0
@@ -294,7 +334,7 @@ describe('Дашборд — показники (TECH-DEBT §8, §10 п. 26)', (
     ];
     renderPage();
     expect(await screen.findByText('Несплачені рахунки')).toBeInTheDocument();
-    expect(requested()).toContain('/invoices?statuses=DRAFT,SENT,PARTIALLY_PAID,OVERDUE&limit=200');
+    expect(requested()).toContain('/invoices?statuses=SENT,PARTIALLY_PAID,OVERDUE&limit=200');
     expect(kpi('Несплачені рахунки')).toEqual({ value: '2', trend: '' });
     expect(screen.queryByTestId('kpi-lines')).not.toBeInTheDocument();
   });

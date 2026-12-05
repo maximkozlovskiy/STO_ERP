@@ -57,7 +57,7 @@ type GroupByArgs = {
   where: {
     orgId: string;
     deletedAt: null;
-    status: { in: string[] };
+    status: { in: string[] } | string;
     paidAmount: { lt: unknown };
   };
   _sum: Record<string, boolean>;
@@ -79,7 +79,8 @@ function groupInvoices(rows: InvoiceRow[], args: GroupByArgs) {
   const groups = new Map<string, { amount: number; paidAmount: number; n: number }>();
   for (const r of rows) {
     if (r.orgId !== where.orgId || r.deletedAt !== null) continue;
-    if (!where.status.in.includes(r.status)) continue;
+    const statuses = typeof where.status === 'string' ? [where.status] : where.status.in;
+    if (!statuses.includes(r.status)) continue;
     if (!(r.paidAmount < r.amount)) continue;
     const g = groups.get(r.currencyId) ?? { amount: 0, paidAmount: 0, n: 0 };
     g.amount += r.amount;
@@ -242,7 +243,21 @@ describe('DashboardService', () => {
       expect(where.orgId).toBe(ORG);
       expect(where.deletedAt).toBeNull();
       // Bug #854: частково оплачений рахунок лишається серед неоплачених — залишок не погашено.
-      expect(where.status.in).toEqual(['DRAFT', 'SENT', 'PARTIALLY_PAID', 'OVERDUE']);
+      // BR-DASH-002 (2026-12-05): чернетки — окремим лічильником, не серед виставлених.
+      expect(where.status.in).toEqual(['SENT', 'PARTIALLY_PAID', 'OVERDUE']);
+    });
+
+    // guards: BR-DASH-002
+    it('лічильник чернеток — окремий invoice.count: orgId, deletedAt=null, DRAFT, із залишком', async () => {
+      await svc.getSummary(ORG, 'OWNER');
+      const wheres = prisma.invoice.count.mock.calls.map(c => c[0].where);
+      const draft = wheres.find(w => w.status === 'DRAFT');
+      expect(draft).toEqual({
+        orgId: ORG,
+        deletedAt: null,
+        status: 'DRAFT',
+        paidAmount: { lt: AMOUNT_FIELD },
+      });
     });
 
     it('invoice.count рахує лише рахунки із залишком: paidAmount < amount (TECH-DEBT §10 п. 18)', async () => {
@@ -521,7 +536,7 @@ describe('DashboardService', () => {
       invoices = [
         inv('cur-usd', 300),
         inv('cur-uah', 1000, { paidAmount: 200.5, status: 'PARTIALLY_PAID' }),
-        inv('cur-uah', 500, { status: 'DRAFT' }),
+        inv('cur-uah', 500),
         inv('cur-eur', 99.99, { status: 'OVERDUE' }),
       ];
       const r = await svc.getSummary(ORG, 'OWNER');
@@ -530,6 +545,28 @@ describe('DashboardService', () => {
         { currencyCode: 'EUR', amount: 99.99, count: 1 },
         { currencyCode: 'USD', amount: 300, count: 1 },
       ]);
+    });
+
+    // guards: BR-DASH-002
+    it('чернетки — окремо від виставлених: у draftByCurrency, не в unpaidByCurrency (рішення 2026-12-05)', async () => {
+      invoices = [
+        inv('cur-uah', 1000),
+        inv('cur-uah', 500, { status: 'DRAFT' }),
+        inv('cur-uah', 250, { status: 'DRAFT', paidAmount: 50 }),
+        inv('cur-usd', 40, { status: 'DRAFT' }),
+        inv('cur-uah', 600, { status: 'DRAFT', paidAmount: 600 }),
+      ];
+      prisma.invoice.count.mockImplementation((args: { where: { status: unknown } }) =>
+        Promise.resolve(args.where.status === 'DRAFT' ? 3 : 1),
+      );
+      const r = await svc.getSummary(ORG, 'OWNER');
+      expect(r.unpaidByCurrency).toEqual([{ currencyCode: 'UAH', amount: 1000, count: 1 }]);
+      expect(r.draftByCurrency).toEqual([
+        { currencyCode: 'UAH', amount: 700, count: 2 },
+        { currencyCode: 'USD', amount: 40, count: 1 },
+      ]);
+      expect(r.pendingInvoices).toBe(1);
+      expect(r.draftInvoices).toBe(3);
     });
 
     // guards: BR-DASH-002
@@ -571,7 +608,9 @@ describe('DashboardService', () => {
         invoices = [inv('cur-uah', 100)];
         const r = await svc.getSummary(ORG, role);
         expect(r.unpaidByCurrency).toBeNull();
+        expect(r.draftByCurrency).toBeNull();
         expect(r.pendingInvoices).toBe(2);
+        expect(r.draftInvoices).toBe(2);
         expect(r.activeWo).toBe(3);
       },
     );
