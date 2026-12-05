@@ -286,3 +286,13 @@ failed-задачу, нова не ставилась, замовлення ви
 лишився збіг у `employeeFormSchema` (лише web-форма з DatePicker, на бек не йде). **Фікс:**
 `clearableDateString()` у `validators.ts` (PATCH), `optionalDateString()` у бек-схемі створення; тест
 `employees.update-clear.spec.ts` «не дата → 400», доведено мутацією. **Severity:** IMPORTANT.
+
+### 2026-12-05 — `createManyAndReturn` обходить стемп orgId tenant-guard — §2
+
+**Сигнал:** блок «Гроші й документи» перевів імпорт виписки з `createMany` на `createManyAndReturn` (RETURNING дає точний
+список пропущених дублів). Guard (`tenant-guard.extension.ts`) обробляє `create`/`createMany`/`upsert`, а
+`createManyAndReturn` пропускає без перевірки; `withSyncVersion` теж знає лише `createMany`. Обидва наявні виклики
+(`applyImport`, `supplier-offers`) несуть `orgId` у кожному рядку, тож витоку немає — але fail-closed тут не діє.
+**Grep:** `grep -rn "createManyAndReturn(" apps/api/src/modules --include=*.ts | grep -v spec`.
+**Фікс:** рядки з явним `orgId`; посилення guard (`operation === 'createMany' || operation === 'createManyAndReturn'`) —
+разом із кейсом у `tenant-guard.integration.spec.ts` (спільний файл — головний агент). **Severity:** IMPORTANT.
