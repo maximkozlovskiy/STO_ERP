@@ -438,6 +438,19 @@ export const uk: Record<string, string> = {
   'err.invoice.onlyDraftRefresh':
     'Оновити можна лише чернетку рахунку. Скасуйте поточний і виставте новий.',
   'err.invoice.onlyDraftDeletable': 'Видалити можна лише чернетку',
+  'err.invoice.activeExistsForPayer': 'Для цього наряду вже є активний рахунок на цього платника',
+  'err.invoice.thirdPartyBaseCurrencyOnly':
+    'Рахунок іншому платнику можна виставити лише для наряду в базовій валюті',
+  'err.invoice.thirdPartyAmountInvalid':
+    'Сума рахунку іншому платнику — більша за нуль і не більша за несплачену частку замовника ({{remaining}})',
+  'err.invoice.customerAlreadyPaid':
+    'Замовник уже сплатив більше, ніж лишиться на нього після цього рахунку ({{customerPaid}}). Спершу поверніть або сторнуйте його оплату',
+  'err.invoice.exceedsWorkOrderTotal':
+    'Сума виставлених рахунків наряду перевищила б суму наряду ({{total}})',
+  'err.invoice.workOrderInvoiceFromWorkOrder': 'Рахунок наряду створюється з картки наряду',
+  'err.invoice.thirdPartyPaidCannotCancel':
+    'За рахунком іншого платника вже є оплати — спершу сторнуйте їх, потім скасуйте рахунок',
+  'err.invoice.payerChangeHasPayments': 'Платника не можна змінити: за рахунком уже є оплати',
   'err.invoice.concurrentIssueConflict':
     'Інший користувач щойно виставив рахунок для цього наряду. Оновіть сторінку.',
   'err.invoice.concurrentRefreshConflict':
@@ -465,6 +478,10 @@ export const uk: Record<string, string> = {
   'err.payment.amountExceedsInvoiceRemaining': 'Сума перевищує залишок за рахунком ({{remaining}})',
   'err.payment.amountExceedsWorkOrderRemaining':
     'Сума перевищує залишок до сплати за нарядом ({{remaining}})',
+  'err.payment.exceedsCustomerShare':
+    'Сума перевищує несплачену частку замовника ({{remaining}}) — решту виставлено іншому платнику',
+  'err.payment.thirdPartyInvoiceNotIssued':
+    'Рахунок іншому платнику ще не виставлено — спершу виставте його',
   'err.payment.workOrderConcurrentChange': 'Наряд змінено паралельною операцією — повторіть',
   'err.payment.invoiceConcurrentChange': 'Рахунок змінено паралельною операцією — повторіть',
   'err.payment.bankAccountNotSpecified': 'Не вказано банківський рахунок',

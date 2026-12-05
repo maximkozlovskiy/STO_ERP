@@ -436,6 +436,22 @@ export const en: Record<string, string> = {
   'err.invoice.onlyDraftRefresh':
     'Only an invoice draft can be updated. Cancel the current one and issue a new invoice.',
   'err.invoice.onlyDraftDeletable': 'Only a draft can be deleted',
+  'err.invoice.activeExistsForPayer':
+    'This work order already has an active invoice for this payer',
+  'err.invoice.thirdPartyBaseCurrencyOnly':
+    'An invoice to another payer is only possible for a work order in the base currency',
+  'err.invoice.thirdPartyAmountInvalid':
+    'The amount of an invoice to another payer must be above zero and not above the customer’s unpaid share ({{remaining}})',
+  'err.invoice.customerAlreadyPaid':
+    'The customer has already paid more than would remain on them after this invoice ({{customerPaid}}). Refund or reverse their payment first',
+  'err.invoice.exceedsWorkOrderTotal':
+    'Issued invoices of the work order would exceed its total ({{total}})',
+  'err.invoice.workOrderInvoiceFromWorkOrder':
+    'A work order invoice is created from the work order card',
+  'err.invoice.thirdPartyPaidCannotCancel':
+    'The other payer’s invoice already has payments — reverse them first, then cancel the invoice',
+  'err.invoice.payerChangeHasPayments':
+    'The payer cannot be changed: the invoice already has payments',
   'err.invoice.concurrentIssueConflict':
     'Another user has just issued an invoice for this work order. Refresh the page.',
   'err.invoice.concurrentRefreshConflict':
@@ -468,6 +484,10 @@ export const en: Record<string, string> = {
     'The amount exceeds the invoice balance ({{remaining}})',
   'err.payment.amountExceedsWorkOrderRemaining':
     'The amount exceeds the work order balance due ({{remaining}})',
+  'err.payment.exceedsCustomerShare':
+    'The amount exceeds the customer’s unpaid share ({{remaining}}) — the rest is invoiced to another payer',
+  'err.payment.thirdPartyInvoiceNotIssued':
+    'The invoice to another payer has not been issued yet — issue it first',
   'err.payment.workOrderConcurrentChange':
     'The work order was changed by a concurrent operation — please retry',
   'err.payment.invoiceConcurrentChange':

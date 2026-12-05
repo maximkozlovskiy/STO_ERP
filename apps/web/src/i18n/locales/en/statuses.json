@@ -123,7 +123,8 @@
     "PAYMENT_CANCEL": "Payment reversed",
     "PREPAYMENT_CANCEL": "Prepayment reversed",
     "SUPPLIER_PAYMENT_CANCEL": "Supplier payment reversed",
-    "SUPPLIER_PAYMENT_RETURN_CANCEL": "Money returned by supplier reversed"
+    "SUPPLIER_PAYMENT_RETURN_CANCEL": "Money returned by supplier reversed",
+    "CREDIT_NOTE_CANCEL": "Credit note reversed"
   },
   "EMPLOYEE_STATUS": {
     "ACTIVE": "Active",

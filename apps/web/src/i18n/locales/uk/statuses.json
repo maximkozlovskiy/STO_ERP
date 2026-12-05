@@ -123,7 +123,8 @@
     "PAYMENT_CANCEL": "Сторно оплати",
     "PREPAYMENT_CANCEL": "Сторно авансу",
     "SUPPLIER_PAYMENT_CANCEL": "Сторно оплати постачальнику",
-    "SUPPLIER_PAYMENT_RETURN_CANCEL": "Сторно повернення коштів від постачальника"
+    "SUPPLIER_PAYMENT_RETURN_CANCEL": "Сторно повернення коштів від постачальника",
+    "CREDIT_NOTE_CANCEL": "Сторно кредит-ноти"
   },
   "EMPLOYEE_STATUS": {
     "ACTIVE": "Активний",

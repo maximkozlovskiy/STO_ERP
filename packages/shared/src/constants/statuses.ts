@@ -571,6 +571,7 @@ export const SETTLEMENT_TX_TYPE_LABELS: Record<string, string> = {
   PREPAYMENT_CANCEL: 'Сторно авансу',
   SUPPLIER_PAYMENT_CANCEL: 'Сторно оплати постачальнику',
   SUPPLIER_PAYMENT_RETURN_CANCEL: 'Сторно повернення коштів від постачальника',
+  CREDIT_NOTE_CANCEL: 'Сторно кредит-ноти',
 };
 
 /**
@@ -608,6 +609,7 @@ export const SETTLEMENT_BALANCE_SIGN: Record<string, 1 | -1> = {
   PREPAYMENT_CANCEL: 1,
   SUPPLIER_PAYMENT_CANCEL: -1,
   SUPPLIER_PAYMENT_RETURN_CANCEL: 1,
+  CREDIT_NOTE_CANCEL: 1, // BR-SETL-017
 };
 
 /** Похідне: типи, що ЗБІЛЬШУЮТЬ баланс (sign=+1) — знак «+» у рядку транзакції. */

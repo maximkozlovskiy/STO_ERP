@@ -6,6 +6,7 @@ import {
   optionalUuid,
   optionalDateString,
   moneyString,
+  optionalMoneyNumber,
   withCap,
   MONEY_CAP,
   QTY_CAP,
@@ -87,6 +88,21 @@ export const invoiceHeaderSchema = z.object({
   notes: optionalString(),
 });
 export type InvoiceHeaderValues = z.infer<typeof invoiceHeaderSchema>;
+
+// ─── Рахунок з наряду (POST /invoices/from-work-order/:workOrderId) ─────────
+/**
+ * BR-INV-029/030: тіло необов'язкове — без нього рахунок замовнику наряду на несплачений залишок його
+ * частки. `payerCounterpartyId` іншого контрагента — рахунок іншому платнику (страхова) лише для
+ * наряду в базовій валюті; `amount` — сума такого рахунку (без неї — уся несплачена частка
+ * замовника). Межі суми (> 0, ≤ частки) перевіряє сервіс — вони залежать від стану наряду.
+ */
+export const invoiceFromWorkOrderSchema = z
+  .object({
+    payerCounterpartyId: optionalUuid(),
+    amount: optionalMoneyNumber(MONEY_CAP),
+  })
+  .default({});
+export type InvoiceFromWorkOrderValues = z.infer<typeof invoiceFromWorkOrderSchema>;
 
 /**
  * Поля шапки рахунку, які картка може очистити (PATCH: '' / null → null). `documentDate` — NOT NULL

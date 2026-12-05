@@ -272,6 +272,8 @@ enum SettlementTransactionType {
   PREPAYMENT_CANCEL // сторно PREPAYMENT (+1)
   SUPPLIER_PAYMENT_CANCEL // сторно SUPPLIER_PAYMENT (−1)
   SUPPLIER_PAYMENT_RETURN_CANCEL // сторно SUPPLIER_PAYMENT_RETURN (+1)
+  // BR-SETL-017: сторно кредит-ноти (+1) — скасований рахунок наряду іншому платнику повертає борг замовнику.
+  CREDIT_NOTE_CANCEL
 }
 
 // Зарплатний період (payroll). FSM: DRAFT → COMPUTED (нарахування зафіксовано) → PAID; або CANCELLED.

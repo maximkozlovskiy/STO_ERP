@@ -60,6 +60,8 @@ export const BALANCE_SIGN: Record<SettlementTransactionType, 1 | -1> = {
   PREPAYMENT_CANCEL: 1,
   SUPPLIER_PAYMENT_CANCEL: -1,
   SUPPLIER_PAYMENT_RETURN_CANCEL: 1,
+  // BR-SETL-017: скасування рахунку наряду іншому платнику повертає борг замовнику.
+  CREDIT_NOTE_CANCEL: 1,
 };
 
 @Injectable()

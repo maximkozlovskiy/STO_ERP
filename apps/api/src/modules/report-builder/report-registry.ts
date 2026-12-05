@@ -146,6 +146,7 @@ export const REGISTRY_ENUMS: Record<string, readonly string[]> = {
     'PREPAYMENT_CANCEL',
     'SUPPLIER_PAYMENT_CANCEL',
     'SUPPLIER_PAYMENT_RETURN_CANCEL',
+    'CREDIT_NOTE_CANCEL',
   ],
   StockMovementType: [
     'RECEIPT',
