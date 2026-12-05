@@ -64,6 +64,24 @@ const PREVIEW_BADGE: Record<PreviewMatchStatus, BadgeVariant> = {
   duplicate: 'destructive',
 };
 
+/** Шапка таблиці рядків виписки (прев'ю і пропущені дублі, BR-BANK-049): сума — праворуч. */
+function RowsTableHead({ t, keys }: { t: (key: string) => string; keys: string[] }) {
+  return (
+    <thead className="sticky top-0 bg-secondary">
+      <tr>
+        {keys.map(k => (
+          <th
+            key={k}
+            className={`px-2 py-1.5 font-medium ${k === 'import.step3.amount' ? 'text-right' : 'text-left'}`}
+          >
+            {t(k)}
+          </th>
+        ))}
+      </tr>
+    </thead>
+  );
+}
+
 export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
   const { t } = useTranslation('bankStatements');
   const { rawPreview, preview, apply } = useBankStatementImport();
@@ -406,28 +424,17 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
                 )}
                 <div className="overflow-auto border border-border rounded-lg max-h-80">
                   <table className="w-full text-[13px]">
-                    <thead className="sticky top-0 bg-secondary">
-                      <tr>
-                        <th className="px-2 py-1.5 text-left font-medium">
-                          {t('import.step3.date')}
-                        </th>
-                        <th className="px-2 py-1.5 text-left font-medium">
-                          {t('import.step3.direction')}
-                        </th>
-                        <th className="px-2 py-1.5 text-right font-medium">
-                          {t('import.step3.amount')}
-                        </th>
-                        <th className="px-2 py-1.5 text-left font-medium">
-                          {t('import.step3.counterparty')}
-                        </th>
-                        <th className="px-2 py-1.5 text-left font-medium">
-                          {t('import.step3.match')}
-                        </th>
-                        <th className="px-2 py-1.5 text-left font-medium">
-                          {t('import.step3.suggested')}
-                        </th>
-                      </tr>
-                    </thead>
+                    <RowsTableHead
+                      t={t}
+                      keys={[
+                        'import.step3.date',
+                        'import.step3.direction',
+                        'import.step3.amount',
+                        'import.step3.counterparty',
+                        'import.step3.match',
+                        'import.step3.suggested',
+                      ]}
+                    />
                     <tbody>
                       {previewRows.map(r => (
                         <tr
@@ -529,25 +536,16 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
                   className="mt-2 overflow-auto border border-border rounded-lg max-h-64"
                 >
                   <table className="w-full text-[13px]">
-                    <thead className="sticky top-0 bg-secondary">
-                      <tr>
-                        <th className="px-2 py-1.5 text-left font-medium">
-                          {t('import.step3.date')}
-                        </th>
-                        <th className="px-2 py-1.5 text-left font-medium">
-                          {t('import.step3.direction')}
-                        </th>
-                        <th className="px-2 py-1.5 text-right font-medium">
-                          {t('import.step3.amount')}
-                        </th>
-                        <th className="px-2 py-1.5 text-left font-medium">
-                          {t('import.result.counterpartyOrPurpose')}
-                        </th>
-                        <th className="px-2 py-1.5 text-left font-medium">
-                          {t('import.result.externalId')}
-                        </th>
-                      </tr>
-                    </thead>
+                    <RowsTableHead
+                      t={t}
+                      keys={[
+                        'import.step3.date',
+                        'import.step3.direction',
+                        'import.step3.amount',
+                        'import.result.counterpartyOrPurpose',
+                        'import.result.externalId',
+                      ]}
+                    />
                     <tbody>
                       {result.skippedRows.map((r, idx) => (
                         <tr

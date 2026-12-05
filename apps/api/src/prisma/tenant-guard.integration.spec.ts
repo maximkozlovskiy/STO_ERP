@@ -28,6 +28,8 @@ const DATABASE_URL =
  */
 const noOrgId = (data: { type: 'CLIENT'; firstName: string; phone: string }) =>
   data as unknown as Prisma.CounterpartyCreateInput;
+const noOrgIdMany = (data: { type: 'CLIENT'; firstName: string; phone: string }) =>
+  data as unknown as Prisma.CounterpartyCreateManyInput;
 
 let dbAvailable = false;
 let raw: PrismaClient;
@@ -213,7 +215,7 @@ describe('tenant-guard extension (integration, live DB)', () => {
     if (!dbAvailable) return;
     const rows = await runWithTenant({ orgId }, async () =>
       guarded.counterparty.createManyAndReturn({
-        data: [noOrgId({ type: 'CLIENT', firstName: 'A1-many', phone: '+380000000003' })],
+        data: [noOrgIdMany({ type: 'CLIENT', firstName: 'A1-many', phone: '+380000000003' })],
       }),
     );
     createdCounterpartyIds.push(...rows.map(r => r.id));
@@ -224,7 +226,7 @@ describe('tenant-guard extension (integration, live DB)', () => {
     if (!dbAvailable) return;
     await expect(
       guarded.counterparty.createManyAndReturn({
-        data: [noOrgId({ type: 'CLIENT', firstName: 'A1-many-fail', phone: '+380000000004' })],
+        data: [noOrgIdMany({ type: 'CLIENT', firstName: 'A1-many-fail', phone: '+380000000004' })],
       }),
     ).rejects.toBeInstanceOf(TenantIsolationError);
   });

@@ -625,6 +625,20 @@ export class BankReconciliationService {
     );
   }
 
+  /** Наш банківський рахунок організації (невидалений) або 404 — спільне для імпорту й ручного внесення. */
+  private async findBankAccountOrThrow(orgId: string, bankAccountId: string) {
+    const bankAccount = await this.prisma.bankAccount.findFirst({
+      where: { id: bankAccountId, orgId, deletedAt: null },
+      select: { id: true, currencyId: true, ibanUA: true },
+    });
+    if (!bankAccount) {
+      throw new NotFoundException(
+        translateError('err.bankStatement.bankAccountNotFound', getLocale()),
+      );
+    }
+    return bankAccount;
+  }
+
   /**
    * Застосувати імпорт виписки: валідація рахунку + запис UNMATCHED-транзакцій зі skipDuplicates
    * (унікальний ключ externalId + напрям — ідемпотентність повторного імпорту, BR-BANK-002).
@@ -636,15 +650,7 @@ export class BankReconciliationService {
     dto: ApplyImportDto,
     source: BankTransactionSource = 'FILE_IMPORT',
   ): Promise<ApplyImportResultDto> {
-    const bankAccount = await this.prisma.bankAccount.findFirst({
-      where: { id: dto.bankAccountId, orgId, deletedAt: null },
-      select: { id: true, currencyId: true, ibanUA: true },
-    });
-    if (!bankAccount) {
-      throw new NotFoundException(
-        translateError('err.bankStatement.bankAccountNotFound', getLocale()),
-      );
-    }
+    const bankAccount = await this.findBankAccountOrThrow(orgId, dto.bankAccountId);
     const ownIban = normalizeIban(bankAccount.ibanUA);
 
     // Обчислюємо amountBase для кожного рядка (валюта = валюта рахунку) ДО транзакції — конвертація
@@ -1035,15 +1041,7 @@ export class BankReconciliationService {
     dto: CreateBankTransactionDto,
     userId: string,
   ): Promise<BankTransactionResponseDto> {
-    const bankAccount = await this.prisma.bankAccount.findFirst({
-      where: { id: dto.bankAccountId, orgId, deletedAt: null },
-      select: { id: true, currencyId: true, ibanUA: true },
-    });
-    if (!bankAccount) {
-      throw new NotFoundException(
-        translateError('err.bankStatement.bankAccountNotFound', getLocale()),
-      );
-    }
+    const bankAccount = await this.findBankAccountOrThrow(orgId, dto.bankAccountId);
     // DTO вже відсіює неіснуючу дату; повтор тут — для викликів повз ValidationPipe: дата визначає
     // курс, а `new Date('2026-02-31T…')` — Invalid Date, що впав би на `@db.Date` із 500.
     if (!isCalendarDate(dto.operationDate)) {
