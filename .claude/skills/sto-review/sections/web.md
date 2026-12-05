@@ -222,7 +222,7 @@ for f in $(grep -rl "<DetailPanel\b" apps/web/src/app --include="*.tsx" | grep -
 done
 ```
 
-- [ ] Список із `<DetailPanel>` → має `<DetailPanelToggle>` (enabled/toggle з `useListPage().detailPanel` або `useDetailPanel(key)`); row onClick і панель гейтяться `detailPanel.enabled`
+- [ ] Список із `<DetailPanel>` → має `<DetailPanelToggle>` (enabled/toggle з `useListPage().detailPanel` або `useDetailPanel(key)`); row onClick і панель гейтяться `detailPanel.enabled`; тогл у кожному режимі сторінки — і в банері `?open=<id>`, що ховає рядок фільтрів (`journal/web.md`, 2026-12-06)
 - [ ] **Панель тримає лише `selectedId`, а рядок бере зі списку (`items.find`) → коли рядок зник із ЗАВАНТАЖЕНОГО списку, id скидається ефектом** (`if (id && !loading && !selected) setId(null)`). Інакше вибір «прихований»: повернувся на сторінку чи зняв фільтр — панель відкривається сама. Grep: `grep -rnE "\.find\([a-z]+ => [a-z]+\.id === selected[A-Za-z]*Id\)" apps/web/src/app` (`journal/web.md`, 2026-10-13)
 - [ ] `toast.X(...)` → `if (features.toastEnabled)`; fallback: `setError(msg)`
 - [ ] Bulk-мутації → `Promise.allSettled` + `bulkSelect.clear()` + `load()` у finally
