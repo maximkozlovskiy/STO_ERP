@@ -160,8 +160,7 @@ test.describe('Дашборд', () => {
       r.url().includes('/dashboard/summary') && r.request().method() === 'GET';
     const first = page.waitForResponse(isSummary, { timeout: 30_000 });
     await page.goto('/dashboard');
-    const before = (await (await first).json()) as { draftInvoices: number | null };
-    const draftsBefore = before.draftInvoices ?? 0;
+    await first;
 
     const nav = page.locator('nav a, aside a');
     await Promise.all([
@@ -191,7 +190,7 @@ test.describe('Дашборд', () => {
       { timeout: 15_000 },
     );
     await modal.locator('button:has-text("Створити рахунок")').click();
-    const invoice = (await (await created).json()) as { id: string };
+    const invoice = (await (await created).json()) as { id: string; createdAt: string };
 
     try {
       // Знімок першого відкриття ще живий у Redis (TTL 25 с): без скидання на запис сервер віддав би
@@ -201,8 +200,14 @@ test.describe('Дашборд', () => {
         page.waitForURL(/\/dashboard/, { timeout: 15_000 }),
         nav.filter({ hasText: 'Дашборд' }).first().click(),
       ]);
-      const after = (await (await refreshed).json()) as { draftInvoices: number | null };
-      expect(after.draftInvoices ?? 0).toBeGreaterThanOrEqual(draftsBefore + 1);
+      const after = (await (await refreshed).json()) as {
+        draftInvoices: number | null;
+        timestamp: string;
+      };
+      // Знімок пораховано ПІСЛЯ створення рахунку (запис скинув його в Redis), а не віддано зі старого.
+      // Не «чернеток стало на 1 більше»: лічильник спільний для організації, а паралельні спеки
+      // (рахунок страховій, оплати) у той самий час виставляють і оплачують свої чернетки.
+      expect(Date.parse(after.timestamp)).toBeGreaterThanOrEqual(Date.parse(invoice.createdAt));
       const card = page
         .locator('a')
         .filter({ has: page.getByText('Несплачені рахунки', { exact: true }) });
