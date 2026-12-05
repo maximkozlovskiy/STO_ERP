@@ -257,6 +257,7 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
     cashOps.push(
       {
         id: 'op-reversal',
+        cashRegisterId: REG,
         orgId: ORG,
         documentType: 'Payment',
         documentId: s.cash.id,
@@ -264,6 +265,7 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
       },
       {
         id: 'op-primary',
+        cashRegisterId: REG,
         orgId: ORG,
         documentType: 'Payment',
         documentId: s.cash.id,
@@ -275,6 +277,7 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
     expect(byId.get(s.cash.id as string)).toMatchObject({
       inCashDesk: true,
       cashOperationId: 'op-primary',
+      cashOperationRegisterId: REG,
     });
     expect(byId.get(s.cashOrphan.id as string)).toMatchObject({
       source: 'CASH_REGISTER',
@@ -294,13 +297,19 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
     payments.push(legacy);
     cashOps.push({
       id: 'op-legacy',
+      cashRegisterId: 'reg-legacy',
       orgId: ORG,
       documentType: 'Payment',
       documentId: legacy.id,
       reversalOfId: null,
     });
     const [row] = (await service.findAll(ORG, {})).items;
-    expect(row).toMatchObject({ source: 'NONE', inCashDesk: true, cashOperationId: 'op-legacy' });
+    expect(row).toMatchObject({
+      source: 'NONE',
+      inCashDesk: true,
+      cashOperationId: 'op-legacy',
+      cashOperationRegisterId: 'reg-legacy',
+    });
   });
 
   // guards: BR-PAY-036

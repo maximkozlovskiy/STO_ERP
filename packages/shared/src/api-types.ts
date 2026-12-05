@@ -9968,6 +9968,8 @@ export interface components {
             inCashDesk?: boolean;
             /** @description Первинний рядок каси оплати (не сторно); null — рядка каси немає */
             cashOperationId?: string | null;
+            /** @description Каса первинного рядка каси — для переходу в касу */
+            cashOperationRegisterId?: string | null;
             /** @description Рядок виписки, з якого створено оплату */
             fromBankTransactionId?: string | null;
             /** @description Дата операції рядка виписки (YYYY-MM-DD) */

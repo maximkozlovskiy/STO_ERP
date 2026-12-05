@@ -33520,6 +33520,11 @@
             "nullable": true,
             "description": "Первинний рядок каси оплати (не сторно); null — рядка каси немає"
           },
+          "cashOperationRegisterId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Каса первинного рядка каси — для переходу в касу"
+          },
           "fromBankTransactionId": {
             "type": "string",
             "nullable": true,

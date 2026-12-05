@@ -235,6 +235,12 @@ export class PaymentResponseDto {
   @ApiPropertyOptional({
     type: String,
     nullable: true,
+    description: 'Каса первинного рядка каси — для переходу в касу',
+  })
+  cashOperationRegisterId?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
     description: 'Рядок виписки, з якого створено оплату',
   })
   fromBankTransactionId?: string | null;

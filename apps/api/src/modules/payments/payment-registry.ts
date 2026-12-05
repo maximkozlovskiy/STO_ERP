@@ -87,6 +87,7 @@ export interface PaymentRegistryFields {
   gateway: string | null;
   inCashDesk: boolean;
   cashOperationId: string | null;
+  cashOperationRegisterId: string | null;
   fromBankTransactionId: string | null;
   bankOperationDate: string | null;
   settlementKind: PaymentSettlementType | null;
@@ -122,7 +123,7 @@ export async function paymentRegistryFields(
             documentId: { in: cashIds },
             reversalOfId: null,
           },
-          select: { id: true, documentId: true },
+          select: { id: true, documentId: true, cashRegisterId: true },
           orderBy: { createdAt: 'asc' },
           take: cashIds.length * 2,
         })
@@ -139,9 +140,10 @@ export async function paymentRegistryFields(
       take: ids.length * 2,
     }),
   ]);
-  const cashOpByPayment = new Map<string, string>();
+  const cashOpByPayment = new Map<string, { id: string; cashRegisterId: string }>();
   for (const r of cashRows) {
-    if (r.documentId && !cashOpByPayment.has(r.documentId)) cashOpByPayment.set(r.documentId, r.id);
+    if (r.documentId && !cashOpByPayment.has(r.documentId))
+      cashOpByPayment.set(r.documentId, { id: r.id, cashRegisterId: r.cashRegisterId });
   }
   const kindByPayment = new Map<string, PaymentSettlementType>();
   for (const r of settlementRows) {
@@ -158,7 +160,9 @@ export async function paymentRegistryFields(
       isOnline: p.onlinePaymentIntentId != null,
       gateway: p.onlinePaymentIntent?.gateway ?? null,
       inCashDesk: inCash.has(p.id),
-      cashOperationId: cashOpByPayment.get(p.id) ?? null,
+      cashOperationId: cashOpByPayment.get(p.id)?.id ?? null,
+      // Каса рядка, а не оплати: стара готівкова оплата (до BR-PAY-023) каси в собі не має.
+      cashOperationRegisterId: cashOpByPayment.get(p.id)?.cashRegisterId ?? null,
       fromBankTransactionId: bankRow?.id ?? null,
       // @db.Date: дата без часу — північ UTC, тож ISO-дата і є календарна дата рядка виписки.
       bankOperationDate: bankRow ? bankRow.operationDate.toISOString().slice(0, 10) : null,
