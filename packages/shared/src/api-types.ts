@@ -19940,6 +19940,8 @@ export interface operations {
                 q?: string;
                 /** @description Джерело оплати (BR-PAY-036): каса, банківський рахунок, онлайн або без призначення */
                 source?: "CASH_REGISTER" | "BANK_ACCOUNT" | "ONLINE" | "NONE";
+                /** @description Одна оплата за id — адреса `/payments?open=<id>` (журнал, «Пов’язані документи») */
+                id?: string;
                 /** @description Каса призначення */
                 cashRegisterId?: string;
                 /** @description Банківський рахунок призначення */

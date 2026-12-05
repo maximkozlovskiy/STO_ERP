@@ -199,6 +199,17 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
   });
 
   // guards: BR-PAY-036
+  it('id — лише ця оплата (адреса `?open=<id>`), і лише своєї організації', async () => {
+    const s = seedSources();
+    expect(ids((await service.findAll(ORG, { id: s.bank.id as string })).items)).toEqual(
+      idsOf(s.bank),
+    );
+    const foreign = await service.findAll(ORG, { id: s.foreign.id as string });
+    expect(foreign.items).toEqual([]);
+    expect(foreign.total).toBe(0);
+  });
+
+  // guards: BR-PAY-036
   it('reversed=true — лише сторновані, false — лише чинні', async () => {
     const live = payment();
     const reversed = payment({ reversedAt: new Date('2026-12-02T10:00:00Z') });

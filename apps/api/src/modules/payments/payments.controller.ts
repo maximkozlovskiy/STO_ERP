@@ -60,6 +60,7 @@ export class PaymentsController {
       method: query.method,
       fiscalStatus: query.fiscalStatus,
       q: query.q,
+      id: query.id,
       source: query.source,
       cashRegisterId: query.cashRegisterId,
       bankAccountId: query.bankAccountId,

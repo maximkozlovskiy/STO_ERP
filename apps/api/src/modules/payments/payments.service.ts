@@ -193,7 +193,8 @@ export class PaymentsService {
       method?: string;
       fiscalStatus?: string;
       q?: string;
-      // BR-PAY-036: фільтри реєстру «Оплати клієнтів».
+      // BR-PAY-036: фільтри реєстру «Оплати клієнтів»; `id` — одна оплата для `?open=<id>`.
+      id?: string;
       source?: PaymentRegistrySource;
       cashRegisterId?: string;
       bankAccountId?: string;
@@ -260,6 +261,7 @@ export class PaymentsService {
     // BR-PAY-036: джерело, каса чи рахунок, сторно, рядок виписки. Кожна умова — окремий елемент
     // AND: джерело «Каса» несе власний OR і не має змішуватись з OR пошуку.
     const and: Prisma.PaymentWhereInput[] = [];
+    if (opts.id) and.push({ id: opts.id });
     if (opts.source) and.push(paymentSourceWhere(opts.source));
     if (opts.cashRegisterId) and.push({ cashRegisterId: opts.cashRegisterId });
     if (opts.bankAccountId) and.push({ bankAccountId: opts.bankAccountId });

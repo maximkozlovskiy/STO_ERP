@@ -15325,6 +15325,16 @@
             }
           },
           {
+            "name": "id",
+            "required": false,
+            "in": "query",
+            "description": "Одна оплата за id — адреса `/payments?open=<id>` (журнал, «Пов’язані документи»)",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
             "name": "cashRegisterId",
             "required": false,
             "in": "query",

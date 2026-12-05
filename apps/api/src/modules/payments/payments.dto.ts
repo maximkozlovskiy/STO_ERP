@@ -145,6 +145,14 @@ export class PaymentsListQueryDto {
   @IsIn(PAYMENT_REGISTRY_SOURCES)
   source?: PaymentRegistrySource;
 
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'Одна оплата за id — адреса `/payments?open=<id>` (журнал, «Пов’язані документи»)',
+  })
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
   @ApiPropertyOptional({ format: 'uuid', description: 'Каса призначення' })
   @IsOptional()
   @IsUUID()

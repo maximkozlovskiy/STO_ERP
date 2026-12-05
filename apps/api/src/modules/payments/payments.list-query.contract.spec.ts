@@ -114,12 +114,13 @@ describe('GET /payments — query DTO і NUL (HTTP-контракт)', () => {
     const REG = '33333333-3333-4333-8333-333333333333';
     const BA = '55555555-5555-4555-8555-555555555555';
     const res = await get(
-      `?source=CASH_REGISTER&cashRegisterId=${REG}&bankAccountId=${BA}&reversed=true&fromBank=false`,
+      `?id=${CP}&source=CASH_REGISTER&cashRegisterId=${REG}&bankAccountId=${BA}&reversed=true&fromBank=false`,
     );
     expect(res.statusCode).toBe(200);
     expect(serviceMock.findAll).toHaveBeenCalledWith(
       ORG,
       expect.objectContaining({
+        id: CP,
         source: 'CASH_REGISTER',
         cashRegisterId: REG,
         bankAccountId: BA,
@@ -158,6 +159,7 @@ describe('GET /payments — query DTO і NUL (HTTP-контракт)', () => {
     ['fromBank не true/false', '?fromBank=yes'],
     ['cashRegisterId не UUID', '?cashRegisterId=abc'],
     ['bankAccountId не UUID', '?bankAccountId=abc'],
+    ['id не UUID', '?id=abc'],
   ])('%s → 400, сервіс не викликається', async (_label, url) => {
     const res = await get(url);
     expect(res.statusCode).toBe(400);
