@@ -1079,14 +1079,24 @@ export class InvoicesService {
     // BR-INV-031 (Bug #1078, рішення власника 2026-12-05): рахунок замовнику на франшизу вже
     // виставлено — скасування стороннього повернуло б борг замовнику, а документ лишився б на
     // франшизу. Спершу скасовують рахунок замовнику, потім сторонній, і виставляють замовнику заново.
+    const issuedCustomerInvoice = shares.invoices.find(
+      i => !i.thirdParty && isIssuedInvoiceStatus(i.status),
+    );
     if (
       inv.thirdParty &&
       newStatus === InvoiceStatus.CANCELLED &&
       isIssuedInvoiceStatus(inv.status) &&
-      shares.invoices.some(i => !i.thirdParty && isIssuedInvoiceStatus(i.status))
+      issuedCustomerInvoice
     ) {
+      // Bug #1081 (рішення власника 2026-12-05): оплачений рахунок замовнику не скасовується —
+      // шлях лише через сторно його оплати; текст відмови називає саме цей крок.
       throw new BadRequestException(
-        translateError('err.invoice.customerInvoiceIssuedCannotCancelThirdParty', getLocale()),
+        translateError(
+          issuedCustomerInvoice.paidAmount > 0
+            ? 'err.invoice.customerInvoicePaidCannotCancelThirdParty'
+            : 'err.invoice.customerInvoiceIssuedCannotCancelThirdParty',
+          getLocale(),
+        ),
       );
     }
     return own.amount;

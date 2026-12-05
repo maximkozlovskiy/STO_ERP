@@ -625,6 +625,26 @@ describe('InvoicesService — борг на платнику рахунку (BR-
     expect(h.invoice.rows.find(r => r.id === 'ins-inv')).toMatchObject({ status: 'SENT' });
   });
 
+  // guards: BR-INV-031 (Bug #1081)
+  it('рахунок замовнику вже оплачено → 400 з вказівкою спершу сторнувати його оплату', async () => {
+    const h = makeHarness({
+      wo: { paidAmount: 300 },
+      invoices: [
+        { id: 'ins-inv', counterpartyId: INS, status: 'DRAFT', amount: 700 },
+        { id: 'cust-inv', counterpartyId: CUST, status: 'PAID', amount: 300, paidAmount: 300 },
+      ],
+      payments: [{ id: 'p1', amount: 300, counterpartyId: CUST, invoiceId: 'cust-inv' }],
+      lines: [line('ins-inv')],
+    });
+    await h.service.transition(ORG, 'ins-inv', 'SENT' as never, 'u');
+    h.createTransaction.mockClear();
+
+    await expect(h.service.transition(ORG, 'ins-inv', 'CANCELLED' as never, 'u')).rejects.toThrow(
+      err('err.invoice.customerInvoicePaidCannotCancelThirdParty'),
+    );
+    expect(h.createTransaction).not.toHaveBeenCalled();
+  });
+
   // guards: BR-INV-031 (Bug #1078)
   it('рахунок замовнику — чернетка: виставлений сторонній скасовується, борг повертається', async () => {
     const h = makeHarness({
