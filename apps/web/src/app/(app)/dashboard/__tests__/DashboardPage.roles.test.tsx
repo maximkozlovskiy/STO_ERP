@@ -309,6 +309,24 @@ describe('Дашборд — показники (TECH-DEBT §8, §10 п. 26)', (
     ]);
   });
 
+  // guards: BR-DASH-002 (Bug #1075)
+  it('лише чернетки, жодного виставленого: картка 0 і рядок чернеток', async () => {
+    streamData = {
+      ...summary(),
+      pendingInvoices: 0,
+      draftInvoices: 2,
+      unpaidByCurrency: [],
+      draftByCurrency: [{ currencyCode: 'UAH', amount: 1_500, count: 2 }],
+    };
+    renderPage();
+    expect(await screen.findByText('Несплачені рахунки')).toBeInTheDocument();
+    expect(kpi('Несплачені рахунки').value).toBe('0');
+    const lines = within(screen.getByTestId('kpi-lines')).getAllByText(/./);
+    expect(lines.map(l => l.textContent?.replace(/\s+/g, ' '))).toEqual([
+      'Чернетки: 2 · 1 500,00 ₴',
+    ]);
+  });
+
   // guards: BR-DASH-003
   it('роль без читання рахунків: чернетки — лише кількість', async () => {
     role = 'MECHANIC';

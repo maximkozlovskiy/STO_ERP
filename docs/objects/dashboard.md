@@ -19,13 +19,14 @@
 
 ## UI (Web)
 
-| Що                               | Файл                                                                                         |
-| -------------------------------- | -------------------------------------------------------------------------------------------- |
-| Сторінка                         | `apps/web/src/app/(app)/dashboard/page.tsx`                                                  |
-| Опитування `summary`             | `apps/web/src/hooks/useDashboardStream.ts`                                                   |
-| Списки й рольова матриця читання | `apps/web/src/hooks/api/useDashboardData.ts` (`DASHBOARD_READ_ROLES`)                        |
-| Рядки сум за валютами на картці  | `apps/web/src/components/ui/card.tsx` (`KpiCard.lines`)                                      |
-| Тести сторінки                   | `apps/web/src/app/(app)/dashboard/__tests__/DashboardPage.roles.test.tsx`, `.links.test.tsx` |
+| Що                               | Файл                                                                                            |
+| -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Сторінка                         | `apps/web/src/app/(app)/dashboard/page.tsx`                                                     |
+| Опитування `summary`             | `apps/web/src/hooks/useDashboardStream.ts`                                                      |
+| Списки й рольова матриця читання | `apps/web/src/hooks/api/useDashboardData.ts` (`DASHBOARD_READ_ROLES`)                           |
+| Рядки сум за валютами на картці  | `apps/web/src/components/ui/card.tsx` (`KpiCard.lines`)                                         |
+| Тести сторінки                   | `apps/web/src/app/(app)/dashboard/__tests__/DashboardPage.roles.test.tsx`, `.links.test.tsx`    |
+| Очищення кешу запитів при виході | `apps/web/src/components/QueryProvider.tsx` (`sto:logout` → `queryClient.clear()`, BR-DASH-003) |
 
 ---
 
@@ -48,7 +49,8 @@
 - **BR-DASH-003**: **Суми рахунків бачать лише ролі, що читають рахунки** (`OWNER`, `ADMIN`,
   `ACCOUNTANT`, `RECEPTIONIST` — `DASHBOARD_READ_ROLES.invoices`). Для інших ролей
   `unpaidByCurrency` і `draftByCurrency` = `null`, картка показує лише кількості (рядок чернеток —
-  «Чернетки: N»); решта полів — як і раніше.
+  «Чернетки: N»); решта полів — як і раніше. Ключ кешу web `['dashboard','summary']` ролі не
+  містить, тому вихід очищує кеш запитів — інакше наступна роль у тій самій вкладці бачила б суми (Bug #1074).
 
 ## Аспекти і тести, що їх стережуть
 

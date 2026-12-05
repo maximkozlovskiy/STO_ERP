@@ -1,6 +1,6 @@
 'use client';
 
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query-client';
@@ -26,8 +26,22 @@ function useDevtoolsEnabled(): boolean {
   );
 }
 
+/**
+ * Вихід (ручний, «на всіх пристроях», протермінована сесія — усі кидають `sto:logout`) очищує кеш
+ * запитів. Ключі не містять ролі (`['dashboard','summary']`), а `staleTime`/`gcTime` тримали б знімок
+ * попереднього користувача: механік після власника бачив суми рахунків (Bug #1074, BR-DASH-003).
+ */
+function useClearCacheOnLogout(): void {
+  useEffect(() => {
+    const onLogout = () => queryClient.clear();
+    window.addEventListener('sto:logout', onLogout);
+    return () => window.removeEventListener('sto:logout', onLogout);
+  }, []);
+}
+
 export function QueryProvider({ children }: { children: ReactNode }) {
   const devtoolsEnabled = useDevtoolsEnabled();
+  useClearCacheOnLogout();
   return (
     <QueryClientProvider client={queryClient}>
       {children}
