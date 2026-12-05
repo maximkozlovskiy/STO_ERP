@@ -36,6 +36,8 @@ export interface CreateTransactionDto {
 // товару → МИ винні постачальнику (SUPPLIER_CHARGE −). Той самий тип не можна переюзати.
 // Record (not Partial): TS-exhaustive — новий enum-value → compile-error, не runtime-сюрприз.
 // Called from every FSM transition (invoice→PAID, SP→CONFIRMED, PO/SD receipt) — every request paid alloc.
+// jscpd:ignore-start — дзеркало SETTLEMENT_BALANCE_SIGN (@sto/shared) свідоме: тут вичерпність за
+// Prisma-enum на етапі компіляції, збіг двох таблиць тримає settlements.invariants.spec (BR-SETL-003).
 export const BALANCE_SIGN: Record<SettlementTransactionType, 1 | -1> = {
   CHARGE: 1, // клієнт винен нам (наряд/рахунок)
   PAYMENT: -1, // клієнт заплатив нам
@@ -63,6 +65,7 @@ export const BALANCE_SIGN: Record<SettlementTransactionType, 1 | -1> = {
   // BR-SETL-017: скасування рахунку наряду іншому платнику повертає борг замовнику.
   CREDIT_NOTE_CANCEL: 1,
 };
+// jscpd:ignore-end
 
 @Injectable()
 export class SettlementsService {
