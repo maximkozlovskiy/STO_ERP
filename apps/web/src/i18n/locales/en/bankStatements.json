@@ -297,6 +297,8 @@
       "title": "Done",
       "created": "Created: {{count}}",
       "skipped_one": "Skipped {{count}} duplicate",
+      "skipped_few": "Skipped {{count}} duplicates",
+      "skipped_many": "Skipped {{count}} duplicates",
       "skipped_other": "Skipped {{count}} duplicates",
       "close": "Close",
       "showSkipped": "Show skipped",

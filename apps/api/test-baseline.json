@@ -1321,6 +1321,16 @@
    "BankReconciliationService.previewImport — підказки для вихідного рядка номер замовлення постачальнику в призначенні → постачальник замовлення і підказка SUPPLIER_PAYMENT",
    "BankReconciliationService.previewImport — підказки для вихідного рядка прев’ю з підказкою нічого не пише: ні рядків, ні оплат, ні проведень"
   ],
+  "apps/api/src/modules/bank-statements/bank-reconciliation.duplicates.spec.ts": [
+   "BankReconciliationService.applyImport — пропущені дублі (BR-BANK-049) ключ є серед ВИДАЛЕНИХ рядків рахунку → рядок пропущено й названо",
+   "BankReconciliationService.applyImport — пропущені дублі (BR-BANK-049) повтор ключа в самому файлі: перше входження заведено, повтор — у skippedRows",
+   "BankReconciliationService.applyImport — пропущені дублі (BR-BANK-049) повторний імпорт того самого файла: нічого не заведено, кожен рядок — у skippedRows",
+   "BankReconciliationService.applyImport — пропущені дублі (BR-BANK-049) той самий externalId з іншим напрямом — інша транзакція: заводиться і з бази, і в одному файлі",
+   "BankReconciliationService.applyImport — пропущені дублі (BR-BANK-049) той самий ключ в ІНШОМУ рахунку дублем не є",
+   "BankReconciliationService.previewImport — дубль за externalId + напрям (BR-BANK-002) прев’ю: duplicate лише для того самого напряму; інший напрям — звичайний рядок",
+   "BankReconciliationService.previewImport — дубль за externalId + напрям (BR-BANK-002) прев’ю: видалений рядок рахунку з тим самим ключем — теж duplicate (імпорт його пропустить)",
+   "BankReconciliationService.resolveBatch — ключ із напрямом (BR-BANK-002) два рядки з однаковим externalId і різним напрямом — два окремі матчі"
+  ],
   "apps/api/src/modules/bank-statements/bank-reconciliation.import.spec.ts": [
    "BankReconciliationService.applyImport — tenant-фільтр applyImport: банківський рахунок шукається у своїй orgId і лише невидалений",
    "BankReconciliationService.applyImport — межа amountBase (BR-BANK-042) рядок, чий еквівалент у базовій валюті понад межу колонки → 400 до запису; імпорт не пише нічого",
@@ -1699,6 +1709,7 @@
    "BankStatementPullProcessor оновлює lastPulledAt курсор після успіху",
    "BankStatementPullProcessor помилка fetchStatements одного рахунку → інші обробляються",
    "BankStatementPullProcessor порожній результат → все одно рухає курсор",
+   "BankStatementPullProcessor пропущені дублі імпорту записуються в журнал тією самою кількістю",
    "BankStatementPullProcessor ідемпотентність overlapping-window: повторний pull того ж externalId → 0 дубль-Payment"
   ],
   "apps/api/src/modules/bank-statements/bank-statement-pull.scheduler.spec.ts": [
@@ -3063,6 +3074,17 @@
    "CounterpartiesService — Bug #739: SUPPLIER потребує companyName (не приховане ім) update SUPPLIER з companyName → проходить",
    "CounterpartiesService — Bug #739: SUPPLIER потребує companyName (не приховане ім) update: PATCH очищає останню назву (merged-стан без назви) → BadRequestException"
   ],
+  "apps/api/src/modules/counterparties/counterparties.type-change.spec.ts": [
+   "CounterpartiesService.update — зміна типу (BR-CP-020) BOTH → CLIENT із замовленням, поверненням і оплатою постачальнику → 400 supplierRoleHasDocuments",
+   "CounterpartiesService.update — зміна типу (BR-CP-020) BOTH → SUPPLIER: оплата клієнта (без deletedAt, зокрема сторнована) теж тримає роль",
+   "CounterpartiesService.update — зміна типу (BR-CP-020) CLIENT → BOTH з нарядами проходить завжди — документи не рахуються, договір не потрібен",
+   "CounterpartiesService.update — зміна типу (BR-CP-020) CLIENT → SUPPLIER із нарядами, рахунком і оплатою → 400 з кількістю кожного виду, без запису",
+   "CounterpartiesService.update — зміна типу (BR-CP-020) CLIENT → SUPPLIER: видалені документи, чужа організація й інший контрагент не блокують",
+   "CounterpartiesService.update — зміна типу (BR-CP-020) PATCH без зміни типу (той самий тип або без type) документів не рахує",
+   "CounterpartiesService.update — зміна типу (BR-CP-020) SUPPLIER → BOTH із замовленнями проходить завжди",
+   "CounterpartiesService.update — зміна типу (BR-CP-020) SUPPLIER → CLIENT із живою оплатою постачальнику → 400; клієнтські документи не рахуються",
+   "CounterpartiesService.update — зміна типу (BR-CP-020) SUPPLIER → CLIENT: видалене замовлення не блокує"
+  ],
   "apps/api/src/modules/counterparty-import-mappings/counterparty-import-mappings.service.spec.ts": [
    "CounterpartyImportMappingsService get мапінг існує → повертається як DTO",
    "CounterpartyImportMappingsService get мапінгу ще немає → дефолт startRow=2, колонки null",
@@ -3114,6 +3136,20 @@
    "DashboardService tenant isolation — orgId у кожному підзапиті workOrder.count фільтрує по orgId, deletedAt=null і активними статусами",
    "DashboardService tenant isolation — orgId у кожному підзапиті проводки виручки фільтруються по orgId і шести типах; сума — у базовій валюті",
    "DashboardService tenant isolation — orgId у кожному підзапиті проводки іншої організації у виручку не потрапляють",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) залишок Σ(amount − paidAmount) і кількість — окремо за валютою; базова першою, далі за кодом",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) неоплачених немає → порожній масив (не null); знімок кешується",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) оплачені, скасовані, видалені, повністю віддзеркалені й чужої org — не рахуються",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) підзапит сум упав → unpaidByCurrency null, решта полів є, знімок не кешується",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) роль ACCOUNTANT читає рахунки → бачить суми",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) роль ADMIN читає рахунки → бачить суми",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) роль MECHANIC рахунків не читає → unpaidByCurrency null, кількість і решта — як і раніше",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) роль OWNER читає рахунки → бачить суми",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) роль RECEPTIONIST читає рахунки → бачить суми",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) роль STOREKEEPER рахунків не читає → unpaidByCurrency null, кількість і решта — як і раніше",
+   "DashboardService «Несплачені рахунки» — за кожною валютою окремо (BR-DASH-002, 003) спільний кеш org: механік після власника сум не бачить, а кешований знімок не зіпсовано",
+   "DashboardService «Очікують» і «завершено сьогодні» — з сервера (BR-DASH-001) completedTodayWo — completedAt у київській добі; скасовані, видалені, вчорашні не рахуються",
+   "DashboardService «Очікують» і «завершено сьогодні» — з сервера (BR-DASH-001) waitingWo — невидалені наряди своєї org у DRAFT / ESTIMATE / APPROVED",
+   "DashboardService «Очікують» і «завершено сьогодні» — з сервера (BR-DASH-001) підзапит «Очікують» упав → waitingWo null, знімок не кешується",
    "DashboardService «сьогодні» = київська доба вчорашні оплати й сторно у виручку сьогодні не входять (межа — київська доба)",
    "DashboardService «сьогодні» = київська доба нижня межа виручки — київська північ (НЕ UTC-північ)",
    "DashboardService нормалізація значень _sum.amountBase === null у групі → 0, не NaN",
@@ -8937,9 +8973,16 @@
    "WorkOrdersService.findAll — відбір за кількома статусами «Очікують»: DRAFT + ESTIMATE + APPROVED — три наряди",
    "WorkOrdersService.findAll — відбір за кількома статусами без `statuses` поведінка як раніше: `status` — один статус, без обох — усі живі наряди"
   ],
+  "apps/api/src/modules/work-orders/work-orders.numbering-rollback.integration.spec.ts": [
+   "Номер наряду відкочується з транзакцією (BR-WO-042) create: запис календаря відмовив 400 після запису наряду → ні наряду, ні витраченого номера"
+  ],
   "apps/api/src/modules/work-orders/work-orders.numbering.spec.ts": [
+   "WorkOrdersService — номер наряду з DocumentNumberService clone(): видалений клієнт (404 до транзакції) — номер не береться зовсім",
    "WorkOrdersService — номер наряду з DocumentNumberService clone(): клон отримує НОВИЙ номер із DocumentNumberService, а не номер оригіналу",
-   "WorkOrdersService — номер наряду з DocumentNumberService create(): номер = DocumentNumberService.next(orgId, WORK_ORDER), рівно один виклик"
+   "WorkOrdersService — номер наряду з DocumentNumberService clone(): номер береться в транзакції клону, а не до неї",
+   "WorkOrdersService — номер наряду з DocumentNumberService create(): збій запису в транзакції — номер узято тим самим tx, що відкочується",
+   "WorkOrdersService — номер наряду з DocumentNumberService create(): номер = DocumentNumberService.next(orgId, WORK_ORDER), рівно один виклик",
+   "WorkOrdersService — номер наряду з DocumentNumberService create(): номер береться в транзакції наряду (`next(..., tx)`) — відкат повертає номер"
   ],
   "apps/api/src/modules/work-orders/work-orders.paid-guards.spec.ts": [
    "WorkOrderTotalsService.recalc — сума не нижча за сплачене (BR-WO-015) рядки дали суму 300 при сплаченому 500 → 400 «спершу сторнуйте оплату», тотали не змінені",
@@ -9565,6 +9608,8 @@
    "tenant-guard extension (integration, live DB) READ з top-level orgId → проходить",
    "tenant-guard extension (integration, live DB) UPDATE по {id} БЕЗ orgId → кидає",
    "tenant-guard extension (integration, live DB) UPSERT: create БЕЗ orgId + БЕЗ ambient → кидає (справжній пропуск tenant-контексту)",
+   "tenant-guard extension (integration, live DB) createManyAndReturn без orgId + ambient ALS → стемпить orgId у кожному рядку",
+   "tenant-guard extension (integration, live DB) createManyAndReturn без orgId + БЕЗ ambient → кидає",
    "tenant-guard extension (integration, live DB) cross-org batch: READ orgId:{in:[...]} → проходить (легіт nbu-scheduler patttern)",
    "tenant-guard extension (integration, live DB) deleteMany БЕЗ orgId → кидає (масове видалення без tenant-scope)",
    "tenant-guard extension (integration, live DB) exempt-модель (Organisation за {id}) → проходить",
