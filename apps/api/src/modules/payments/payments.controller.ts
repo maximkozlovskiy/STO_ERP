@@ -8,7 +8,14 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth, ApiBody, ApiCreatedResponse } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiBearerAuth,
+  ApiBody,
+  ApiCreatedResponse,
+  ApiOkResponse,
+} from '@nestjs/swagger';
 import { paymentReversalSchema, type PaymentReversalFormValues } from '@sto/shared';
 import { Throttle } from '@nestjs/throttler';
 import { RequireIdempotencyKey } from '../../common/interceptors/idempotency.interceptor';
@@ -22,6 +29,7 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { PaymentsService } from './payments.service';
 import {
   CreatePaymentDto,
+  PaginatedPaymentsDto,
   PaymentResponseDto,
   PaymentReversalDto,
   PaymentsListQueryDto,
@@ -36,7 +44,10 @@ export class PaymentsController {
 
   @Get()
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST')
-  @ApiOperation({ summary: 'Список платежів' })
+  @ApiOperation({
+    summary: 'Реєстр оплат клієнтів: джерело, документ, вид проводки, сторно (BR-PAY-036)',
+  })
+  @ApiOkResponse({ type: PaginatedPaymentsDto })
   findAll(@OrgContext() orgId: string, @Query() query: PaymentsListQueryDto) {
     const { page = '1', limit = '20', dateFrom, dateTo } = query;
     assertCalendarDateQuery(dateFrom, dateTo);
@@ -49,6 +60,11 @@ export class PaymentsController {
       method: query.method,
       fiscalStatus: query.fiscalStatus,
       q: query.q,
+      source: query.source,
+      cashRegisterId: query.cashRegisterId,
+      bankAccountId: query.bankAccountId,
+      reversed: query.reversed === undefined ? undefined : query.reversed === 'true',
+      fromBank: query.fromBank === undefined ? undefined : query.fromBank === 'true',
     });
   }
 

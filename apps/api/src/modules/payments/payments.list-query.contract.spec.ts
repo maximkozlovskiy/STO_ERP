@@ -109,6 +109,61 @@ describe('GET /payments — query DTO і NUL (HTTP-контракт)', () => {
     expect(serviceMock.findAll).not.toHaveBeenCalled();
   });
 
+  // guards: BR-PAY-036
+  it('фільтри реєстру: source, каса, рахунок, reversed і fromBank → у сервіс, прапорці — boolean', async () => {
+    const REG = '33333333-3333-4333-8333-333333333333';
+    const BA = '55555555-5555-4555-8555-555555555555';
+    const res = await get(
+      `?source=CASH_REGISTER&cashRegisterId=${REG}&bankAccountId=${BA}&reversed=true&fromBank=false`,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(serviceMock.findAll).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({
+        source: 'CASH_REGISTER',
+        cashRegisterId: REG,
+        bankAccountId: BA,
+        reversed: true,
+        fromBank: false,
+      }),
+    );
+  });
+
+  // guards: BR-PAY-036
+  it.each(['CASH_REGISTER', 'BANK_ACCOUNT', 'ONLINE', 'NONE'])(
+    'source=%s → 200 і те саме значення в сервісі',
+    async source => {
+      const res = await get(`?source=${source}`);
+      expect(res.statusCode).toBe(200);
+      expect(serviceMock.findAll).toHaveBeenCalledWith(ORG, expect.objectContaining({ source }));
+    },
+  );
+
+  // guards: BR-PAY-036
+  it('без прапорців reversed / fromBank → undefined (фільтр не застосовано), а не false', async () => {
+    const res = await get('');
+    expect(res.statusCode).toBe(200);
+    expect(serviceMock.findAll).toHaveBeenCalledWith(
+      ORG,
+      expect.objectContaining({ reversed: undefined, fromBank: undefined, source: undefined }),
+    );
+  });
+
+  // guards: BR-PAY-036
+  it.each([
+    ['source невідоме', '?source=CARD'],
+    ['source у нижньому регістрі', '?source=online'],
+    ['source масивом', '?source=ONLINE&source=NONE'],
+    ['reversed не true/false', '?reversed=1'],
+    ['fromBank не true/false', '?fromBank=yes'],
+    ['cashRegisterId не UUID', '?cashRegisterId=abc'],
+    ['bankAccountId не UUID', '?bankAccountId=abc'],
+  ])('%s → 400, сервіс не викликається', async (_label, url) => {
+    const res = await get(url);
+    expect(res.statusCode).toBe(400);
+    expect(serviceMock.findAll).not.toHaveBeenCalled();
+  });
+
   // guards: BR-PAY-025
   it('NUL у q → 400 з текстом, а не 500 від Postgres', async () => {
     const res = await get('?q=a%00b');

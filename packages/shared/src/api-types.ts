@@ -4650,7 +4650,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Список платежів */
+        /** Реєстр оплат клієнтів: джерело, документ, вид проводки, сторно (BR-PAY-036) */
         get: operations["PaymentsController_findAll_v1"];
         put?: never;
         /** Зареєструвати оплату */
@@ -9951,6 +9951,34 @@ export interface components {
             /** @description Причина сторно (BR-PAY-024) */
             reversalReason?: string | null;
             createdAt: string;
+            /**
+             * @description Джерело оплати
+             * @enum {string}
+             */
+            source?: "CASH_REGISTER" | "BANK_ACCOUNT" | "ONLINE" | "NONE";
+            /** @description Номер рахунку оплати */
+            invoiceNumber?: string | null;
+            /** @description Номер наряду оплати */
+            workOrderNumber?: string | null;
+            /** @description Онлайн-оплата від шлюзу (QR) — сторно немає */
+            isOnline?: boolean;
+            /** @description Шлюз онлайн-оплати */
+            gateway?: string | null;
+            /** @description Оплата лежить у касі — сторнують лише в касі (та сама ознака, що в «Пов’язаних») */
+            inCashDesk?: boolean;
+            /** @description Первинний рядок каси оплати (не сторно); null — рядка каси немає */
+            cashOperationId?: string | null;
+            /** @description Рядок виписки, з якого створено оплату */
+            fromBankTransactionId?: string | null;
+            /** @description Дата операції рядка виписки (YYYY-MM-DD) */
+            bankOperationDate?: string | null;
+            /**
+             * @description Вид проводки оплати: оплата, аванс чи повернення
+             * @enum {string|null}
+             */
+            settlementKind?: "PAYMENT" | "PREPAYMENT" | "REFUND" | null;
+            /** @description Хто сторнував */
+            reversedByName?: string | null;
         };
         PaginatedPaymentsDto: {
             items: components["schemas"]["PaymentResponseDto"][];
@@ -19908,6 +19936,16 @@ export interface operations {
                 fiscalStatus?: string;
                 /** @description Клієнт, номер рахунку, номер наряду або примітка */
                 q?: string;
+                /** @description Джерело оплати (BR-PAY-036): каса, банківський рахунок, онлайн або без призначення */
+                source?: "CASH_REGISTER" | "BANK_ACCOUNT" | "ONLINE" | "NONE";
+                /** @description Каса призначення */
+                cashRegisterId?: string;
+                /** @description Банківський рахунок призначення */
+                bankAccountId?: string;
+                /** @description `true` — лише сторновані, `false` — лише чинні */
+                reversed?: "true" | "false";
+                /** @description `true` — оплата створена з рядка банківської виписки, `false` — ні */
+                fromBank?: "true" | "false";
             };
             header?: never;
             path?: never;

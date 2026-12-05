@@ -55,8 +55,15 @@ import {
   type CreatePaymentInput,
   PaymentResponseDto,
   PaginatedPaymentsDto,
+  type PaymentRegistrySource,
 } from './payments.dto';
 import { paymentsInCashDesk } from './payment-cash-desk';
+import {
+  PAYMENT_REGISTRY_INCLUDE,
+  paymentFromBankWhere,
+  paymentRegistryFields,
+  paymentSourceWhere,
+} from './payment-registry';
 import { recordDocumentEvent } from '../automation/record-document-event';
 
 // Допустимі значення фіскального статусу для валідації query-фільтра (enum-driven — без
@@ -186,6 +193,12 @@ export class PaymentsService {
       method?: string;
       fiscalStatus?: string;
       q?: string;
+      // BR-PAY-036: фільтри реєстру «Оплати клієнтів».
+      source?: PaymentRegistrySource;
+      cashRegisterId?: string;
+      bankAccountId?: string;
+      reversed?: boolean;
+      fromBank?: boolean;
     } = {},
   ): Promise<PaginatedPaymentsDto> {
     // DoS hardening: cap user-controlled pagination params.
@@ -244,6 +257,16 @@ export class PaymentsService {
     else if (opts.fiscalStatus && FISCAL_STATUS_VALUES.has(opts.fiscalStatus))
       where.fiscalStatus = opts.fiscalStatus as Prisma.PaymentWhereInput['fiscalStatus'];
 
+    // BR-PAY-036: джерело, каса чи рахунок, сторно, рядок виписки. Кожна умова — окремий елемент
+    // AND: джерело «Каса» несе власний OR і не має змішуватись з OR пошуку.
+    const and: Prisma.PaymentWhereInput[] = [];
+    if (opts.source) and.push(paymentSourceWhere(opts.source));
+    if (opts.cashRegisterId) and.push({ cashRegisterId: opts.cashRegisterId });
+    if (opts.bankAccountId) and.push({ bankAccountId: opts.bankAccountId });
+    if (opts.reversed !== undefined) and.push({ reversedAt: opts.reversed ? { not: null } : null });
+    if (opts.fromBank !== undefined) and.push(paymentFromBankWhere(opts.fromBank));
+    if (and.length > 0) where.AND = and;
+
     const skip = (safePage - 1) * safeLimit;
     const [items, total] = await Promise.all([
       this.prisma.payment.findMany({
@@ -251,12 +274,18 @@ export class PaymentsService {
         skip,
         take: safeLimit,
         orderBy: { createdAt: 'desc' },
-        include: PAYMENT_INCLUDE,
+        include: { ...PAYMENT_INCLUDE, ...PAYMENT_REGISTRY_INCLUDE },
       }),
       this.prisma.payment.count({ where }),
     ]);
+    const registry = await paymentRegistryFields(this.prisma, orgId, items);
 
-    return { items: items.map(item => this.toDto(item)), total, page: safePage, limit: safeLimit };
+    return {
+      items: items.map(item => ({ ...this.toDto(item), ...registry.get(item.id) })),
+      total,
+      page: safePage,
+      limit: safeLimit,
+    };
   }
 
   async findOne(

@@ -1,0 +1,172 @@
+import { PaymentSourceType, type Prisma } from '@prisma/client';
+import { formatPersonName } from '@sto/shared';
+import {
+  PAYMENT_SETTLEMENT_TYPES,
+  type PaymentRegistrySource,
+  type PaymentSettlementType,
+} from './payments.dto';
+import { paymentsInCashDesk, type PaymentCashDeskFields } from './payment-cash-desk';
+
+/**
+ * BR-PAY-036: реєстр «Оплати клієнтів». Джерело оплати — одне з чотирьох, взаємовиключних; фільтр
+ * (`paymentSourceWhere`) і поле рядка (`paymentRegistrySource`) — з одного опису, щоб рядок із
+ * колонкою «Каса» не зникав із відбору «Каса».
+ */
+export function paymentRegistrySource(p: {
+  onlinePaymentIntentId: string | null;
+  sourceType: string | null;
+  cashRegisterId: string | null;
+}): PaymentRegistrySource {
+  if (p.onlinePaymentIntentId) return 'ONLINE';
+  if (p.sourceType === PaymentSourceType.CASH_REGISTER || p.cashRegisterId) return 'CASH_REGISTER';
+  if (p.sourceType === PaymentSourceType.BANK_ACCOUNT) return 'BANK_ACCOUNT';
+  return 'NONE';
+}
+
+/** Умова `where` для `?source=` — дзеркало `paymentRegistrySource`. */
+export function paymentSourceWhere(source: PaymentRegistrySource): Prisma.PaymentWhereInput {
+  switch (source) {
+    case 'ONLINE':
+      return { onlinePaymentIntentId: { not: null } };
+    case 'CASH_REGISTER':
+      return {
+        onlinePaymentIntentId: null,
+        OR: [{ sourceType: PaymentSourceType.CASH_REGISTER }, { cashRegisterId: { not: null } }],
+      };
+    case 'BANK_ACCOUNT':
+      return {
+        onlinePaymentIntentId: null,
+        cashRegisterId: null,
+        sourceType: PaymentSourceType.BANK_ACCOUNT,
+      };
+    case 'NONE':
+      // `sourceType: null` — і без каси: оплата з касою, але без типу, — «Каса» (див. вище).
+      return { onlinePaymentIntentId: null, cashRegisterId: null, sourceType: null };
+    default: {
+      const unknownSource: never = source;
+      throw new Error(`Невідоме джерело оплати: ${String(unknownSource)}`);
+    }
+  }
+}
+
+/** Рядок виписки, з якого створено оплату: живий (не видалений) — інакше оплата «не з виписки». */
+const LIVE_BANK_ROW: Prisma.BankTransactionWhereInput = { deletedAt: null };
+
+/** Умова `where` для `?fromBank=`. */
+export function paymentFromBankWhere(fromBank: boolean): Prisma.PaymentWhereInput {
+  return fromBank
+    ? { bankTransaction: { is: LIVE_BANK_ROW } }
+    : { NOT: { bankTransaction: { is: LIVE_BANK_ROW } } };
+}
+
+/** Що список читає понад поля самої оплати (номери документів, шлюз, рядок виписки, автор сторно). */
+export const PAYMENT_REGISTRY_INCLUDE = {
+  invoice: { select: { number: true } },
+  workOrder: { select: { number: true } },
+  onlinePaymentIntent: { select: { gateway: true } },
+  bankTransaction: { select: { id: true, operationDate: true, deletedAt: true } },
+  reversedByEmployee: { select: { firstName: true, lastName: true } },
+} satisfies Prisma.PaymentInclude;
+
+/** Оплата, як її читає список (`PAYMENT_INCLUDE` + `PAYMENT_REGISTRY_INCLUDE`). */
+export interface PaymentRegistrySourceRow extends PaymentCashDeskFields {
+  onlinePaymentIntentId: string | null;
+  invoice?: { number: string } | null;
+  workOrder?: { number: string } | null;
+  onlinePaymentIntent?: { gateway: string } | null;
+  bankTransaction?: { id: string; operationDate: Date; deletedAt: Date | null } | null;
+  reversedByEmployee?: { firstName: string | null; lastName: string | null } | null;
+}
+
+/** Поля рядка реєстру (BR-PAY-036), що додаються до `PaymentResponseDto` у списку. */
+export interface PaymentRegistryFields {
+  source: PaymentRegistrySource;
+  invoiceNumber: string | null;
+  workOrderNumber: string | null;
+  isOnline: boolean;
+  gateway: string | null;
+  inCashDesk: boolean;
+  cashOperationId: string | null;
+  fromBankTransactionId: string | null;
+  bankOperationDate: string | null;
+  settlementKind: PaymentSettlementType | null;
+  reversedByName: string | null;
+}
+
+const SETTLEMENT_KINDS = new Set<string>(PAYMENT_SETTLEMENT_TYPES);
+
+type RegistryDb = Pick<Prisma.TransactionClient, 'cashOperation' | 'settlementTransaction'>;
+
+/**
+ * Поля реєстру для сторінки оплат: три запити на сторінку, а не на рядок — ознака каси
+ * (`paymentsInCashDesk`, та сама, що в «Пов'язаних документах» і відмові `reverseNonCash`),
+ * первинні рядки каси (не сторно — у сторно `reversalOfId`) і проводки оплат (вид: оплата, аванс,
+ * повернення; сторно має інший тип і сюди не потрапляє).
+ */
+export async function paymentRegistryFields(
+  db: RegistryDb,
+  orgId: string,
+  payments: readonly PaymentRegistrySourceRow[],
+): Promise<Map<string, PaymentRegistryFields>> {
+  const out = new Map<string, PaymentRegistryFields>();
+  if (payments.length === 0) return out;
+  const ids = payments.map(p => p.id);
+  const inCash = await paymentsInCashDesk(db, orgId, payments);
+  const cashIds = ids.filter(id => inCash.has(id));
+  const [cashRows, settlementRows] = await Promise.all([
+    cashIds.length > 0
+      ? db.cashOperation.findMany({
+          where: {
+            orgId,
+            documentType: 'Payment',
+            documentId: { in: cashIds },
+            reversalOfId: null,
+          },
+          select: { id: true, documentId: true },
+          orderBy: { createdAt: 'asc' },
+          take: cashIds.length * 2,
+        })
+      : Promise.resolve([]),
+    db.settlementTransaction.findMany({
+      where: {
+        orgId,
+        documentType: 'Payment',
+        documentId: { in: ids },
+        type: { in: [...PAYMENT_SETTLEMENT_TYPES] },
+      },
+      select: { documentId: true, type: true },
+      orderBy: { createdAt: 'asc' },
+      take: ids.length * 2,
+    }),
+  ]);
+  const cashOpByPayment = new Map<string, string>();
+  for (const r of cashRows) {
+    if (r.documentId && !cashOpByPayment.has(r.documentId)) cashOpByPayment.set(r.documentId, r.id);
+  }
+  const kindByPayment = new Map<string, PaymentSettlementType>();
+  for (const r of settlementRows) {
+    if (r.documentId && !kindByPayment.has(r.documentId) && SETTLEMENT_KINDS.has(r.type))
+      kindByPayment.set(r.documentId, r.type as PaymentSettlementType);
+  }
+  for (const p of payments) {
+    const bankRow = p.bankTransaction && !p.bankTransaction.deletedAt ? p.bankTransaction : null;
+    const reverser = p.reversedByEmployee;
+    out.set(p.id, {
+      source: paymentRegistrySource(p),
+      invoiceNumber: p.invoice?.number ?? null,
+      workOrderNumber: p.workOrder?.number ?? null,
+      isOnline: p.onlinePaymentIntentId != null,
+      gateway: p.onlinePaymentIntent?.gateway ?? null,
+      inCashDesk: inCash.has(p.id),
+      cashOperationId: cashOpByPayment.get(p.id) ?? null,
+      fromBankTransactionId: bankRow?.id ?? null,
+      // @db.Date: дата без часу — північ UTC, тож ISO-дата і є календарна дата рядка виписки.
+      bankOperationDate: bankRow ? bankRow.operationDate.toISOString().slice(0, 10) : null,
+      settlementKind: kindByPayment.get(p.id) ?? null,
+      reversedByName: reverser
+        ? formatPersonName(reverser.lastName, reverser.firstName) || null
+        : null,
+    });
+  }
+  return out;
+}

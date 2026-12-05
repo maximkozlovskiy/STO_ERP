@@ -20,6 +20,22 @@ import { emptyToUndefined } from '../../common/transforms/empty-to-undefined';
 export const PAYMENT_SETTLEMENT_TYPES = ['PAYMENT', 'PREPAYMENT', 'REFUND'] as const;
 export type PaymentSettlementType = (typeof PAYMENT_SETTLEMENT_TYPES)[number];
 
+/**
+ * BR-PAY-036: джерело оплати в реєстрі «Оплати клієнтів» — куди лягли гроші. Чотири взаємовиключні
+ * значення; фільтр `?source=` і поле рядка `source` рахує одна функція (`paymentRegistrySource` і
+ * `paymentSourceWhere` у `payment-registry.ts`).
+ */
+export const PAYMENT_REGISTRY_SOURCES = [
+  'CASH_REGISTER',
+  'BANK_ACCOUNT',
+  'ONLINE',
+  'NONE',
+] as const;
+export type PaymentRegistrySource = (typeof PAYMENT_REGISTRY_SOURCES)[number];
+
+/** Булевий фільтр у query-рядку: лише `true` / `false`, інше — 400 (BR-PAY-025). */
+const BOOLEAN_QUERY_VALUES = ['true', 'false'] as const;
+
 export class CreatePaymentDto {
   @ApiProperty()
   @IsUUID()
@@ -119,6 +135,41 @@ export class PaymentsListQueryDto {
   @IsString()
   @MaxLength(200)
   q?: string;
+
+  @ApiPropertyOptional({
+    enum: PAYMENT_REGISTRY_SOURCES,
+    description:
+      'Джерело оплати (BR-PAY-036): каса, банківський рахунок, онлайн або без призначення',
+  })
+  @IsOptional()
+  @IsIn(PAYMENT_REGISTRY_SOURCES)
+  source?: PaymentRegistrySource;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Каса призначення' })
+  @IsOptional()
+  @IsUUID()
+  cashRegisterId?: string;
+
+  @ApiPropertyOptional({ format: 'uuid', description: 'Банківський рахунок призначення' })
+  @IsOptional()
+  @IsUUID()
+  bankAccountId?: string;
+
+  @ApiPropertyOptional({
+    enum: BOOLEAN_QUERY_VALUES,
+    description: '`true` — лише сторновані, `false` — лише чинні',
+  })
+  @IsOptional()
+  @IsIn(BOOLEAN_QUERY_VALUES)
+  reversed?: 'true' | 'false';
+
+  @ApiPropertyOptional({
+    enum: BOOLEAN_QUERY_VALUES,
+    description: '`true` — оплата створена з рядка банківської виписки, `false` — ні',
+  })
+  @IsOptional()
+  @IsIn(BOOLEAN_QUERY_VALUES)
+  fromBank?: 'true' | 'false';
 }
 
 export class PaymentResponseDto {
@@ -159,6 +210,48 @@ export class PaymentResponseDto {
   @ApiPropertyOptional({ type: String, nullable: true, description: 'Причина сторно (BR-PAY-024)' })
   reversalReason?: string | null;
   @ApiProperty() createdAt!: string;
+
+  // ── Поля рядка реєстру «Оплати клієнтів» (BR-PAY-036) — лише у списку `GET /payments` ──
+  @ApiPropertyOptional({ enum: PAYMENT_REGISTRY_SOURCES, description: 'Джерело оплати' })
+  source?: PaymentRegistrySource;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Номер рахунку оплати' })
+  invoiceNumber?: string | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Номер наряду оплати' })
+  workOrderNumber?: string | null;
+  @ApiPropertyOptional({ description: 'Онлайн-оплата від шлюзу (QR) — сторно немає' })
+  isOnline?: boolean;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Шлюз онлайн-оплати' })
+  gateway?: string | null;
+  @ApiPropertyOptional({
+    description: 'Оплата лежить у касі — сторнують лише в касі (та сама ознака, що в «Пов’язаних»)',
+  })
+  inCashDesk?: boolean;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'Первинний рядок каси оплати (не сторно); null — рядка каси немає',
+  })
+  cashOperationId?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'Рядок виписки, з якого створено оплату',
+  })
+  fromBankTransactionId?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'Дата операції рядка виписки (YYYY-MM-DD)',
+  })
+  bankOperationDate?: string | null;
+  @ApiPropertyOptional({
+    enum: PAYMENT_SETTLEMENT_TYPES,
+    nullable: true,
+    description: 'Вид проводки оплати: оплата, аванс чи повернення',
+  })
+  settlementKind?: PaymentSettlementType | null;
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Хто сторнував' })
+  reversedByName?: string | null;
 }
 
 /** Тіло `POST /payments/:id/reverse` (BR-PAY-024) — для Swagger; валідує `paymentReversalSchema`. */

@@ -15308,6 +15308,67 @@
               "maxLength": 200,
               "type": "string"
             }
+          },
+          {
+            "name": "source",
+            "required": false,
+            "in": "query",
+            "description": "Джерело оплати (BR-PAY-036): каса, банківський рахунок, онлайн або без призначення",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CASH_REGISTER",
+                "BANK_ACCOUNT",
+                "ONLINE",
+                "NONE"
+              ]
+            }
+          },
+          {
+            "name": "cashRegisterId",
+            "required": false,
+            "in": "query",
+            "description": "Каса призначення",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "bankAccountId",
+            "required": false,
+            "in": "query",
+            "description": "Банківський рахунок призначення",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "reversed",
+            "required": false,
+            "in": "query",
+            "description": "`true` — лише сторновані, `false` — лише чинні",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "fromBank",
+            "required": false,
+            "in": "query",
+            "description": "`true` — оплата створена з рядка банківської виписки, `false` — ні",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ],
         "responses": {
@@ -15327,7 +15388,7 @@
             "bearer": []
           }
         ],
-        "summary": "Список платежів",
+        "summary": "Реєстр оплат клієнтів: джерело, документ, вид проводки, сторно (BR-PAY-036)",
         "tags": [
           "Payments"
         ]
@@ -33420,6 +33481,69 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "source": {
+            "enum": [
+              "CASH_REGISTER",
+              "BANK_ACCOUNT",
+              "ONLINE",
+              "NONE"
+            ],
+            "type": "string",
+            "description": "Джерело оплати"
+          },
+          "invoiceNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "Номер рахунку оплати"
+          },
+          "workOrderNumber": {
+            "type": "string",
+            "nullable": true,
+            "description": "Номер наряду оплати"
+          },
+          "isOnline": {
+            "type": "boolean",
+            "description": "Онлайн-оплата від шлюзу (QR) — сторно немає"
+          },
+          "gateway": {
+            "type": "string",
+            "nullable": true,
+            "description": "Шлюз онлайн-оплати"
+          },
+          "inCashDesk": {
+            "type": "boolean",
+            "description": "Оплата лежить у касі — сторнують лише в касі (та сама ознака, що в «Пов’язаних»)"
+          },
+          "cashOperationId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Первинний рядок каси оплати (не сторно); null — рядка каси немає"
+          },
+          "fromBankTransactionId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Рядок виписки, з якого створено оплату"
+          },
+          "bankOperationDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "Дата операції рядка виписки (YYYY-MM-DD)"
+          },
+          "settlementKind": {
+            "nullable": true,
+            "enum": [
+              "PAYMENT",
+              "PREPAYMENT",
+              "REFUND"
+            ],
+            "type": "string",
+            "description": "Вид проводки оплати: оплата, аванс чи повернення"
+          },
+          "reversedByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "Хто сторнував"
           }
         },
         "required": [
