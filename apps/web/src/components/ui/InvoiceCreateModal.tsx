@@ -475,11 +475,14 @@ export function InvoiceCreateModal({
     setTransitioningBoth(true);
     setError('');
     try {
-      await apiFetch(`/invoices/${invoiceId}/transition`, {
-        method: 'POST',
-        body: JSON.stringify({ status: newStatus }),
-      });
-      setCurrentStatus(newStatus);
+      const updated = await apiFetch<{ status?: string; paidAmount?: number } | null>(
+        `/invoices/${invoiceId}/transition`,
+        { method: 'POST', body: JSON.stringify({ status: newStatus }) },
+      );
+      // Статус і сплачене — з відповіді сервера: рахунок наряду, вже покритий оплатами наряду, на
+      // «Виставити» сервер одразу робить «Оплачено» / «Частково оплачено» (BR-INV-018, BR-INV-032).
+      setCurrentStatus(updated?.status ?? newStatus);
+      if (typeof updated?.paidAmount === 'number') setPaidAmount(updated.paidAmount);
       onSaved?.();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : t('card.transitionError'));
