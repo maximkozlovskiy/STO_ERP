@@ -621,6 +621,14 @@ describe('ClientPaymentModal — оплата наряду (BR-PAY-020, BR-PAY-0
     await waitFor(() => expect(paymentBody()?.amount).toBe(1140));
   });
 
+  // guards: BR-PAY-034
+  it('частка замовника наряду — підпис «Частка замовника», а не «Сума наряду»', async () => {
+    const { dialog } = await openDialog({ ...WORK_ORDER, customerShare: true });
+
+    expect(within(dialog).getByText('Частка замовника:')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Сума наряду:')).not.toBeInTheDocument();
+  });
+
   it('введена сума йде як є (часткова оплата / аванс)', async () => {
     const { dialog } = await openDialog(WORK_ORDER);
     fireEvent.change(methodSelect(dialog), { target: { value: 'card_terminal' } });

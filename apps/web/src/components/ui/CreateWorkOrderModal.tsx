@@ -76,6 +76,7 @@ import {
   WO_EDITABLE_STATUSES,
   WO_PAYABLE_STATUSES,
   WO_PREPAYMENT_STATUSES,
+  WO_INVOICE_CREATABLE_STATUSES,
   PAYMENT_CREATE_ROLES,
 } from '@sto/shared';
 import {
@@ -96,7 +97,11 @@ import {
   DocumentStatusStepper,
 } from '@/components/ui/document-card-header';
 import { ClientPaymentModal } from '@/components/ui/ClientPaymentModal';
-import { invoiceRemaining } from '@/lib/invoice-payment';
+import {
+  customerPaySums,
+  invoiceRemaining,
+  type WorkOrderPayerShareSums,
+} from '@/lib/invoice-payment';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { cancelConfirmOptions } from '@/components/ui/work-order/cancel-confirm';
 import { Button } from '@/components/ui/button';
@@ -625,6 +630,10 @@ export function CreateWorkOrderModal({
   const [currentStatus, setCurrentStatus] = useState('DRAFT');
   const [payState, setPayState] = useState<WorkOrderPayState | null>(null);
   const [payOpen, setPayOpen] = useState(false);
+  // BR-PAY-034: частки платників наряду на момент відкриття «Оплатити» (null — рахунків іншим
+  // платникам немає чи наряд ще без рахунків); перечитуються щоразу — страхова могла заплатити.
+  const [payShares, setPayShares] = useState<WorkOrderPayerShareSums | null>(null);
+  const payOpeningRef = useRef(false);
   // Наряд, відкритий у картці зараз: пізня відповідь для попереднього (вкладки) не пишеться.
   const workOrderIdRef = useRef(workOrderId);
   workOrderIdRef.current = workOrderId;
@@ -796,6 +805,7 @@ export function CreateWorkOrderModal({
     setWoNumber('');
     setCurrentStatus('DRAFT');
     setPayState(null);
+    setPayShares(null);
     setPayOpen(false);
     setBranchFromLift(null);
     // A fresh modal session starts without a prior partial create.
@@ -2100,7 +2110,27 @@ export function CreateWorkOrderModal({
     WO_PAYABLE_STATUSES.includes(currentStatus) &&
     PAYMENT_CREATE_ROLES.includes(employee?.role ?? '');
   const payRemaining = payState ? invoiceRemaining(payState.totalAmount, payState.paidAmount) : 0;
-  const openPay = () => setPayOpen(true);
+  // BR-PAY-034: частину наряду виставлено іншим платникам — замовник платить лише свою частку; вікно
+  // з залишком усього наряду отримало б від сервера «перевищує несплачену частку замовника».
+  // Рахунки бувають лише з «Виконано» (WO_INVOICE_CREATABLE_STATUSES); `GET …/all` має ті самі ролі,
+  // що й оплата (PAYMENT_CREATE_ROLES). Збій читання — межа наряду, як без сторонніх рахунків.
+  const openPay = async () => {
+    const requestedId = workOrderId;
+    if (!requestedId || payOpeningRef.current) return;
+    payOpeningRef.current = true;
+    try {
+      const shares = WO_INVOICE_CREATABLE_STATUSES.includes(currentStatus)
+        ? await apiFetch<WorkOrderPayerShareSums>(
+            `/invoices/from-work-order/${requestedId}/all`,
+          ).catch(() => null)
+        : null;
+      if (workOrderIdRef.current !== requestedId) return;
+      setPayShares(shares);
+      setPayOpen(true);
+    } finally {
+      payOpeningRef.current = false;
+    }
+  };
   const closePay = useCallback(() => setPayOpen(false), []);
   const handlePaid = (_amount: number, formatted: string) => {
     closePay();
@@ -2384,7 +2414,7 @@ export function CreateWorkOrderModal({
                   <Button
                     variant="default"
                     size="sm"
-                    onClick={openPay}
+                    onClick={() => void openPay()}
                     disabled={payRemaining <= 0 || saving || transitioning}
                     title={payRemaining <= 0 ? t('payment.nothingToPay') : undefined}
                   >
@@ -3012,8 +3042,7 @@ export function CreateWorkOrderModal({
                   kind: 'workOrder',
                   id: workOrderId,
                   counterpartyId: payState.counterpartyId,
-                  amount: payState.totalAmount,
-                  paidAmount: payState.paidAmount,
+                  ...customerPaySums(payState, payShares),
                   currencyCode: payState.currencyCode,
                 }
               : null

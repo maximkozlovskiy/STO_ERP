@@ -72,6 +72,7 @@
     "cashRegistersLoadError": "Не вдалося завантажити каси — закрийте вікно й відкрийте знову",
     "noCashRegisterInCurrency": "Немає жодної каси у валюті {{code}}",
     "workOrderAmount": "Сума наряду:",
+    "customerShareAmount": "Частка замовника:",
     "amountOutOfRange": "Сума має бути більшою за 0 і не більшою за залишок до сплати ({{remaining}})",
     "bankAccount": "Рахунок",
     "bankAccountPlaceholder": "— оберіть рахунок —",

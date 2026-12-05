@@ -26,3 +26,35 @@ export function optimisticInvoiceStatus(
   const newPaidTotal = (prevPaid ?? 0) + payAmount;
   return newPaidTotal >= amount - EPSILON ? 'PAID' : 'PARTIALLY_PAID';
 }
+
+/** Частки платників наряду з `GET /invoices/from-work-order/:id/all` (BR-INV-029). */
+export interface WorkOrderPayerShareSums {
+  thirdPartyIssued: number;
+  customerShare: number;
+  customerPaid: number;
+}
+
+/** Що платить замовник наряду: сума і сплачене, на яких стоїть межа його оплати. */
+export interface CustomerPaySums {
+  amount: number;
+  paidAmount: number;
+  /** Частину наряду виставлено іншим платникам — сума тут лише частка замовника. */
+  customerShare: boolean;
+}
+
+/**
+ * BR-PAY-034: частину наряду виставлено іншим платникам (страховій) — замовник платить лише свою
+ * частку (сума наряду − виставлене іншим), а сплачене ним — без оплат інших платників. Без
+ * виставлених рахунків іншим платникам (чи без даних про них) — сума й сплачене наряду. Одне місце
+ * для всіх «Оплатити» наряду (сторінка й картка наряду): межу тримає сервер, і вікно, що пропонує
+ * залишок усього наряду, отримало б відмову «Сума перевищує несплачену частку замовника».
+ */
+export function customerPaySums(
+  wo: { totalAmount: number; paidAmount?: number | null },
+  shares?: WorkOrderPayerShareSums | null,
+): CustomerPaySums {
+  if (shares && shares.thirdPartyIssued > 0) {
+    return { amount: shares.customerShare, paidAmount: shares.customerPaid, customerShare: true };
+  }
+  return { amount: wo.totalAmount, paidAmount: wo.paidAmount ?? 0, customerShare: false };
+}

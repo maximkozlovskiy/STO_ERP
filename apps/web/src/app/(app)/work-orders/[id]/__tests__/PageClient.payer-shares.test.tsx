@@ -142,6 +142,8 @@ describe('сторінка наряду — оплата замовника за
       counterpartyId: 'cust',
       amount: 300,
       paidAmount: 0,
+      // Вікно підписує суму «Частка замовника», а не «Сума наряду».
+      customerShare: true,
     });
   });
 
@@ -152,6 +154,6 @@ describe('сторінка наряду — оплата замовника за
 
     const target = await openPay();
 
-    expect(target).toMatchObject({ amount: 1000, paidAmount: 700 });
+    expect(target).toMatchObject({ amount: 1000, paidAmount: 700, customerShare: false });
   });
 });

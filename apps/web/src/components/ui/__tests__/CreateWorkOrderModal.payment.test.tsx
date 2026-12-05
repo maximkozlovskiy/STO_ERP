@@ -5,7 +5,8 @@
 // - до «Виконано» вікно — «Аванс за нарядом», після — «Оплата наряду» (BR-PAY-020);
 // - ручного переходу «Оплачено» в меню статусу немає (BR-WO-016);
 // - після оплати картка перечитує наряд: статус береться з сервера («Оплачено»);
-// - Escape у вікні оплати закриває лише його, картка лишається відкритою.
+// - Escape у вікні оплати закриває лише його, картка лишається відкритою;
+// - частину наряду виставлено іншим платникам — вікно пропонує лише частку замовника (BR-PAY-034).
 
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -228,6 +229,52 @@ describe('CreateWorkOrderModal — «Оплатити» з наряду', () => 
     await waitFor(() => expect(apiFetchMock).toHaveBeenCalledWith('/work-orders/wo-1'));
     expect(await screen.findByRole('button', { name: 'Оплачено' })).toBeInTheDocument();
     expect(payButton()).not.toBeInTheDocument();
+  });
+
+  // guards: BR-PAY-034
+  it('частину наряду виставлено страховій → вікно пропонує лише несплачену частку замовника', async () => {
+    // Наряд 1000: страховій виставлено 700, вона сплатила 300 (у «сплачено» наряду). Замовнику — 300,
+    // він ще не платив. Залишок усього наряду (700) сервер відхилив би: «перевищує частку замовника».
+    woStatus = 'INVOICED';
+    paid = 300;
+    const base = apiFetchMock.getMockImplementation()!;
+    apiFetchMock.mockImplementation((path: string, init?: RequestInit) =>
+      path === '/invoices/from-work-order/wo-1/all'
+        ? Promise.resolve({
+            items: [],
+            thirdPartyIssued: 700,
+            customerShare: 300,
+            customerPaid: 0,
+          })
+        : base(path, init),
+    );
+    await open();
+    await userEvent.click(payButton()!);
+    const dialog = await screen.findByRole('dialog', { name: 'Оплата наряду НЗ-2026-000001' });
+    expect(apiFetchMock).toHaveBeenCalledWith('/invoices/from-work-order/wo-1/all');
+    expect(dialog).toHaveTextContent(/Частка замовника:\s*300,00/);
+    expect(dialog).toHaveTextContent(/Залишок до сплати:\s*300,00/);
+    expect(dialog).not.toHaveTextContent('Сума наряду');
+    await within(dialog).findByRole('option', { name: 'Рахунок' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Підтвердити оплату' }));
+    await waitFor(() =>
+      expect(apiFetchMock).toHaveBeenCalledWith(
+        '/payments',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+    const body = JSON.parse(
+      (apiFetchMock.mock.calls.find(([p]) => p === '/payments')![1] as { body: string }).body,
+    ) as Record<string, unknown>;
+    expect(body).toMatchObject({ workOrderId: 'wo-1', counterpartyId: 'cp1', amount: 300 });
+  });
+
+  // guards: BR-PAY-034
+  it('до «Виконано» рахунків іншим платникам не буває — частки не запитуються', async () => {
+    await open();
+    await userEvent.click(payButton()!);
+    await screen.findByRole('dialog', { name: 'Аванс за нарядом НЗ-2026-000001' });
+    expect(apiFetchMock).not.toHaveBeenCalledWith('/invoices/from-work-order/wo-1/all');
   });
 
   it('Escape у вікні оплати закриває лише його — картка лишається', async () => {

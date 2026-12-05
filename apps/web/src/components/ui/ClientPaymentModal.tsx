@@ -63,6 +63,11 @@ export interface ClientPaymentTarget {
   paidAmount?: number | null;
   /** Валюта документа; порожньо — базова. Каси іншої валюти не пропонуються. */
   currencyCode?: string | null;
+  /**
+   * Наряд, частину якого виставлено іншим платникам (BR-PAY-034): `amount` — частка замовника, а не
+   * «Разом» наряду, і підпис суми це каже.
+   */
+  customerShare?: boolean;
 }
 
 export interface ClientPaymentModalProps {
@@ -424,7 +429,9 @@ export function ClientPaymentModal({
               <div>
                 {target.kind === 'invoice'
                   ? t('payment.invoiceAmount')
-                  : t('payment.workOrderAmount')}{' '}
+                  : target.customerShare
+                    ? t('payment.customerShareAmount')
+                    : t('payment.workOrderAmount')}{' '}
                 <strong className="tabular-nums">{fmt(target.amount)}</strong>
               </div>
               {paid > 0 && (

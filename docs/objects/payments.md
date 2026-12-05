@@ -574,7 +574,7 @@ cd apps/api && npx vitest run src/modules/payments/<файл>.spec.ts
 | секрети філії не у відповіді й кеші (BR-PAY-015)                                                                        | `../settings/settings.branch-secrets.contract.spec.ts`   | 7      |
 
 Web (`apps/web/src`), ознака «Готівка» (BR-PAY-019): `components/ui/__tests__/ClientPaymentModal.test.tsx`
-(39; поле «Каса» за ознакою способу, не за кодом) і `app/(app)/ndi/__tests__/PaymentsTab.destination.test.tsx`
+(43; поле «Каса» за ознакою способу, не за кодом) і `app/(app)/ndi/__tests__/PaymentsTab.destination.test.tsx`
 (15; перемикач «Готівка» в картці способу, позначка в списку, POST / PATCH несуть `isCash`, «Додати» /
 «Зберегти» неактивні при суперечливому призначенні).
 
@@ -587,7 +587,11 @@ Web (`apps/web/src`), ознака «Готівка» (BR-PAY-019): `components/
   сплачене замовником лише в рахунок замовника; `../reconciliation/reconciliation.processor.spec.ts`
   (1) — очікуване сплачене окремо для стороннього рахунку й рахунку замовника.
 - web: `app/(app)/work-orders/[id]/__tests__/PageClient.payer-shares.test.tsx` (2) — «Оплатити» в
-  шапці наряду — частка замовника (сума − виставлене іншим, сплачено без оплат інших платників);
+  шапці наряду — частка замовника (сума − виставлене іншим, сплачено без оплат інших платників) і
+  підпис «Частка замовника» у вікні (`ClientPaymentModal.test.tsx`, 1 кейс правила);
+  `components/ui/__tests__/CreateWorkOrderModal.payment.test.tsx` (17, з них 2) — «Оплатити» картки наряду
+  зі списку й календаря дочитує частки й пропонує ту саму частку (Bug #1076), до «Виконано» часток не
+  запитує; `lib/__tests__/invoice-payment.test.ts` (12, з них 2) — `customerPaySums`, спільна ціль оплати;
   `InvoiceSection.third-party.test.tsx` (11, з них 3) — «Оплатити» рахунку іншого платника від його
   імені, без кнопки для чернетки, сплаченого й ролі без права оплати.
 - E2E `apps/web/e2e/work-order-third-party-invoice.spec.ts` — страхова платить за своїм рахунком,

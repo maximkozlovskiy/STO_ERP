@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { invoiceRemaining, optimisticInvoiceStatus } from '../invoice-payment';
+import { customerPaySums, invoiceRemaining, optimisticInvoiceStatus } from '../invoice-payment';
 
 /**
  * Session 2026-09-06 — money-model Phase 1 review-fix coverage.
@@ -52,5 +52,29 @@ describe('optimisticInvoiceStatus (review-fix: PARTIALLY_PAID тримає кн�
     // 0.1 + 0.2 = 0.30000000000000004 у IEEE-754; без epsilon округлення дало б PAID,
     // але критичний кейс — коли newPaid трохи МЕНШЕ amount через дрейф.
     expect(optimisticInvoiceStatus(0.3, 0.1, 0.2)).toBe('PAID');
+  });
+});
+
+// guards: BR-PAY-034
+describe('customerPaySums — що платить замовник наряду', () => {
+  it('виставлено іншим платникам → частка й сплачене замовником', () => {
+    expect(
+      customerPaySums(
+        { totalAmount: 1200, paidAmount: 300 },
+        { thirdPartyIssued: 700.5, customerShare: 499.5, customerPaid: 0 },
+      ),
+    ).toEqual({ amount: 499.5, paidAmount: 0, customerShare: true });
+  });
+
+  it('лише чернетки іншим платникам чи даних немає → сума й сплачене наряду', () => {
+    const wo = { totalAmount: 1200, paidAmount: 300 };
+    expect(
+      customerPaySums(wo, { thirdPartyIssued: 0, customerShare: 1200, customerPaid: 300 }),
+    ).toEqual({ amount: 1200, paidAmount: 300, customerShare: false });
+    expect(customerPaySums(wo, null)).toEqual({
+      amount: 1200,
+      paidAmount: 300,
+      customerShare: false,
+    });
   });
 });

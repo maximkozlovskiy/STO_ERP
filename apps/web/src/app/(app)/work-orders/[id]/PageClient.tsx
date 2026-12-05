@@ -39,7 +39,7 @@ import {
   patchBodyWithClears,
 } from '@sto/shared';
 import { ClientPaymentModal } from '@/components/ui/ClientPaymentModal';
-import { invoiceRemaining } from '@/lib/invoice-payment';
+import { customerPaySums, invoiceRemaining } from '@/lib/invoice-payment';
 import { WorkOrderPrintButtons } from './WorkOrderPrintButtons';
 import { woStatusLabel, woPriorityLabel, woCategoryLabel } from '@/i18n/enumLabel';
 import { cancelConfirmOptions } from '@/components/ui/work-order/cancel-confirm';
@@ -756,10 +756,7 @@ export default function WorkOrderCardPage() {
     PAYMENT_CREATE_ROLES.includes(employee?.role ?? '');
   // BR-PAY-034: частину наряду виставлено іншим платникам — замовник платить лише свою частку
   // (сума наряду − виставлене іншим), а сплачене ним — без оплат інших платників.
-  const customerSharePay =
-    payers && payers.thirdPartyIssued > 0
-      ? { amount: payers.customerShare, paidAmount: payers.customerPaid }
-      : { amount: wo.totalAmount, paidAmount: wo.paidAmount };
+  const customerSharePay = customerPaySums(wo, payers);
   const payRemaining = invoiceRemaining(customerSharePay.amount, customerSharePay.paidAmount);
   // Акт: сформувати, підписати, скасувати — ролям, яким це дозволяє сервер (бухгалтер лише читає).
   const canWriteActs = !isDeleted && COMPLETION_ACT_WRITE_ROLES.includes(employee?.role ?? '');
@@ -987,6 +984,7 @@ export default function WorkOrderCardPage() {
             amount: customerSharePay.amount,
             paidAmount: customerSharePay.paidAmount,
             currencyCode: wo.currencyCode,
+            customerShare: customerSharePay.customerShare,
           }}
           title={
             WO_PREPAYMENT_STATUSES.includes(wo.status)
