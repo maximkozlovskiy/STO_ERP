@@ -130,12 +130,12 @@ create (метод без requiresFiscal) → null
 
 ### `/api/payments` (`PaymentsController`)
 
-| Метод | URL                              | Дія                                                                                   | Ролі                                   |
-| ----- | -------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------- |
-| GET   | `/api/payments`                  | Список (page, limit, counterpartyId, dateFrom, dateTo, method, fiscalStatus, q)       | OWNER, ADMIN, ACCOUNTANT, RECEPTIONIST |
-| POST  | `/api/payments`                  | Реєстрація платежу (`CreatePaymentDto`, `Idempotency-Key` обов'язковий — 400)         | OWNER, ADMIN, ACCOUNTANT, RECEPTIONIST |
-| POST  | `/api/payments/:id/retry-fiscal` | Повторна фіскалізація (лише `FAILED` + `fiscalReceiptId=null`); throttle 10/60с       | OWNER, ADMIN, ACCOUNTANT               |
-| POST  | `/api/payments/:id/reverse`      | Сторно безготівкової оплати `{ reason }` (BR-PAY-024, `Idempotency-Key` обов'язковий) | OWNER, ADMIN, ACCOUNTANT               |
+| Метод | URL                              | Дія                                                                                                                                                               | Ролі                                   |
+| ----- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| GET   | `/api/payments`                  | Список-реєстр (page, limit, counterpartyId, dateFrom, dateTo, method, fiscalStatus, q, id, source, cashRegisterId, bankAccountId, reversed, fromBank; BR-PAY-036) | OWNER, ADMIN, ACCOUNTANT, RECEPTIONIST |
+| POST  | `/api/payments`                  | Реєстрація платежу (`CreatePaymentDto`, `Idempotency-Key` обов'язковий — 400)                                                                                     | OWNER, ADMIN, ACCOUNTANT, RECEPTIONIST |
+| POST  | `/api/payments/:id/retry-fiscal` | Повторна фіскалізація (лише `FAILED` + `fiscalReceiptId=null`); throttle 10/60с                                                                                   | OWNER, ADMIN, ACCOUNTANT               |
+| POST  | `/api/payments/:id/reverse`      | Сторно безготівкової оплати `{ reason }` (BR-PAY-024, `Idempotency-Key` обов'язковий)                                                                             | OWNER, ADMIN, ACCOUNTANT               |
 
 `CreatePaymentDto`: `counterpartyId`, `amount` (Min 0.01), `method` (required); `workOrderId?`,
 `invoiceId?`, `notes?`, `sourceType?`, `bankAccountId?`, `cashRegisterId?`.
@@ -476,8 +476,13 @@ PinCode/CashRegisterId`; monobank: `monobankToken/ApiUrl`). Лише FISCAL(chec
   `bankAccountId`, `reversed` (`true` — сторновані, `false` — ні) і `fromBank` (`true` — оплата створена з
   рядка виписки, `false` — ні). Невідоме значення → 400 (BR-PAY-025). Рядок списку несе номери рахунку й
   наряду, `isOnline` і шлюз, `inCashDesk` (та сама ознака, що в «Пов'язаних документах», `paymentsInCashDesk`),
-  первинний рядок каси `cashOperationId`, рядок виписки (id і дата операції), вид проводки оплати
-  (`PAYMENT` / `PREPAYMENT` / `REFUND` — з `SettlementTransaction` оплати) і хто сторнував.
+  первинний рядок каси `cashOperationId` і його касу `cashOperationRegisterId` (стара готівкова оплата без
+  `cashRegisterId` теж веде в касу; рядок видаленої каси не віддається — сторінка «Каса» її не показує, тож
+  переходу немає, лише підказка), рядок виписки (id і дата операції), вид проводки оплати
+  (`PAYMENT` / `PREPAYMENT` / `REFUND` — з `SettlementTransaction` оплати) і хто сторнував. Фільтр `id`
+  (UUID) дає одну оплату: адреса `/payments?open=<id>` (журнал автоматизацій, дзвіночок, «Пов'язані
+  документи», стара `/payments/<id>`) показує реєстр із цією оплатою й банер «Показати всі оплати» —
+  окремого `GET /payments/:id` немає.
   **Реєстр нічого не створює:** оплату вносять «Оплатити» в рахунку чи наряді, каса або рознесення виписки.
   **Сторно з реєстру — та сама логіка, що в «Пов'язаних документах» (BR-PAY-024):** сторнована й онлайн-оплата —
   без дії; чек у черзі ПРРО — підказка; оплата в касі (`inCashDesk`) — перехід у касу з підсвіткою її рядка
@@ -558,7 +563,7 @@ cd apps/api && npx vitest run src/modules/payments/<файл>.spec.ts
 
 **Модуль:** `apps/api/src/modules/payments/`
 
-**Маршрути UI:** `/cash`, `/invoices` (`/payments` — лише редирект)
+**Маршрути UI:** `/payments` (реєстр, BR-PAY-036), `/cash`, `/invoices`
 
 | Аспект                                                                                                                                                                           | Тест                                                     | Кейсів |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------ |
@@ -592,7 +597,8 @@ cd apps/api && npx vitest run src/modules/payments/<файл>.spec.ts
 | системні способи оплати                                                                                                                                                          | `../payment-methods/payment-methods.service.spec.ts`     | 5      |
 | сторно безготівкової оплати (BR-PAY-024)                                                                                                                                         | `payments.reverse-noncash.spec.ts`                       | 25     |
 | HTTP-контракт сторно (BR-PAY-024)                                                                                                                                                | `payments.reverse-route.contract.spec.ts`                | 15     |
-| HTTP-контракт списку: query DTO, NUL (BR-PAY-025)                                                                                                                                | `payments.list-query.contract.spec.ts`                   | 8      |
+| HTTP-контракт списку: query DTO, NUL (BR-PAY-025); параметри реєстру, джерело, 400 на невідоме (BR-PAY-036)                                                                      | `payments.list-query.contract.spec.ts`                   | 22     |
+| реєстр оплат: джерело (фільтр = колонка), прапорці сторно й виписки, поля рядка, первинний рядок каси (лише чинної каси), вид проводки, tenant (BR-PAY-036)                      | `payments.registry.spec.ts`                              | 12     |
 | NUL у query/param/тілі → 400, глоб. труби (BR-PAY-025, BR-SEC-NUL)                                                                                                               | `../../common/pipes/reject-nul-character.pipe.spec.ts`   | 7      |
 | секрети філії не у відповіді й кеші (BR-PAY-015)                                                                                                                                 | `../settings/settings.branch-secrets.contract.spec.ts`   | 7      |
 
@@ -600,6 +606,21 @@ Web (`apps/web/src`), ознака «Готівка» (BR-PAY-019): `components/
 (43; поле «Каса» за ознакою способу, не за кодом) і `app/(app)/ndi/__tests__/PaymentsTab.destination.test.tsx`
 (15; перемикач «Готівка» в картці способу, позначка в списку, POST / PATCH несуть `isCash`, «Додати» /
 «Зберегти» неактивні при суперечливому призначенні).
+
+Правило → тест для BR-PAY-036 — реєстр «Оплати клієнтів» (мітки `// guards:`), web (`apps/web/src`):
+`lib/__tests__/payment-reversal-action.test.ts` (12) — дія «Сторнувати» однаково для «Пов'язаних
+документів» і реєстру (сторнована й онлайн — без дії, черга ПРРО — підказка, каса — перехід, безготівкова —
+сторно), адреса каси з переходом; `app/(app)/payments/__tests__/PaymentsPage.filters.test.tsx` (6) —
+колонки, параметри фільтрів, каса й рахунок лише свого джерела, приймальня без вибору рахунку, роль поза
+переліком не шле запитів; `PaymentsPage.reversal.test.tsx` (11) — чотири гілки дії в меню рядка й панелі,
+ролі сторно, «Відкрити в касі» з київським днем, касова без рядка каси — без переходу;
+`PaymentsPage.row-click.test.tsx` (7) — стандарт кліку рядка, `?open=<id>` показує саму оплату;
+`app/(app)/cash/__tests__/CashOperationsTab.jump.test.tsx` (4) — каса з `?register=&op=&date=` обирає касу,
+день і підсвічує рядок; `lib/__tests__/nav-layout.test.ts` (19, з них 1) — пункт меню, ролі, ролі реєстру
+⊆ ролей каси; `lib/__tests__/automation.test.ts` (6, з них 1) — посилання на оплату з журналу.
+E2E `apps/web/e2e/payments-registry.spec.ts` (4) — оплата рахунку на банківський рахунок у реєстрі «Банк» і
+фільтр джерела; сторно з реєстру → «Сторновано», борг відновлено; оплата з каси → «Каса» без сторно,
+«Відкрити в касі» підсвічує рядок; `/payments/<id>` → одна оплата й «Показати всі оплати».
 
 Правило → тест для BR-PAY-034 — оплата наряду з кількома платниками (мітки `// guards:`):
 

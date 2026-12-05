@@ -18,12 +18,12 @@ test.use({ storageState: 'e2e/.auth/admin.json' });
 test.describe.configure({ mode: 'serial' });
 
 /**
- * Оплати клієнтів — money-flow після рішення власника 2026-10-14: окремої сторінки
- * «Оплати клієнтів» немає. Оплату реєструють:
+ * Оплати клієнтів — money-flow після рішення власника 2026-10-14. Оплату реєструють:
  *   - у рахунку — /invoices → бокова панель «Оплатити» → POST /payments (як і раніше);
  *   - у касі — /cash → «Внести» → привід «Оплата контрагента» з обов'язковим контрагентом
  *     (POST /cash-registers/:id/operations; каса сама створює оплату клієнта).
- * Стара адреса /payments веде в касу.
+ * Реєстр «Оплати клієнтів» (/payments, BR-PAY-036, 2026-12-06) лише показує й сторнує оплати —
+ * його сценарії в `payments-registry.spec.ts`.
  *
  * ── Сценарії «за контрактом» ──
  * Тести з міткою [контракт] спираються на нову поведінку бекенда (BR-CASH-016…022): каса
@@ -180,18 +180,13 @@ test.describe('Оплати клієнтів (money-flow)', () => {
     await ctx.close();
   });
 
-  // ─── Сторінки більше немає ──────────────────────────────────────────────────
-  test('стара адреса /payments веде в касу', async ({ page }) => {
-    await page.goto('/payments');
-    await expect(page).toHaveURL(/\/cash\/?$/, { timeout: 20_000 });
-    await expect(page.locator('h1:has-text("Каса")')).toBeVisible({ timeout: 20_000 });
-  });
-
-  test('у меню немає пунктів оплат, каса на місці', async ({ page }) => {
+  // ─── Меню: реєстр оплат клієнтів є, сторінки оплат постачальникам немає ─────────────
+  // guards: BR-PAY-036
+  test('у меню «Оплати клієнтів» і каса, пункту оплат постачальникам немає', async ({ page }) => {
     await page.goto('/cash');
     await expect(page.locator('h1:has-text("Каса")')).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('a[href^="/cash"]').first()).toBeAttached();
-    await expect(page.locator('a[href^="/payments"]')).toHaveCount(0);
+    await expect(page.locator('a[href^="/payments"]').first()).toBeAttached();
     await expect(page.locator('a[href^="/supplier-payments"]')).toHaveCount(0);
   });
 
