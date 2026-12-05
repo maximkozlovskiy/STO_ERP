@@ -68,7 +68,7 @@ Orphan-Payment (create ok, link fail) benign: retry натрапляє на CAS-
   копійок; нерозбірна сума — рядок пропускається (BR-BANK-017, 018).
 - `rawPreview` — сира сітка для column-mapping (формати банків різняться). `previewImport` — dry-run
   matched/ambiguous/notFound + дедуп-check по externalId + напрям (matchStatus='duplicate', BR-BANK-002). `applyImport` —
-  createMany skipDuplicates, status=UNMATCHED, список пропущених `skippedRows` (BR-BANK-049); `amountBase` через resolveBaseConversion по валюті рахунку.
+  `createManyAndReturn` skipDuplicates (RETURNING називає записані рядки — пропущені точні й при гонці двох імпортів), status=UNMATCHED, список пропущених `skippedRows` (BR-BANK-049); `amountBase` через resolveBaseConversion по валюті рахунку.
 - **BR-SEC-UPLOAD** (спільне правило безпеки завантаження/імпорту, 2026-10-25): файли імпорту
   (виписки тут, xlsx-майстер у модулі `xlsx`) і завантаження медіа (`files.controller`) перевіряються
   ДО розбору: (1) тип за **магічними байтами** вмісту, а не за заявленим клієнтом `Content-Type` чи

@@ -150,7 +150,7 @@ export class BankStatementPullProcessor extends DeadLetterWorkerHost {
         // решту вікна). На помилку imp/match — log-and-continue; курсор НЕ рухаємо (даних не втрачаємо,
         // наступний pull повторить вікно ідемпотентно через skipDuplicates).
         try {
-          // Ідемпотентний імпорт у staging (skipDuplicates по unique externalId). RawTx.operationDate
+          // Ідемпотентний імпорт у staging (skipDuplicates по unique externalId + напрям, BR-BANK-002). RawTx.operationDate
           // (Date) → ISO-рядок для ApplyRowDto (applyImport робить new Date(...) назад).
           const imported = await this.reconciliation.applyImport(
             orgId,

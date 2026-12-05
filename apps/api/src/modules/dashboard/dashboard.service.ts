@@ -254,6 +254,7 @@ export class DashboardService {
     const currencies = await this.prisma.currency.findMany({
       where: { orgId, id: { in: groups.map(g => g.currencyId) } },
       select: { id: true, code: true },
+      take: groups.length,
     });
     const codeById = new Map(currencies.map(c => [c.id, c.code]));
     const base = settings?.currency ?? null;

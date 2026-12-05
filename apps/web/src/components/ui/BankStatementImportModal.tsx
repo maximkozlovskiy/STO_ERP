@@ -249,10 +249,7 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
                     {rawRows.slice(0, 8).map((row, ri) => (
                       <tr key={ri} className="border-t border-border">
                         {row.map((cell, ci) => (
-                          <td
-                            key={ci}
-                            className="px-2 py-1 whitespace-nowrap max-w-[160px] truncate"
-                          >
+                          <td key={ci} className="px-2 py-1 whitespace-nowrap max-w-40 truncate">
                             {cell}
                           </td>
                         ))}
@@ -452,7 +449,7 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
                             {r.direction === 'OUT' ? '−' : '+'}
                             {fmtMoney(r.amount)} {currencySuffix}
                           </td>
-                          <td className="px-2 py-1.5 max-w-[180px]">
+                          <td className="px-2 py-1.5 max-w-45">
                             <div className="truncate">{r.payerName ?? '—'}</div>
                             {r.possibleManualDuplicate && r.matchStatus !== 'duplicate' && (
                               <div className="flex items-center gap-1 text-[12px] text-warning">
@@ -466,7 +463,7 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
                               {previewMatchStatusLabel(r.matchStatus)}
                             </Badge>
                           </td>
-                          <td className="px-2 py-1.5 max-w-[200px] truncate text-muted-foreground">
+                          <td className="px-2 py-1.5 max-w-50 truncate text-muted-foreground">
                             {r.suggestedCounterpartyName ?? '—'}
                             {r.suggestedMatchType
                               ? ` · ${bankTxMatchTypeLabel(r.suggestedMatchType)}`
@@ -567,10 +564,10 @@ export function BankStatementImportModal({ open, onClose, onApplied }: Props) {
                             {r.direction === 'OUT' ? '−' : '+'}
                             {fmtMoney(r.amount)} {currencySuffix}
                           </td>
-                          <td className="px-2 py-1.5 max-w-[220px] truncate">
+                          <td className="px-2 py-1.5 max-w-55 truncate">
                             {r.payerName ?? r.purpose ?? '—'}
                           </td>
-                          <td className="px-2 py-1.5 max-w-[160px] truncate text-muted-foreground tabular-nums">
+                          <td className="px-2 py-1.5 max-w-40 truncate text-muted-foreground tabular-nums">
                             {r.externalId}
                           </td>
                         </tr>
