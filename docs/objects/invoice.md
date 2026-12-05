@@ -317,7 +317,7 @@ cd apps/api && npx vitest run src/modules/invoices/<файл>.spec.ts
 | список: відбір за контрагентом, статусами, пошук                                                                                                              | `invoices.list-filters.spec.ts`            | 7      |
 | refresh from work order                                                                                                                                       | `invoices.refresh-from-work-order.spec.ts` | 16     |
 | transition settlements; виставлення без рядків (BR-INV-023)                                                                                                   | `invoices.transition-settlements.spec.ts`  | 23     |
-| рахунок наряду — дзеркало наряду, подія зміни статусу (BR-INV-018, 020, 023, 025, 032, BR-AUT-060)                                                            | `work-order-invoice-mirror.spec.ts`        | 44     |
+| рахунок наряду — дзеркало наряду, подія зміни статусу (BR-INV-018, 020, 023, 025, 032, BR-AUT-060)                                                            | `work-order-invoice-mirror.spec.ts`        | 46     |
 | статус від сплаченого: «Прострочено» одразу (BR-INV-025)                                                                                                      | `invoice-paid-status.spec.ts`              | 14     |
 | update: зміна контрагента (org, роль)                                                                                                                         | `invoices.update-counterparty.spec.ts`     | 5      |
 | update: очищені примітки й термін оплати — '' / null → `null` до `prisma.invoice.update`, без ключа — не чіпати; `documentDate` не очищається (TECH-DEBT (а)) | `invoices.update-clear-notes.spec.ts`      | 9      |
@@ -338,7 +338,7 @@ cd apps/api && npx vitest run src/modules/invoices/<файл>.spec.ts
   `CREDIT_NOTE` замовнику, програний CAS — без проводок, скасування — `CREDIT_NOTE` /
   `CREDIT_NOTE_CANCEL`, повторне — без нових проводок, з оплатами платника → 400;
   `invoices.find-by-work-order.spec.ts` (7, з них 2) — рахунок наряду — лише рахунок замовника;
-  `work-order-invoice-mirror.spec.ts` (44, з них 2 — BR-PAY-034, 5 — BR-INV-032) — дзеркало пише сплачене
+  `work-order-invoice-mirror.spec.ts` (46, з них 2 — BR-PAY-034, 7 — BR-INV-032) — дзеркало пише сплачене
   замовником лише в рахунок замовника; `../completion-acts/completion-acts.service.spec.ts` (1 кейс
   правила) — нічого виставляти (усе виставлено іншим) → 400 `nothingToInvoice`;
   `../reconciliation/reconciliation.processor.spec.ts` (3 кейси правил) — I1, рівно один `CHARGE`

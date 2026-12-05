@@ -12,7 +12,7 @@ test.describe.configure({ mode: 'serial' });
  *
  *   1. аванс у «В роботі» → «Сплачено» наряду росте, статус той самий (BR-PAY-020);
  *   2. завершення → оплата залишку → «Оплачено» без рахунку (BR-PAY-005, BR-WO-016);
- *   3. акт на повністю оплаченому наряді → рахунок-чернетка зі сплаченим = сума (BR-INV-020);
+ *   3. акт на повністю оплаченому наряді → рахунок одразу «Оплачено», сплачене = сума (BR-INV-020, 032);
  *   4. оплата рахунку наряду зі сторінки «Рахунки» → «Сплачено» наряду росте (BR-PAY-021);
  *   5. скасування наряду з оплатою → «спершу сторнуйте оплату» (BR-WO-014);
  *   6. аванс з вікна наряду в касу → «Підстава» рядка каси — наряд (BR-CASH-030);
@@ -380,8 +380,8 @@ test.describe('Оплата наряду з документа наряду', ()
     await page.screenshot({ path: test.info().outputPath('wo_390.png'), fullPage: true });
   });
 
-  // guards: BR-INV-020
-  test('акт на повністю оплаченому наряді → рахунок-чернетка зі сплаченим = сума', async ({
+  // guards: BR-INV-020, BR-INV-032
+  test('акт на повністю оплаченому наряді → рахунок одразу «Оплачено», сплачене = сума', async ({
     page,
   }) => {
     await page.goto('/work-orders');
@@ -421,7 +421,8 @@ test.describe('Оплата наряду з документа наряду', ()
       'GET',
       `/invoices/${found.body.id}`,
     );
-    expect(invoice.body.status).toBe('DRAFT');
+    // BR-INV-032: до сплати по ньому нічого — не «Чернетка», а «Оплачено».
+    expect(invoice.body.status).toBe('PAID');
     expect(invoice.body.paidAmount).toBeCloseTo(invoice.body.amount, 2);
     expect((await getWo(page, token, wo.id)).status).toBe('PAID');
   });

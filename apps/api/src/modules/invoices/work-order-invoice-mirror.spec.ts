@@ -241,12 +241,47 @@ describe('syncWorkOrderInvoicePaid — дзеркало сплаченого н�
   });
 
   // guards: BR-INV-018
+  // Сплачено частково (300 з 1000); повністю сплачена — «Оплачено» (BR-INV-032, нижче).
   it('чернетка показує сплачене, але лишається DRAFT', async () => {
     const t = tables({ paidAmount: 300 }, [{ status: 'DRAFT', amount: 1000, paidAmount: 0 }]);
 
     await syncWorkOrderInvoicePaid(t as never, ORG, WO);
 
     expect(t.invoice.rows[0]).toMatchObject({ paidAmount: 300, status: 'DRAFT' });
+  });
+
+  // Автоматизації «рахунок оплачено» звіряють `toStatus` події: перехід чернетки в «Оплачено» без
+  // події лишив би їх сліпими до цього шляху.
+  // guards: BR-INV-032, BR-AUT-060
+  it('оплата покрила чернетку → «Оплачено» і подія DRAFT → PAID з ініціатором', async () => {
+    const t = tables({ paidAmount: 1000 }, [{ status: 'DRAFT', amount: 1000, paidAmount: 400 }]);
+
+    await syncWorkOrderInvoicePaid(t as never, ORG, WO, 'emp-1');
+
+    expect(t.invoice.rows[0]).toMatchObject({ paidAmount: 1000, status: 'PAID' });
+    expect(t.domainEvent.rows).toEqual([
+      expect.objectContaining({
+        documentId: INV,
+        kind: 'STATUS_CHANGED',
+        fromStatus: 'DRAFT',
+        toStatus: 'PAID',
+        actorId: 'emp-1',
+      }),
+    ]);
+  });
+
+  // Рахунок, що став «Оплачено» з чернетки, після сторно не повертається в DRAFT — за BR-INV-025
+  // (рішення власника 2026-12-05, текст BR-INV-032).
+  // guards: BR-INV-032
+  it('сторно оплати сплаченої чернетки → «Виставлено», не назад у «Чернетку»', async () => {
+    const t = tables({ paidAmount: 0 }, [{ status: 'PAID', amount: 1000, paidAmount: 1000 }]);
+
+    await syncWorkOrderInvoicePaid(t as never, ORG, WO, 'emp-1');
+
+    expect(t.invoice.rows[0]).toMatchObject({ paidAmount: 0, status: 'SENT' });
+    expect(t.domainEvent.rows).toEqual([
+      expect.objectContaining({ fromStatus: 'PAID', toStatus: 'SENT' }),
+    ]);
   });
 
   // guards: BR-INV-018

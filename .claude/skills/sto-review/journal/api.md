@@ -576,3 +576,12 @@ update, що встановлює X, — ставить і Y. **Severity:** IMPO
 → для кожного, що бере `startAt/endAt/plannedAt/dueDate`, нормалізація стоїть першим рядком.
 **Фікс:** `const dto = withMinuteBounds(input)` на вході; тест із мутацією (1,98 ≠ 2).
 **Severity:** IMPORTANT
+
+### 2026-12-05 — Статус правила змінився, E2E лишився зі старим — §5
+
+**Сигнал:** BR-INV-032 перевів повністю сплачену чернетку рахунку наряду в PAID; unit-спеки оновлено,
+а `apps/web/e2e/work-order-payment.spec.ts` чекав `toBe('DRAFT')` після оплати (поза unit-селектором).
+Побічно: картка рахунку (`InvoiceCreateModal`) зберігає рядки послідовними POST/PATCH/DELETE — перше
+зменшення суми до сплаченого робить рахунок PAID, наступні запити → 400 «лише чернетка».
+**Grep:** `grep -rn "toBe('DRAFT')" apps/web/e2e` · **Фікс:** очікування → PAID, тести події DRAFT→PAID і
+сторно PAID→SENT. **Severity:** IMPORTANT
