@@ -131,8 +131,14 @@ test.describe('Дашборд', () => {
         );
     const expected = fmt(s.unpaidByCurrency);
     // BR-DASH-002 (2026-12-05): чернетки — окремим рядком після виставлених.
+    // Сум чернеток немає (підзапит сум не встиг) — сторінка пише лише кількість, без « · ».
     if ((s.draftInvoices ?? 0) > 0) {
-      expected.push(norm(`Чернетки: ${s.draftInvoices} · ${fmt(s.draftByCurrency).join(' · ')}`));
+      const draftAmounts = fmt(s.draftByCurrency);
+      expected.push(
+        draftAmounts.length > 0
+          ? norm(`Чернетки: ${s.draftInvoices} · ${draftAmounts.join(' · ')}`)
+          : `Чернетки: ${s.draftInvoices}`,
+      );
     }
     const lines = card('Несплачені рахунки').getByTestId('kpi-lines');
     if (expected.length === 0) {

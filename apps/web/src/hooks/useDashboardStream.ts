@@ -7,8 +7,8 @@ import type { ApiSchema } from '@sto/shared';
 
 /**
  * Знімок `GET /dashboard/summary` (згенерований тип). `null` у полі — підзапит сервера не встиг або
- * впав: показника немає, картка — «—»; `unpaidByCurrency` = `null` ще й для ролі, що не читає
- * рахунки (BR-DASH-003).
+ * впав: показника немає, картка — «—»; `unpaidByCurrency` і `draftByCurrency` = `null` ще й для
+ * ролі, що не читає рахунки (BR-DASH-003).
  */
 export type DashboardSummary = ApiSchema<'DashboardSummaryDto'>;
 

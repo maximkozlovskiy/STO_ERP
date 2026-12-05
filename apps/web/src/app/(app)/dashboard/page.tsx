@@ -254,8 +254,9 @@ export default function DashboardPage() {
       (ordersData as { items?: WorkOrderSummary[] } | undefined)?.items ?? [];
     // «Очікують», «завершено сьогодні» й суми неоплачених — лише з сервера (BR-DASH-001/002):
     // перші 200 записів списку їх не рахують. Списки лишаються запасними лічильниками «В роботі» й
-    // «Несплачені рахунки». До сплати — лише рахунок із залишком: чернетка, повністю віддзеркалена
-    // з оплаченого наряду (paidAmount = amount), боргу не має (TECH-DEBT §10 п. 26).
+    // «Несплачені рахунки» (виставлені, без чернеток — BR-DASH-002). До сплати — лише рахунок із
+    // залишком: повністю віддзеркалений з оплаченого наряду (paidAmount = amount) боргу не має
+    // (TECH-DEBT §10 п. 26).
     const allInvoices: InvoiceSummary[] = (
       (invoicesData as { items?: InvoiceSummary[] } | undefined)?.items ?? []
     ).filter(i => (i.paidAmount ?? 0) < i.amount);
