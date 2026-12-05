@@ -113,6 +113,19 @@
    "send-file — ім'я файла вкладення кирилиця — filename*=UTF-8'' з percent-кодуванням; апостроф і дужки теж кодуються (RFC 5987)",
    "send-file — ім'я файла вкладення символи / \\ : * ? \" < > | у номері → «-»"
   ],
+  "apps/api/src/common/interceptors/dashboard-invalidation.interceptor.spec.ts": [
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда GET кеш не чіпає",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда HEAD кеш не чіпає",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда OPTIONS кеш не чіпає",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда Redis, що завис (офлайн-черга), не затримує відповідь довше за межу",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда запит без користувача (публічний маршрут) кеш не чіпає",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда запит, що впав, кеш не чіпає — помилка доходить до клієнта як є",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда не http-контекст (черга, мікросервіс) пропускається",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда успішний DELETE скидає ключ своєї організації до відповіді",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда успішний PATCH скидає ключ своєї організації до відповіді",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда успішний POST скидає ключ своєї організації до відповіді",
+   "DashboardInvalidationInterceptor — запис скидає знімок дашборда успішний PUT скидає ключ своєї організації до відповіді"
+  ],
   "apps/api/src/common/interceptors/idempotency-purge.processor.spec.ts": [
    "IdempotencyPurgeProcessor видаляє ЛИШЕ протерміновані (expiresAt < now)"
   ],
@@ -440,7 +453,7 @@
    "groupBy порожній вхід — порожня мапа; приймає будь-який Iterable"
   ],
   "apps/api/src/common/utils/counterparty-role.spec.ts": [
-   "assertCounterpartyRole (BR-CP-001) invoices/invoices.service.ts перевіряє роль «client» у 3 місцях",
+   "assertCounterpartyRole (BR-CP-001) invoices/invoices.service.ts перевіряє роль «client» у 4 місцях",
    "assertCounterpartyRole (BR-CP-001) purchase-orders/purchase-orders.service.ts перевіряє роль «supplier» у 2 місцях",
    "assertCounterpartyRole (BR-CP-001) supplier-payments/supplier-payments.service.ts перевіряє роль «supplier» у 1 місцях",
    "assertCounterpartyRole (BR-CP-001) supplier-returns/supplier-returns.service.ts перевіряє роль «supplier» у 2 місцях",
@@ -2880,6 +2893,7 @@
    "CompletionActsService — sign() idempotency + auto-invoice sign(): CAS updateMany where status:DRAFT переводить у SIGNED + WO COMPLETED→INVOICED + auto-invoice",
    "CompletionActsService — sign() idempotency + auto-invoice sign(): WO НЕ у COMPLETED → перехід INVOICED пропускається, підписання відбувається",
    "CompletionActsService — sign() idempotency + auto-invoice sign(): auto-invoice \"вже існує активний рахунок\" НЕ роллбечить підписання (best-effort ПОЗА tx)",
+   "CompletionActsService — sign() idempotency + auto-invoice sign(): auto-invoice «замовнику нічого виставляти» — підписано, у лог як збій не пишеться",
    "CompletionActsService — sign() idempotency + auto-invoice sign(): авто-рахунок упав з довільної причини → підписання і перехід лишаються, подія вже пішла, збій у warn",
    "CompletionActsService — sign() idempotency + auto-invoice sign(): акт не знайдено → NotFoundException",
    "CompletionActsService — sign() idempotency + auto-invoice sign(): блокує наряд ДО запису в акт (порядок «наряд → акт», як у скасуванні наряду)",
@@ -4235,10 +4249,12 @@
   ],
   "apps/api/src/modules/invoices/invoices.find-by-work-order.spec.ts": [
    "InvoicesService — find-by-work-order findByWorkOrder — Bug #405 виключає CANCELLED invoices з пошуку",
+   "InvoicesService — find-by-work-order findByWorkOrder — Bug #405 наряду немає → null без пошуку рахунку",
    "InvoicesService — find-by-work-order findByWorkOrder — Bug #405 повертає documentDate=null коли інвойс без дати документа (Bug #508 null branch)",
    "InvoicesService — find-by-work-order findByWorkOrder — Bug #405 повертає null коли активного invoice немає",
    "InvoicesService — find-by-work-order findByWorkOrder — Bug #405 повертає { id, number, status, amount, currency*, documentDate } коли invoice існує (Bug #508)",
-   "InvoicesService — find-by-work-order findByWorkOrder — Bug #405 повертає валютні поля (currencyCode/totalAmountBase/rateUsed) для інвалютного рахунку (Фаза 3)"
+   "InvoicesService — find-by-work-order findByWorkOrder — Bug #405 повертає валютні поля (currencyCode/totalAmountBase/rateUsed) для інвалютного рахунку (Фаза 3)",
+   "InvoicesService — find-by-work-order findByWorkOrder — Bug #405 шукає лише рахунок замовника: платник = замовник наряду (рахунки іншим — через /all)"
   ],
   "apps/api/src/modules/invoices/invoices.line-totals.spec.ts": [
    "InvoicesService — line-totals (recalcTotals на бекенді) addLine → підсумки рахунку = Σ рядків з БД (aggregate), amount = totalWithVat",
@@ -4312,6 +4328,40 @@
    "InvoicesService — refresh-from-work-order refreshFromWorkOrder — рядки й сума з наряду, base-сума і курс (BR-INV-002) режим ПДВ рядків визначає наряд: налаштування «ПДВ зверху 20%», наряд без ПДВ у сумі → 700 без ПДВ",
    "InvoicesService — refresh-from-work-order refreshFromWorkOrder — рядки й сума з наряду, base-сума і курс (BR-INV-002) старі рядки зносяться, нові пишуться і суми оновлюються в одній транзакції; сума = wo.totalAmount",
    "InvoicesService — refresh-from-work-order refreshFromWorkOrder — рядки й сума з наряду, base-сума і курс (BR-INV-002) тотали наряду не відповідають рядкам → 400 ЗСЕРЕДИНИ транзакції: старі рядки не втрачаються, суми не пишуться"
+  ],
+  "apps/api/src/modules/invoices/invoices.third-party.spec.ts": [
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) CAS виставлення програв → 400, боргу на платника не переносить",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) виставлений до 2026-12-05 без CHARGE платника → скасування без проводок",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) виставлення стороннього: CHARGE страховій 700 + CREDIT_NOTE замовнику 700 (документ — рахунок)",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) зміна платника чернетки, яку тим часом виставили → 400, платник і проводки лишаються за старим",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) повернення боргу вдруге (CREDIT_NOTE платника вже є) → нових проводок немає",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) повернення дзеркалить CHARGE платника за цим рахунком, а не інший його борг",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) рахунок замовнику — чернетка: виставлений сторонній скасовується, борг повертається",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) скасування виставленого без оплат: CREDIT_NOTE страховій + CREDIT_NOTE_CANCEL замовнику — борг повертається",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) скасування виставленого стороннього, коли рахунок замовнику на франшизу виставлено → 400, проводок немає",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) скасування стороннього, за яким платник уже платив → 400 thirdPartyPaidCannotCancel, проводок немає",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) скасування чернетки стороннього — без проводок (борг ще не переносили)",
+   "InvoicesService — борг на платнику рахунку (BR-INV-031, BR-SETL-017) суму чернетки змінили між читанням і виставленням → 400 statusChanged, борг на стару суму не переноситься",
+   "InvoicesService — межі сум рахунків наряду (BR-INV-030) I1 і для рахунку замовнику: чернетка 1000 при виставленому сторонньому 700 → 400",
+   "InvoicesService — межі сум рахунків наряду (BR-INV-030) I1: виставлений рахунок замовнику на 1000 + сторонній 300 → виставлення 400 exceedsWorkOrderTotal",
+   "InvoicesService — межі сум рахунків наряду (BR-INV-030) дві чернетки страховим по 700 — можна; виставити другу після першої → 400 thirdPartyAmountInvalid",
+   "InvoicesService — межі сум рахунків наряду (BR-INV-030) замовник уже сплатив 500 з 1000 → страховій 700 не можна (customerAlreadyPaid), 500 — можна",
+   "InvoicesService — межі сум рахунків наряду (BR-INV-030) зміна платника чернетки: є оплата → 400 payerChangeHasPayments; на зайнятого платника → activeExistsForPayer",
+   "InvoicesService — межі сум рахунків наряду (BR-INV-030) сторонній на -5 при частці замовника 1000 → 400 thirdPartyAmountInvalid",
+   "InvoicesService — межі сум рахунків наряду (BR-INV-030) сторонній на 0 при частці замовника 1000 → 400 thirdPartyAmountInvalid",
+   "InvoicesService — межі сум рахунків наряду (BR-INV-030) сторонній на 1000.01 при частці замовника 1000 → 400 thirdPartyAmountInvalid",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) /all для чужого чи видаленого наряду → 404",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) /all: рахунок замовника першим, сторонні з позначкою; частки наряду; скасовані не показуються",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) «Оновити з наряду» — лише рахунок замовника і на франшизу; рахунок страхової не чіпається",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) валютний наряд → 400 thirdPartyBaseCurrencyOnly, рахунку немає",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) другий активний рахунок тому самому платнику → 400 activeExistsForPayer; іншому платнику — можна",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) платник — постачальник (BR-CP-001) → 400, рахунку немає",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) рахунок замовнику після виставленого стороннього — на франшизу (1000 − 700 = 300)",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) ручний рахунок із workOrderId → 400 workOrderInvoiceFromWorkOrder (лише «з наряду»)",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) сторонні виставлено на всю суму наряду → рахунок замовнику 400 nothingToInvoice",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) сума не задана → залишок частки замовника (наряд 1000, замовник сплатив 200 → 800)",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) часткова сума страховій → чернетка на платника з одним рядком «Частка за нарядом»",
+   "InvoicesService — рахунок наряду іншому платнику (BR-INV-029) чернетка стороннього частку замовника не зменшує — рахунок замовнику на всю суму рядками наряду"
   ],
   "apps/api/src/modules/invoices/invoices.transition-settlements.spec.ts": [
    "InvoicesService — transition-settlements transition — BR-INV-023 рахунок без рядків не виставляється DRAFT→CANCELLED без рядків — дозволено",
@@ -4439,6 +4489,8 @@
    "syncWorkOrderInvoicePaid — дзеркало сплаченого наряду (BR-INV-018) сплачено наряду 400 з 1000 → рахунок 400, «Частково оплачено»",
    "syncWorkOrderInvoicePaid — дзеркало сплаченого наряду (BR-INV-018) сплачено наряду більше за суму рахунку → сплачене рахунку = сума рахунку, «Оплачено»",
    "syncWorkOrderInvoicePaid — дзеркало сплаченого наряду (BR-INV-018) чернетка показує сплачене, але лишається DRAFT",
+   "syncWorkOrderInvoicePaid — кілька платників наряду (BR-PAY-034, BR-INV-029) оплата за скасованим стороннім рахунком лишається стороннім — замовнику не зараховується",
+   "syncWorkOrderInvoicePaid — кілька платників наряду (BR-PAY-034, BR-INV-029) сторонній рахунок — Σ оплат за ним; рахунок замовнику — сплачене наряду без них",
    "syncWorkOrderInvoicePaid — прострочений рахунок наряду (BR-INV-025) сторно повної оплати простроченого рахунку → «Прострочено», а не «Виставлено»",
    "syncWorkOrderInvoicePaid — прострочений рахунок наряду (BR-INV-025) термін ще не минув → «Частково оплачено», як раніше",
    "syncWorkOrderInvoicePaid — прострочений рахунок наряду (BR-INV-025) часткова оплата простроченого рахунку наряду → лишається «Прострочено»"
@@ -5350,6 +5402,18 @@
    "PaymentsService.reverse — фіскальний чек і валюта чек, відхилений ПРРО (FAILED) → SKIPPED: повтор фіскалізації його вже не поставить",
    "PaymentsService.reverse — інші оплати й далі покривають суму (BR-PAY-017 навпаки) наряд «Оплачено» 1400 при сумі 1000, сторно 400 → 1000 і далі «Оплачено»",
    "PaymentsService.reverse — інші оплати й далі покривають суму (BR-PAY-017 навпаки) рахунок «Оплачено» 1400 при сумі 1000, сторно 400 → 1000 і далі «Оплачено»"
+  ],
+  "apps/api/src/modules/payments/payments.third-party.spec.ts": [
+   "PaymentsService — бали лояльності при оплаті наряду кількома платниками (BR-PAY-035) власна оплата замовника — бали замовнику",
+   "PaymentsService — бали лояльності при оплаті наряду кількома платниками (BR-PAY-035) оплата страхової за її рахунком балів не нараховує нікому",
+   "PaymentsService — оплата наряду двома платниками (BR-PAY-034) замовник понад несплачену частку (300) → 400 exceedsCustomerShare, оплати немає",
+   "PaymentsService — оплата наряду двома платниками (BR-PAY-034) оплата чужого рахунку: замовник за рахунком страхової → 400 invoiceNotForCounterparty",
+   "PaymentsService — оплата наряду двома платниками (BR-PAY-034) страхова 700 + замовник 300 (франшиза) → наряд «Оплачено», обидва рахунки «Оплачено»",
+   "PaymentsService — оплата наряду двома платниками (BR-PAY-034) страхова напряму за нарядом, без свого рахунку → 400 workOrderNotForCounterparty",
+   "PaymentsService — оплата наряду двома платниками (BR-PAY-034) страхова платить за своїм виставленим рахунком: оплата з invoiceId і workOrderId, борг — на її балансі",
+   "PaymentsService — оплата наряду двома платниками (BR-PAY-034) страхова понад залишок свого рахунку (уже сплачено 500 з 700) → 400 з залишком 200",
+   "PaymentsService — оплата наряду двома платниками (BR-PAY-034) частку замовника зменшує лише виставлений сторонній: чернетка — замовник може сплатити все",
+   "PaymentsService — оплата наряду двома платниками (BR-PAY-034) чернетка рахунку страховій → 400 thirdPartyInvoiceNotIssued (борг на ній ще не висить)"
   ],
   "apps/api/src/modules/payments/payments.work-order.spec.ts": [
    "PaymentsService.create — аванс і оплата наряду за статусом (BR-PAY-020) settlementType PREPAYMENT із запиту для наряду в «Виставлено» → проводка все одно PAYMENT",
@@ -6298,13 +6362,16 @@
    "ReconciliationProcessor keyset-пагінація: повний батч (=RECON_BATCH_SIZE) → другий findMany-виклик з cursor (немає silent truncation)",
    "ReconciliationProcessor paidAmount drift (paidAmount≠Σpayment) → logger.error",
    "ReconciliationProcessor stock drift (quantity≠Σbatch) → logger.error",
+   "ReconciliationProcessor Σ виставлених рахунків наряду > суми наряду → DRIFT workOrder invoices (I1); рівно сума — тиша",
    "ReconciliationProcessor валютна транзакція: баланс у базовій валюті звіряється з amountBase, не з amount",
+   "ReconciliationProcessor виставлений сторонній рахунок без CHARGE платника (або з двома) → DRIFT third-party invoice",
    "ReconciliationProcessor консистентні дані (Σbatch=quantity, Σtx×sign=balance, Σpayment=paidAmount) → 0 drift",
    "ReconciliationProcessor наряд: paidAmount ≠ Σ оплат наряду → DRIFT workOrder.paidAmount; збіг → тиша",
    "ReconciliationProcessor рахунок наряду розійшовся з нарядом → DRIFT paidAmount (лог, не виняток)",
    "ReconciliationProcessor рахунок наряду, сплачене наряду більше за суму рахунку → очікуване = сума рахунку",
    "ReconciliationProcessor рахунок наряду: очікуване = min(Σ оплат наряду, сума рахунку) — аванс до рахунку не дрейф",
-   "ReconciliationProcessor скасований рахунок наряду не звіряється — дзеркало його не чіпає"
+   "ReconciliationProcessor скасований рахунок наряду не звіряється — дзеркало його не чіпає",
+   "ReconciliationProcessor сторонній рахунок звіряється з оплатами за ним, рахунок замовнику — з оплатами замовника"
   ],
   "apps/api/src/modules/report-builder/report-aggregator.spec.ts": [
    "report-aggregator 5-рівневе групування не падає (WorkOrder має ≥5 groupable)",
@@ -8817,6 +8884,13 @@
    "WorkOrdersService.transition: «Виставлено» → «Скасовано» (BR-WO-031) сплачено 0 → скасовано: склад і борг повертаються один раз, резерв не знімається",
    "WorkOrdersService.transition: «Виставлено» → «Скасовано» (BR-WO-031) сплачено більше 0 → 400, гарантія жива",
    "WorkOrdersService.transition: «Виставлено» → «Скасовано» (BR-WO-031) сплачено більше 0 → 400, наряд і рахунок не змінено, борг не сторновано"
+  ],
+  "apps/api/src/modules/work-orders/work-orders.cancel-third-party.spec.ts": [
+   "WorkOrderStockEffectsService.returnThirdPartyInvoiceDebt (BR-WO-043, BR-SETL-017) два виставлені рахунки страховим → обом CREDIT_NOTE, замовнику CREDIT_NOTE_CANCEL; разом зі сторно наряду — нулі",
+   "WorkOrderStockEffectsService.returnThirdPartyInvoiceDebt (BR-WO-043, BR-SETL-017) не чіпає: чернетку, скасований, рахунок замовнику, рахунок іншого наряду й іншої організації",
+   "WorkOrdersService.transition → «Скасовано»: борг інших платників (BR-WO-043) COMPLETED → «Скасовано»: борг повертається в транзакції скасування — до рахунків і сторно боргу наряду",
+   "WorkOrdersService.transition → «Скасовано»: борг інших платників (BR-WO-043) INVOICED → «Скасовано»: борг повертається в транзакції скасування — до рахунків і сторно боргу наряду",
+   "WorkOrdersService.transition → «Скасовано»: борг інших платників (BR-WO-043) сплачений наряд не скасовується — борг платникам не повертається"
   ],
   "apps/api/src/modules/work-orders/work-orders.complete-recalc.spec.ts": [
    "WorkOrdersService.transition → COMPLETED: перерахунок тоталів (BR-WO-008) перераховує тотали ДО нарахування боргу",
