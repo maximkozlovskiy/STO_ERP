@@ -3,6 +3,21 @@
 > Архів реальних випадків (дата — назва — §N + Сигнал / Grep / Фікс / Severity).
 > Не читати цілком — шукати за ключовим словом. Чекліст секції: `../sections/web.md`.
 
+### 2026-12-05 — множина «пропущено дублів» лише в uk — §1 (i18n)
+
+**Сигнал:** `import.result.skipped_few` / `_many` додано в `uk/bankStatements.json`, а в en — лише `_one` / `_other`.
+`src/i18n/parity.test.ts` вимагає однаковий набір ключів → повний web-прогін 1 failed; зачеплені тести виконавця й
+review цей файл не ганяли. **Grep:** `grep -rhoE '"[A-Za-z]+_(few|many)"' apps/web/src/i18n/locales/uk/<ns>.json` і те
+саме для en — множини мусять збігатися. **Фікс:** в en `_few` / `_many` з текстом `_other`. **Severity:** MINOR
+
+### Таб-обгортка розширює guard заради одного табу — §1 (audit 305ee759)
+
+**Сигнал:** «Склад» об'єднала «Документи складу» (`@Roles=OWNER/ADMIN/STOREKEEPER`) + «Залишки» (дозволяє
+RECEPTIONIST) під `['OWNER','ADMIN','STOREKEEPER','RECEPTIONIST']`. RECEPTIONIST проходить guard, але default-таб
+«Документи складу» 403-ить → банер помилки + порожні таблиці. Не витік (backend 403-ить коректно) — broken UX.
+**Фікс:** `canSeeTab = ROLES.includes(employee.role)` дзеркалить `@Roles` кожного табу; приховати недозволені
+(`.filter`) + форсувати `activeTab`. **Grep:** `grep "@Roles" <controller>` для кожного inner-таба. **Severity:** IMPORTANT
+
 ### 2026-11-14 — «Показати видалені» не оновлював кеш брендів після видалення/відновлення — §8 (web-documents)
 
 **Сигнал:** `BrandsTab.load()` писав `cache:brands` лише без видалених (`if (!withDeleted) setCache`),

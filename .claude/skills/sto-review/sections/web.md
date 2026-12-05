@@ -153,6 +153,7 @@ grep -rn "zodResolver(" apps/web/src --include="*.tsx" | grep -v "i18nZodResolve
 
 - [ ] Новий user-facing текст → `t('<ns>:<key>')`, НЕ хардкод-кирилиця (enum → `*Label()`-обгортка з `@/i18n/enumLabel`)
 - [ ] Новий namespace зареєстровано у `i18n/resources.ts` + `config.ts` ns[]; uk/en leaf-key parity (flatten+compare)
+- [ ] Ключ із множиною: uk `_one/_few/_many/_other` → en ті самі суфікси, інакше червоніє `src/i18n/parity.test.ts` (випадок — `journal/web.md` 2026-12-05)
 - [ ] Мігрований рядок: uk-значення BYTE-IDENTICAL до оригіналу (тести асертять; звірити проти `git show <sha>~1`)
 - [ ] Новий validation-key → у `messages.uk` + `messages.en` + `VALIDATION_KEYS` (guard: `validation-i18n-parity.spec`)
 - [ ] Форми: `i18nZodResolver` (не `zodResolver`); recursive tree-walk skip-list не пропускає ім'я поля (`type`/`name`/`root`) — Bug #763
@@ -185,7 +186,7 @@ grep -rnE "useRequireAuth\(\[[^]]*,[^]]*,[^]]*,[^]]*\]" apps/web/src/app --inclu
 ```
 
 - [ ] Захищені сторінки → `useRequireAuth(roles)` або redirect
-- [ ] **Таб-обгортка що РОЗШИРЮЄ `useRequireAuth` guard заради одного табу → кожен інший таб gated за роллю, default-таб форсується на дозволений.** Патерн (audit 305ee759): «Склад» об'єднала «Документи складу» (`@Roles=OWNER/ADMIN/STOREKEEPER`) + «Залишки» (дозволяє RECEPTIONIST) під `['OWNER','ADMIN','STOREKEEPER','RECEPTIONIST']`. Наслідок: RECEPTIONIST проходить guard, але default-таб «Документи складу» 403-ить → банер помилки + порожні таблиці. Не витік (backend 403-ить коректно) — broken UX. Fix: `canSeeTab = ROLES.includes(employee.role)` дзеркалить `@Roles` кожного табу; приховати недозволені (`.filter`) + форсувати `activeTab`. Звірити ролі кожного inner-таба з `@Roles` його endpoints (`grep "@Roles" <controller>`)
+- [ ] **Таб-обгортка, що розширює `useRequireAuth` заради одного табу → кожен таб gated за роллю (`canSeeTab` дзеркалить `@Roles` його endpoints), default-таб — дозволений.** Випадок і фікс — `journal/web.md` «Таб-обгортка розширює guard» (audit 305ee759)
 - [ ] `/setup` має окремий `layout.tsx` без `AuthProvider`/`TopShell`
 - [ ] PUBLIC_ROUTES (`/booking`, `/setup`, `/login`, `/403`) → `publicFetch`, не `apiFetch`
 
