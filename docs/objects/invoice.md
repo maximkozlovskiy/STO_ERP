@@ -309,21 +309,49 @@ cd apps/api && npx vitest run src/modules/invoices/<файл>.spec.ts
 | create from work order; ставка ПДВ з довідника (BR-INV-002)                                                                                                   | `invoices.create-from-work-order.spec.ts`  | 16     |
 | dto and linked docs                                                                                                                                           | `invoices.dto-and-linked-docs.spec.ts`     | 14     |
 | due date                                                                                                                                                      | `invoices.due-date.spec.ts`                | 7      |
-| find by work order                                                                                                                                            | `invoices.find-by-work-order.spec.ts`      | 5      |
+| find by work order; рахунок наряду — лише рахунок замовника, `/all` — усі платники (BR-INV-029)                                                               | `invoices.find-by-work-order.spec.ts`      | 7      |
 | line totals (recalcTotals на бекенді)                                                                                                                         | `invoices.line-totals.spec.ts`             | 19     |
 | список: відбір за датою документа                                                                                                                             | `invoices.list-date-filter.spec.ts`        | 6      |
 | список: відбір за контрагентом, статусами, пошук                                                                                                              | `invoices.list-filters.spec.ts`            | 7      |
 | refresh from work order                                                                                                                                       | `invoices.refresh-from-work-order.spec.ts` | 16     |
 | transition settlements; виставлення без рядків (BR-INV-023)                                                                                                   | `invoices.transition-settlements.spec.ts`  | 23     |
-| рахунок наряду — дзеркало наряду, подія зміни статусу (BR-INV-018, 020, 023, 025, BR-AUT-060)                                                                 | `work-order-invoice-mirror.spec.ts`        | 38     |
+| рахунок наряду — дзеркало наряду, подія зміни статусу (BR-INV-018, 020, 023, 025, BR-AUT-060)                                                                 | `work-order-invoice-mirror.spec.ts`        | 40     |
 | статус від сплаченого: «Прострочено» одразу (BR-INV-025)                                                                                                      | `invoice-paid-status.spec.ts`              | 14     |
 | update: зміна контрагента (org, роль)                                                                                                                         | `invoices.update-counterparty.spec.ts`     | 5      |
 | update: очищені примітки й термін оплати — '' / null → `null` до `prisma.invoice.update`, без ключа — не чіпати; `documentDate` не очищається (TECH-DEBT (а)) | `invoices.update-clear-notes.spec.ts`      | 9      |
 | рядки рахунку з наряду (чиста функція); ставка ПДВ до копійки з нарядом                                                                                       | `invoices.work-order-lines.spec.ts`        | 30     |
 | друкований рахунок: реквізити своєї організації, дата, валюта, 404                                                                                            | `invoices.pdf.spec.ts`                     | 4      |
 | одиниця рядка як у наряді (Bug #868), робота — «год»; порядок рядків (BR-INV-024)                                                                             | `invoices.line-units.spec.ts`              | 9      |
+| рахунок іншому платнику: частки, межі I1/I3, виставлення переносить борг, скасування повертає (BR-INV-029, 030, 031, BR-SETL-017)                             | `invoices.third-party.spec.ts`             | 28     |
 
 Разом: **291** кейс (цифри з `vitest --reporter=json`, не з grep).
+
+Правило → тест для BR-INV-029, BR-INV-030, BR-INV-031 — рахунок наряду іншому платнику (мітки
+`// guards:`):
+
+- api: `invoices.third-party.spec.ts` (28) — фейкова Prisma `memoryTable` виконує `where` і CAS:
+  платник — не замовник і клієнт, наряд у базовій валюті, частка й межі (I1 — Σ рахунків ≤ суми
+  наряду, I3 — сума ≤ несплаченої частки замовника; замовник уже переплатив → 400
+  `customerAlreadyPaid`), чернетки в частку не входять, виставлення — `CHARGE` платнику й
+  `CREDIT_NOTE` замовнику, програний CAS — без проводок, скасування — `CREDIT_NOTE` /
+  `CREDIT_NOTE_CANCEL`, повторне — без нових проводок, з оплатами платника → 400;
+  `invoices.find-by-work-order.spec.ts` (7, з них 2) — рахунок наряду — лише рахунок замовника;
+  `work-order-invoice-mirror.spec.ts` (40, з них 2 — BR-PAY-034) — дзеркало пише сплачене
+  замовником лише в рахунок замовника; `../completion-acts/completion-acts.service.spec.ts` (1 кейс
+  правила) — нічого виставляти (усе виставлено іншим) → 400 `nothingToInvoice`;
+  `../reconciliation/reconciliation.processor.spec.ts` (3 кейси правил) — I1, рівно один `CHARGE`
+  платника, очікуване сплачене окремо для стороннього рахунку й рахунку замовника;
+  `../settlements/settlements.callers.spec.ts` — місця виклику `transferDebtToPayerInTx` і
+  `returnDebtToCustomerInTx` з якорями захисту від повтору.
+- web: `app/(app)/work-orders/[id]/__tests__/InvoiceSection.third-party.test.tsx` (11) — перелік
+  рахунків іншим платникам, позначки «Замовник» / «Інший платник», частки, кнопка неактивна для
+  валютного наряду, «Виставити» й відмова сервера, «Оплатити» за рахунком платника, ролі й лише
+  перегляд; `ThirdPartyInvoiceModal.test.tsx` (6) — у переліку лише клієнти без замовника, сума з
+  комою, порожня — уся частка, межа, відмова сервера у вікні.
+- E2E `apps/web/e2e/work-order-third-party-invoice.spec.ts` (3) — через картку наряду: рахунок
+  страховій на частину → «Виставити» (борг 700 на страховій, у замовника — франшиза) → «Рахунок
+  замовнику» на франшизу → оплата страхової за її рахунком і замовника з шапки → «Оплачено»,
+  баланси обох — нуль.
 
 Правило → тест для BR-INV-028 — друк і «Зберегти як» (мітки `// guards:`; модуль `document-export`, спільний для
 рахунку, замовлення, складського документа й повернення):

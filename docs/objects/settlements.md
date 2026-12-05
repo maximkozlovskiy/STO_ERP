@@ -160,13 +160,22 @@ cd apps/api && npx vitest run src/modules/settlements/<файл>.spec.ts
   прочитаним значенням рахунку: паралельна проводка між читанням і записом може його зсунути, і тоді
   лишається помилка переповнення від БД (500) — звичайне накопичення дає 400.
 - `settlements.callers.spec.ts` — BR-SETL-010: перелік усіх місць виклику `createTransaction` у
-  `apps/api/src` (зараз 17, серед них каса: `cash-desk.service.ts#moveCashWithSettlement` і сторно: `PaymentsService.reverse`, `SupplierPaymentsService.reverse`, `CashDeskService.reverseRefundSettlement`) із механізмом захисту від повтору; нове місце без запису, зникле місце
+  `apps/api/src` (зараз 21, серед них каса: `cash-desk.service.ts#moveCashWithSettlement` і сторно: `PaymentsService.reverse`, `SupplierPaymentsService.reverse`, `CashDeskService.reverseRefundSettlement`) із механізмом захисту від повтору; нове місце без запису, зникле місце
   або зниклий із коду захист (CAS статусу, перевірка наявної проводки) валять тест. Там само для
   кожного місця названо тест гонки в модулі викликача.
 - `settlements.invariants.spec.ts` — BR-SETL-003 (два кейси звіряють `BALANCE_SIGN` і його 1-в-1 відповідність `SETTLEMENT_BALANCE_SIGN` з `@sto/shared`; властивості рахують баланс за `SETTLEMENT_BALANCE_SIGN`).
 - `settlements.reconciliation-act.spec.ts` — BR-SETL-006, 011, 012, 016.
 - `settlements.account-read.spec.ts` — BR-SETL-006, 013.
 - `settlements.access.spec.ts` — BR-SETL-014.
+- BR-SETL-017 (перенесення боргу на іншого платника): `../invoices/invoices.third-party.spec.ts`
+  (4 кейси правила) — виставлення: `CHARGE` платнику і `CREDIT_NOTE` замовнику, програний CAS — без
+  проводок; скасування: `CREDIT_NOTE` / `CREDIT_NOTE_CANCEL`, повторне — без нових;
+  `../work-orders/work-orders.cancel-third-party.spec.ts` — скасування наряду обнуляє баланси обох;
+  `../reconciliation/reconciliation.processor.spec.ts` — рівно один `CHARGE` платника;
+  `settlements.callers.spec.ts` — чотири місця виклику з `invoices/third-party-invoice-debt.ts` з
+  якорями захисту (CAS виставлення у `InvoicesService.transition`; наявний `CREDIT_NOTE` платника).
+  E2E `apps/web/e2e/work-order-third-party-invoice.spec.ts` — баланси страхової й замовника після
+  виставлення і після оплат.
 
 **Чого тут НЕМА.** HTTP-контракту (`*.contract.spec.ts`) немає: DTO, статуси й валідацію покриває лише E2E.
 
