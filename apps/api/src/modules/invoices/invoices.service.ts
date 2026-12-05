@@ -702,6 +702,12 @@ export class InvoicesService {
     }
     const shares = await workOrderPayerSharesInTx(tx, orgId, workOrderId);
     if (!shares) return;
+    // Статус «Чернетка» перевірено до транзакції; виставлення тримає те саме блокування наряду, тож
+    // тут він уже остаточний. Виставлений рахунок отримав би нового платника після проводок на старого.
+    const own = shares.invoices.find(i => i.id === invoiceId);
+    if (!own || own.status !== InvoiceStatus.DRAFT) {
+      throw new BadRequestException(translateError('err.invoice.onlyDraftEditable', getLocale()));
+    }
     const thirdParty = next.payerId !== shares.customerId;
     if (shares.invoices.some(i => i.id !== invoiceId && i.counterpartyId === next.payerId)) {
       throw new BadRequestException(
@@ -832,7 +838,16 @@ export class InvoicesService {
           // без paidAmount у where однаково пройшов би (status той самий), затер paidAmount=amount і
           // створив дзеркальний PAYMENT на застарілий залишок → фантомний кредит клієнта в ledger.
           // Дзеркалить payments.service.ts (CAS payment) і work-order-invoice-mirror.ts.
-          where: { id, orgId, status: inv.status, paidAmount: inv.paidAmount, deletedAt: null },
+          // Сума чернетки — теж у CAS: PATCH / «Оновити з наряду» між читанням і переходом змінили б
+          // суму, а CHARGE (standalone) чи перенесення боргу на платника (BR-INV-031) пішли б на стару.
+          where: {
+            id,
+            orgId,
+            status: inv.status,
+            paidAmount: inv.paidAmount,
+            deletedAt: null,
+            ...(inv.status === InvoiceStatus.DRAFT && { amount: inv.amount }),
+          },
           // Ручний перехід у PAID синхронізує paidAmount=amount (щоб «залишок» був 0). CAS
           // (status+paidAmount у where) проти подвійного PAYMENT / фантомного кредиту при concurrent.
           data:

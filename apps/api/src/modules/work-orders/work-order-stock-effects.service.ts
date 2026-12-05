@@ -337,14 +337,6 @@ export class WorkOrderStockEffectsService {
   }
 
   /**
-   * C2 — реверс writeOffPartsAndCharge при COMPLETED→CANCELLED. Дзеркалить його per-part:
-   * замість WRITEOFF(−q) робимо RETURN(+q) (InventoryService інкрементує StockItem + повертає
-   * у ті самі партії через returnToBatch), замість CHARGE — один CREDIT_NOTE на суму боргу
-   * → баланс документа нетиться до нуля. Резерв НЕ відновлюємо (на COMPLETED його вже знято).
-   * Викликається лише з CANCELLED-гілки transition() під wo.status==='COMPLETED' → single-shot
-   * (in-tx status re-read + термінальний CANCELLED, як double-CHARGE guard).
-   */
-  /**
    * BR-WO-043: скасування наряду спершу повертає замовнику борг, перенесений на інших платників, —
    * для кожного виставленого рахунку іншому платнику: платнику `CREDIT_NOTE`, замовнику
    * `CREDIT_NOTE_CANCEL` (BR-SETL-017). Викликати в транзакції скасування після CAS наряду й до
@@ -380,6 +372,14 @@ export class WorkOrderStockEffectsService {
     }
   }
 
+  /**
+   * C2 — реверс writeOffPartsAndCharge при COMPLETED→CANCELLED. Дзеркалить його per-part:
+   * замість WRITEOFF(−q) робимо RETURN(+q) (InventoryService інкрементує StockItem + повертає
+   * у ті самі партії через returnToBatch), замість CHARGE — один CREDIT_NOTE на суму боргу
+   * → баланс документа нетиться до нуля. Резерв НЕ відновлюємо (на COMPLETED його вже знято).
+   * Викликається лише з CANCELLED-гілки transition() під wo.status==='COMPLETED' → single-shot
+   * (in-tx status re-read + термінальний CANCELLED, як double-CHARGE guard).
+   */
   async returnPartsAndCredit(
     orgId: string,
     wo: ChargedWorkOrder,

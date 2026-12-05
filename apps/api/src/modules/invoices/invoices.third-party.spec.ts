@@ -638,6 +638,43 @@ describe('InvoicesService — борг на платнику рахунку (BR-
     expect(h.createTransaction).not.toHaveBeenCalled();
   });
 
+  // guards: BR-INV-031, BR-SETL-017
+  it('суму чернетки змінили між читанням і виставленням → 400 statusChanged, борг на стару суму не переноситься', async () => {
+    const h = issuedPair();
+    const row = h.invoice.rows.find(r => r.id === 'ins-inv')!;
+    // Паралельний PATCH суми встиг між перевіркою до транзакції і CAS-переходом.
+    vi.mocked(
+      h.prisma.$transaction as (cb: (tx: unknown) => Promise<unknown>) => Promise<unknown>,
+    ).mockImplementationOnce(cb => {
+      row.amount = 900;
+      return cb(h.prisma);
+    });
+
+    await expect(h.service.transition(ORG, 'ins-inv', 'SENT' as never, 'u')).rejects.toThrow(
+      err('err.invoice.statusChanged'),
+    );
+    expect(row.status).toBe('DRAFT');
+    expect(h.createTransaction).not.toHaveBeenCalled();
+  });
+
+  // guards: BR-INV-029, BR-INV-031
+  it('зміна платника чернетки, яку тим часом виставили → 400, платник і проводки лишаються за старим', async () => {
+    const h = issuedPair();
+    const row = h.invoice.rows.find(r => r.id === 'ins-inv')!;
+    // Перевірка до транзакції бачила «Чернетку»; виставлення закомітилось до блокування наряду.
+    vi.mocked(
+      h.prisma.$transaction as (cb: (tx: unknown) => Promise<unknown>) => Promise<unknown>,
+    ).mockImplementationOnce(cb => {
+      row.status = 'SENT';
+      return cb(h.prisma);
+    });
+
+    await expect(h.service.update(ORG, 'ins-inv', { counterpartyId: INS2 })).rejects.toThrow(
+      err('err.invoice.onlyDraftEditable'),
+    );
+    expect(row.counterpartyId).toBe(INS);
+  });
+
   // guards: BR-SETL-010, BR-SETL-017
   it('повернення боргу вдруге (CREDIT_NOTE платника вже є) → нових проводок немає', async () => {
     const h = issuedPair();

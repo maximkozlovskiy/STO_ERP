@@ -337,6 +337,7 @@ export class ReconciliationProcessor extends DeadLetterWorkerHost {
     invoices: ReadonlyArray<{ id: string; payerId: string }>,
   ): Promise<number> {
     if (invoices.length === 0) return 0;
+    const payerIds = [...new Set(invoices.map(i => i.payerId))];
     const [charges, accounts] = await Promise.all([
       this.prisma.settlementTransaction.groupBy({
         by: ['documentId', 'settlementAccountId'],
@@ -349,17 +350,23 @@ export class ReconciliationProcessor extends DeadLetterWorkerHost {
         _count: { id: true },
       }),
       this.prisma.settlementAccount.findMany({
-        where: { orgId, counterpartyId: { in: [...new Set(invoices.map(i => i.payerId))] } },
+        where: { orgId, counterpartyId: { in: payerIds } },
         select: { id: true, counterpartyId: true },
+        // Рахунок на контрагента — один (`counterpartyId @unique`), тож не більше платників пачки.
+        take: payerIds.length,
       }),
     ]);
     const accountOf = new Map(accounts.map(a => [a.counterpartyId, a.id]));
+    // Пачка — до RECON_BATCH_SIZE рахунків: індекс замість перебору всіх груп на кожен рахунок.
+    const chargeCount = new Map<string, number>();
+    for (const c of charges) {
+      const key = `${c.documentId}|${c.settlementAccountId}`;
+      chargeCount.set(key, (chargeCount.get(key) ?? 0) + (c._count?.id ?? 0));
+    }
     let drift = 0;
     for (const inv of invoices) {
       const accountId = accountOf.get(inv.payerId);
-      const count = charges
-        .filter(c => c.documentId === inv.id && c.settlementAccountId === accountId)
-        .reduce((sum, c) => sum + (c._count?.id ?? 0), 0);
+      const count = accountId ? (chargeCount.get(`${inv.id}|${accountId}`) ?? 0) : 0;
       if (count !== 1) {
         drift++;
         this.logger.error(
