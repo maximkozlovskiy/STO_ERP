@@ -55,7 +55,7 @@ import { WorkOrderTotals } from './WorkOrderTotals';
 import { SectionErrorBoundary } from '@/components/ui/SectionErrorBoundary';
 import { CommentsSection } from '@/components/ui/CommentsSection';
 import { WorkOrderAuditSection, useWorkOrderAudit } from './WorkOrderAuditSection';
-import { InvoiceSection, type InvoiceRef } from './InvoiceSection';
+import { InvoiceSection, type InvoiceRef, type WorkOrderInvoices } from './InvoiceSection';
 import { SaveAsServiceButton } from './SaveAsServiceButton';
 import { SERVICE_WRITE_ROLES } from '@/lib/work-order-to-service';
 import {
@@ -289,6 +289,8 @@ export default function WorkOrderCardPage() {
 
   // undefined = not yet loaded; null = loaded but no invoice; InvoiceRef = present.
   const [invoiceRef, setInvoiceRef] = useState<InvoiceRef | null | undefined>(undefined);
+  // Рахунки наряду з платниками й частка замовника (BR-INV-029); null — немає / роль не читає.
+  const [payers, setPayers] = useState<WorkOrderInvoices | null | undefined>(undefined);
 
   const queryClient = useQueryClient();
   const [transitioning, setTransitioning] = useState(false);
@@ -354,7 +356,10 @@ export default function WorkOrderCardPage() {
       canReadInvoice
         ? apiFetch<InvoiceRef | null>(`/invoices/from-work-order/${id}/find`).catch(() => null)
         : Promise.resolve(null),
-    ]).then(([woResult, acts, inspectionData, invoiceData]) => {
+      canReadInvoice
+        ? apiFetch<WorkOrderInvoices>(`/invoices/from-work-order/${id}/all`).catch(() => null)
+        : Promise.resolve(null),
+    ]).then(([woResult, acts, inspectionData, invoiceData, payersData]) => {
       if (!mountedRef.current) return;
       setWoLoading(false);
       if (woResult.kind === 'wo') {
@@ -365,6 +370,7 @@ export default function WorkOrderCardPage() {
       if (acts.items.length > 0) setCompletionAct(acts.items[0]);
       setInspection(inspectionData);
       setInvoiceRef(invoiceData);
+      setPayers(payersData);
     });
   }, [id, t, role]);
 
@@ -502,6 +508,13 @@ export default function WorkOrderCardPage() {
   // BR-WO-037: рахунок створено з «Виконано» — наряд переводиться у «Виставлено», як у картці наряду.
   // Бухгалтер статусу не переводить: йому лише рахунок. Збій переходу — рахунок лишається, наряд
   // «Виконано», перевести можна кнопкою статусу в шапці.
+  // BR-INV-031: рахунок іншому платнику створено / виставлено / оплачено — борг перейшов між
+  // платниками: списки рахунків і баланси в кеші застаріли, наряд і його рахунки — перечитати.
+  const reloadAfterPayerAction = useCallback(() => {
+    invalidateWorkOrderSideEffects(queryClient);
+    load();
+  }, [queryClient, load]);
+
   const handleInvoiceCreated = async (invoiceNumber: string) => {
     if (!wo || wo.status !== 'COMPLETED' || !WO_TRANSITION_ROLES.includes(role)) return;
     // Рахунок уже в стані — шапка показує перехід у «Виставлено»; поки цей перехід у дорозі, кнопки
@@ -741,7 +754,13 @@ export default function WorkOrderCardPage() {
     !isDeleted &&
     WO_PAYABLE_STATUSES.includes(wo.status) &&
     PAYMENT_CREATE_ROLES.includes(employee?.role ?? '');
-  const payRemaining = invoiceRemaining(wo.totalAmount, wo.paidAmount);
+  // BR-PAY-034: частину наряду виставлено іншим платникам — замовник платить лише свою частку
+  // (сума наряду − виставлене іншим), а сплачене ним — без оплат інших платників.
+  const customerSharePay =
+    payers && payers.thirdPartyIssued > 0
+      ? { amount: payers.customerShare, paidAmount: payers.customerPaid }
+      : { amount: wo.totalAmount, paidAmount: wo.paidAmount };
+  const payRemaining = invoiceRemaining(customerSharePay.amount, customerSharePay.paidAmount);
   // Акт: сформувати, підписати, скасувати — ролям, яким це дозволяє сервер (бухгалтер лише читає).
   const canWriteActs = !isDeleted && COMPLETION_ACT_WRITE_ROLES.includes(employee?.role ?? '');
 
@@ -965,8 +984,8 @@ export default function WorkOrderCardPage() {
             kind: 'workOrder',
             id: wo.id,
             counterpartyId: wo.counterpartyId,
-            amount: wo.totalAmount,
-            paidAmount: wo.paidAmount,
+            amount: customerSharePay.amount,
+            paidAmount: customerSharePay.paidAmount,
             currencyCode: wo.currencyCode,
           }}
           title={
@@ -1082,6 +1101,10 @@ export default function WorkOrderCardPage() {
           onChange={setInvoiceRef}
           onCreated={handleInvoiceCreated}
           readOnly={isDeleted}
+          payers={payers}
+          customerId={wo.counterpartyId}
+          foreignCurrency={!isBase}
+          onPayersChanged={reloadAfterPayerAction}
         />
       </SectionErrorBoundary>
 

@@ -245,6 +245,29 @@
       "refresh": "Refresh (overwrite lines)",
       "openExisting": "Open existing"
     },
+    "thirdParty": {
+      "title": "Invoice to another payer",
+      "create": "Invoice another payer…",
+      "createCustomer": "Invoice the customer",
+      "baseCurrencyOnly": "Invoices to another payer are only for work orders in the base currency",
+      "customerBadge": "Customer",
+      "payerBadge": "Other payer",
+      "listTitle": "Invoices to other payers",
+      "paid": "paid {{amount}}",
+      "issue": "Issue",
+      "pay": "Pay",
+      "shares": "Other payers: {{thirdParty}} · Customer (deductible): {{customer}}",
+      "issuedToast": "Invoice No. {{number}} issued",
+      "issueError": "Failed to issue the invoice",
+      "payTitle": "Payment for invoice No. {{number}}",
+      "payer": "Payer",
+      "payerPlaceholder": "Search clients…",
+      "payerRequired": "Choose a payer",
+      "amount": "Amount",
+      "amountOutOfRange": "The amount must be above zero and not exceed {{max}}",
+      "hint": "Customer's unpaid share: {{max}}. Leave empty to use all of it.",
+      "submit": "Create invoice"
+    },
     "baseHelp": {
       "title": "Amount in base currency",
       "blocks": [

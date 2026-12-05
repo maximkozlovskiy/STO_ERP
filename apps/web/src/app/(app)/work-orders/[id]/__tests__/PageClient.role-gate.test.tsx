@@ -289,6 +289,14 @@ describe('сторінка наряду — одна дія «Виставити
         return Promise.resolve(INVOICE);
       if (path === `/work-orders/${WO_ID}/transition`)
         return Promise.resolve({ ...wo, status: 'INVOICED' });
+      // BR-INV-029: рахунки наряду з платниками — без рахунків іншим платникам.
+      if (path === `/invoices/from-work-order/${WO_ID}/all`)
+        return Promise.resolve({
+          items: [],
+          customerShare: 100,
+          customerPaid: 0,
+          thirdPartyIssued: 0,
+        });
       if (path.startsWith('/invoices/from-work-order/')) return Promise.resolve(existing);
       return base(path, init);
     });

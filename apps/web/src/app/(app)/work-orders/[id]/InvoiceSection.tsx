@@ -10,17 +10,21 @@
 // (тобто apiFetch завершився, або null=немає). «Виставити рахунок» — лише в статусах, де сервер
 // рахунок приймає (WO_INVOICE_CREATABLE_STATUSES, разом з «Оплачено», BR-WO-037).
 
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useRouter } from 'next/navigation';
 import {
   INVOICE_STATUS_BADGE,
   INVOICE_STATUS_DESCRIPTIONS,
+  PAYMENT_CREATE_ROLES,
   WO_INVOICEABLE_STATUSES,
   WO_INVOICE_CREATABLE_STATUSES,
   WO_INVOICE_VISIBLE_STATUSES,
   type ApiSchema,
 } from '@sto/shared';
+import { ClientPaymentModal } from '@/components/ui/ClientPaymentModal';
+import { invoiceRemaining } from '@/lib/invoice-payment';
+import { ThirdPartyInvoiceModal } from './ThirdPartyInvoiceModal';
 import { invoiceStatusLabel } from '@/i18n/enumLabel';
 import { apiFetch, apiBlobFetch } from '@/lib/api-client';
 import { Badge } from '@/components/ui/badge';
@@ -52,6 +56,16 @@ export type InvoiceRef = ApiSchema<'InvoiceByWorkOrderResponseDto'>;
 // Number() перед серіалізацією.
 type InvoiceApiShape = Omit<InvoiceRef, 'documentDate'> & { documentDate?: string | null };
 
+/**
+ * Відповідь GET /invoices/from-work-order/:id/all (BR-INV-029): усі активні рахунки наряду з
+ * платниками й частки — замовника (сума наряду − виставлене іншим платникам) і сплачене ним.
+ */
+export type WorkOrderInvoices = ApiSchema<'WorkOrderInvoicesResponseDto'>;
+type WorkOrderInvoiceItem = ApiSchema<'WorkOrderInvoiceItemDto'>;
+
+/** Статуси, у яких рахунок іншому платнику приймає оплату (як рахунок без наряду, BR-PAY-034). */
+const PAYABLE_INVOICE_STATUSES: readonly string[] = ['SENT', 'PARTIALLY_PAID', 'OVERDUE'];
+
 const toInvoiceRef = (inv: InvoiceApiShape): InvoiceRef => ({
   ...inv,
   documentDate: inv.documentDate ?? null,
@@ -76,6 +90,20 @@ interface InvoiceSectionProps {
    * лишаються — рахунок окремий документ.
    */
   readOnly?: boolean;
+  /**
+   * Рахунки наряду з платниками (`/all`, BR-INV-029); undefined — не завантажено або роль не читає.
+   * Є — секція показує рахунки іншим платникам, частки і кнопку «Рахунок іншому платнику…».
+   */
+  payers?: WorkOrderInvoices | null;
+  /** Замовник наряду — його немає серед платників у вікні рахунку іншому платнику. */
+  customerId?: string;
+  /** Валютний наряд: рахунок іншому платнику лише для наряду в базовій валюті (BR-INV-029). */
+  foreignCurrency?: boolean;
+  /**
+   * Рахунок іншому платнику створено / виставлено / оплачено — сторінка перечитує наряд і рахунки
+   * та скидає кеш списків рахунків і балансів.
+   */
+  onPayersChanged?: () => void;
 }
 
 export function InvoiceSection({
@@ -85,6 +113,10 @@ export function InvoiceSection({
   onChange,
   onCreated,
   readOnly = false,
+  payers,
+  customerId,
+  foreignCurrency = false,
+  onPayersChanged,
 }: InvoiceSectionProps) {
   const { t } = useTranslation('workOrders');
   // «Друк рахунку» — лише ролям, яким сервер дозволяє `GET /invoices/:id/pdf`. Гейт тут, а не
@@ -98,6 +130,12 @@ export function InvoiceSection({
   const [creatingInvoice, setCreatingInvoice] = useState(false);
   const [refreshingInvoice, setRefreshingInvoice] = useState(false);
   const [downloadingInvoicePdf, setDownloadingInvoicePdf] = useState(false);
+  const [thirdPartyOpen, setThirdPartyOpen] = useState(false);
+  // Рахунок іншому платнику, що зараз виставляється (кнопка рядка в стані «завантаження»).
+  const [issuingId, setIssuingId] = useState<string | null>(null);
+  const [payInvoice, setPayInvoice] = useState<WorkOrderInvoiceItem | null>(null);
+  const closeThirdParty = useCallback(() => setThirdPartyOpen(false), []);
+  const closePay = useCallback(() => setPayInvoice(null), []);
   // Помилка дії секції, коли тости вимкнено: без цього відмова (вікно друку закрилось, рахунок не
   // створено) минала б без жодного сліду на екрані.
   const [error, setError] = useState('');
@@ -123,6 +161,38 @@ export function InvoiceSection({
   const canCreate =
     !readOnly && canPrint && WO_INVOICE_CREATABLE_STATUSES.includes(workOrderStatus);
   const canRefresh = !readOnly && WO_INVOICEABLE_STATUSES.includes(workOrderStatus);
+  const canPay = !readOnly && PAYMENT_CREATE_ROLES.includes(employee?.role ?? '');
+  const thirdPartyItems = payers?.items.filter(i => i.isThirdParty) ?? [];
+  const hasThirdParty = thirdPartyItems.length > 0;
+  // Несплачена частка замовника — межа суми рахунку іншому платнику (BR-INV-030).
+  const customerUnpaid = payers ? invoiceRemaining(payers.customerShare, payers.customerPaid) : 0;
+  const baseSymbol = baseCurrency?.symbol ?? '₴';
+
+  // Після дії з рахунком іншого платника сторінка перечитує наряд і рахунки та скидає кеш списків
+  // рахунків і балансів (борг переходить між платниками, BR-SETL-017).
+  const afterPayerAction = () => onPayersChanged?.();
+
+  // BR-INV-031: «Виставити» рахунок іншому платнику переносить на нього борг наряду.
+  const issueThirdParty = async (inv: WorkOrderInvoiceItem) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setError('');
+    setIssuingId(inv.id);
+    try {
+      await apiFetch(`/invoices/${inv.id}/transition`, {
+        method: 'POST',
+        body: JSON.stringify({ status: 'SENT' }),
+      });
+      if (features.toastEnabled)
+        toast.success(t('invoice.thirdParty.issuedToast', { number: inv.number }));
+      afterPayerAction();
+    } catch (e: unknown) {
+      reportError(e instanceof Error ? e.message : t('invoice.thirdParty.issueError'));
+    } finally {
+      busyRef.current = false;
+      setIssuingId(null);
+    }
+  };
 
   const createInvoice = async () => {
     if (busyRef.current) return;
@@ -209,17 +279,30 @@ export function InvoiceSection({
     <div className="bg-surface rounded-xl border border-border p-5">
       <div className="flex items-center justify-between mb-3">
         <h2 className="font-semibold text-foreground">{t('invoice.title')}</h2>
-        {!invoiceRef && canCreate && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void createInvoice()}
-            loading={creatingInvoice}
-            disabled={creatingInvoice}
-          >
-            {t('invoice.create')}
-          </Button>
-        )}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          {!invoiceRef && canCreate && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void createInvoice()}
+              loading={creatingInvoice}
+              disabled={creatingInvoice}
+            >
+              {hasThirdParty ? t('invoice.thirdParty.createCustomer') : t('invoice.create')}
+            </Button>
+          )}
+          {canCreate && payers && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setThirdPartyOpen(true)}
+              disabled={foreignCurrency || customerUnpaid <= 0}
+              title={foreignCurrency ? t('invoice.thirdParty.baseCurrencyOnly') : undefined}
+            >
+              {t('invoice.thirdParty.create')}
+            </Button>
+          )}
+        </div>
       </div>
       {error && (
         <p
@@ -234,6 +317,9 @@ export function InvoiceSection({
           <p className="text-sm font-medium text-foreground">
             {t('invoice.number', { number: invoiceRef.number })}
           </p>
+          {hasThirdParty && (
+            <Badge variant="secondary">{t('invoice.thirdParty.customerBadge')}</Badge>
+          )}
           <Badge
             variant={INVOICE_STATUS_BADGE[invoiceRef.status] ?? 'secondary'}
             tooltip={INVOICE_STATUS_DESCRIPTIONS[invoiceRef.status]}
@@ -306,6 +392,109 @@ export function InvoiceSection({
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">{t('invoice.notCreated')}</p>
+      )}
+      {hasThirdParty && payers && (
+        <div
+          className="mt-4 border-t border-border pt-3 space-y-2"
+          data-testid="third-party-invoices"
+        >
+          <h3 className="text-sm font-medium text-foreground">
+            {t('invoice.thirdParty.listTitle')}
+          </h3>
+          <ul className="space-y-2">
+            {thirdPartyItems.map(inv => (
+              <li key={inv.id} className="flex items-center gap-3 flex-wrap text-sm">
+                <span className="font-medium text-foreground">
+                  {t('invoice.number', { number: inv.number })}
+                </span>
+                <span className="text-foreground">{inv.counterpartyName}</span>
+                <Badge variant="outline">{t('invoice.thirdParty.payerBadge')}</Badge>
+                <Badge
+                  variant={INVOICE_STATUS_BADGE[inv.status] ?? 'secondary'}
+                  tooltip={INVOICE_STATUS_DESCRIPTIONS[inv.status]}
+                >
+                  {invoiceStatusLabel(inv.status)}
+                </Badge>
+                <span className="tabular-nums text-foreground">
+                  {fmtMoney(inv.amount)} {baseSymbol}
+                </span>
+                <span className="tabular-nums text-xs text-muted-foreground">
+                  {t('invoice.thirdParty.paid', {
+                    amount: `${fmtMoney(inv.paidAmount)} ${baseSymbol}`,
+                  })}
+                </span>
+                {inv.status === 'DRAFT' && canCreate && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void issueThirdParty(inv)}
+                    loading={issuingId === inv.id}
+                    disabled={issuingId !== null}
+                  >
+                    {t('invoice.thirdParty.issue')}
+                  </Button>
+                )}
+                {PAYABLE_INVOICE_STATUSES.includes(inv.status) && canPay && (
+                  <Button variant="outline" size="sm" onClick={() => setPayInvoice(inv)}>
+                    {t('invoice.thirdParty.pay')}
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void downloadInvoicePdf(inv.id, inv.number)}
+                  disabled={downloadingInvoicePdf}
+                >
+                  {t('invoice.pdf')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {payers.thirdPartyIssued > 0 && (
+            <p className="text-xs text-muted-foreground tabular-nums" data-testid="payer-shares">
+              {t('invoice.thirdParty.shares', {
+                thirdParty: `${fmtMoney(payers.thirdPartyIssued)} ${baseSymbol}`,
+                customer: `${fmtMoney(payers.customerShare)} ${baseSymbol}`,
+              })}
+            </p>
+          )}
+        </div>
+      )}
+      {thirdPartyOpen && customerId && (
+        <ThirdPartyInvoiceModal
+          open={thirdPartyOpen}
+          workOrderId={workOrderId}
+          customerId={customerId}
+          maxAmount={customerUnpaid}
+          currencySymbol={baseSymbol}
+          onClose={closeThirdParty}
+          onCreated={inv => {
+            setThirdPartyOpen(false);
+            if (features.toastEnabled)
+              toast.success(t('invoice.createdToast', { number: inv.number }));
+            afterPayerAction();
+          }}
+        />
+      )}
+      {payInvoice && (
+        <ClientPaymentModal
+          open={!!payInvoice}
+          target={{
+            kind: 'invoice',
+            id: payInvoice.id,
+            counterpartyId: payInvoice.counterpartyId,
+            amount: payInvoice.amount,
+            paidAmount: payInvoice.paidAmount,
+            currencyCode: payInvoice.currencyCode ?? null,
+          }}
+          title={t('invoice.thirdParty.payTitle', { number: payInvoice.number })}
+          onClose={closePay}
+          onPaid={(_amount, formatted) => {
+            setPayInvoice(null);
+            if (features.toastEnabled) toast.success(t('payment.paidToast', { amount: formatted }));
+            afterPayerAction();
+          }}
+        />
       )}
     </div>
   );
