@@ -22,6 +22,7 @@ import type { StockDoc } from '@/hooks/api/useStockDocuments';
 import type { StockItem } from '@/hooks/api/useInventory';
 import type { Counterparty } from '@/hooks/api/useCounterparties';
 import type { WarrantyListItem } from '@/hooks/api/useWarranties';
+import type { Payment } from '@/hooks/api/usePayments';
 import { fmtMoney, fmtDate, fmtDateTime } from '@/lib/format';
 import { workOrderVatSplit } from '@/lib/utils';
 
@@ -151,6 +152,27 @@ export const INVOICE_PANEL_SCHEMA = [
   { key: 'dueDate', label: 'Термін оплати', type: 'date' },
   { key: 'notes', label: 'Нотатки' },
 ] as const satisfies readonly PanelFieldDef<Invoice>[];
+
+/**
+ * Оплата клієнта в реєстрі «Оплати клієнтів» (BR-PAY-036). Сума, джерело, вид, спосіб, чек і
+ * документи — з перевизначеннями сторінки (валюта оплати, назви з довідника, посилання).
+ */
+export const PAYMENT_PANEL_SCHEMA = [
+  { key: 'createdAt', label: 'Дата', type: 'datetime', always: true },
+  { key: 'counterpartyName', label: 'Контрагент' },
+  { key: 'amount', label: 'Сума', type: 'money' },
+  { key: 'settlementKind', label: 'Вид' },
+  { key: 'method', label: 'Спосіб' },
+  { key: 'source', label: 'Джерело' },
+  { key: 'invoiceNumber', label: 'Рахунок' },
+  { key: 'workOrderNumber', label: 'Наряд' },
+  { key: 'fiscalStatus', label: 'Чек ПРРО' },
+  { key: 'bankOperationDate', label: 'Рядок виписки', type: 'date' },
+  { key: 'notes', label: 'Примітка' },
+  { key: 'reversedAt', label: 'Сторновано', type: 'datetime' },
+  { key: 'reversalReason', label: 'Причина сторно' },
+  { key: 'reversedByName', label: 'Хто сторнував' },
+] as const satisfies readonly PanelFieldDef<Payment>[];
 
 export const WORK_ORDER_PANEL_SCHEMA = [
   { key: 'status', label: 'Статус', always: true },

@@ -28,6 +28,7 @@ import ukProfile from './locales/uk/profile.json';
 import ukBookings from './locales/uk/bookings.json';
 import ukErrorPages from './locales/uk/errorPages.json';
 import ukBankStatements from './locales/uk/bankStatements.json';
+import ukPayments from './locales/uk/payments.json';
 import ukPurchaseLists from './locales/uk/purchaseLists.json';
 import ukSupplierApi from './locales/uk/supplierApi.json';
 import ukTasks from './locales/uk/tasks.json';
@@ -60,6 +61,7 @@ import enProfile from './locales/en/profile.json';
 import enBookings from './locales/en/bookings.json';
 import enErrorPages from './locales/en/errorPages.json';
 import enBankStatements from './locales/en/bankStatements.json';
+import enPayments from './locales/en/payments.json';
 import enPurchaseLists from './locales/en/purchaseLists.json';
 import enSupplierApi from './locales/en/supplierApi.json';
 import enTasks from './locales/en/tasks.json';
@@ -94,6 +96,7 @@ export const resources = {
     bookings: ukBookings,
     errorPages: ukErrorPages,
     bankStatements: ukBankStatements,
+    payments: ukPayments,
     purchaseLists: ukPurchaseLists,
     supplierApi: ukSupplierApi,
     tasks: ukTasks,
@@ -127,6 +130,7 @@ export const resources = {
     bookings: enBookings,
     errorPages: enErrorPages,
     bankStatements: enBankStatements,
+    payments: enPayments,
     purchaseLists: enPurchaseLists,
     supplierApi: enSupplierApi,
     tasks: enTasks,

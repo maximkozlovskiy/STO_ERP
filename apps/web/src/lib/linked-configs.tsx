@@ -33,6 +33,7 @@ import type {
 } from '@/components/ui/LinkedDocumentsPanel';
 import i18n from '@/i18n/config';
 import type { LinkedNav } from '@/lib/linked-nav';
+import { PAYMENT_REVERSAL_ROLES, paymentReversalAction } from '@/lib/payment-reversal-action';
 import { SUPPLIER_PAYMENT_STATUS_BADGE, type ApiSchema } from '@sto/shared';
 
 // Вікно сторно відкривається лише дією в «Пов'язаних документах» — окремим чанком, а не в first load
@@ -247,22 +248,22 @@ function reversedPreviewRows(row: LinkedPaymentRow) {
   return row.reversedAt ? [{ label: 'Сторновано', value: fmtDateTime(row.reversedAt) }] : [];
 }
 
-/** Хто сторнує оплату — ті самі ролі, що в маршруту `POST /payments/:id/reverse` і в касі. */
-export const PAYMENT_REVERSAL_ROLES = ['OWNER', 'ADMIN', 'ACCOUNTANT'] as const;
+export { PAYMENT_REVERSAL_ROLES };
 
 /**
- * BR-PAY-024: дія «Сторнувати» для рядка оплати — лише не сторнованої, не касової й не онлайн-оплати
- * QR; касова — підказка «Сторнується в касі» (сторно каси — ще й рядок протилежного напряму). Касову
- * визначає сервер (`inCashDesk`): стара готівкова оплата без `sourceType` теж лежить у касі, і
- * `POST /payments/:id/reverse` її відхиляє. Тексти — `i18n.t` у момент побудови рядка: конфіг не хук,
- * а мова на той момент уже поточна.
+ * BR-PAY-024: дія «Сторнувати» для рядка оплати — за `paymentReversalAction` (та сама функція, що
+ * в реєстрі «Оплати клієнтів»): сторнована й онлайн-оплата QR — без дії; чек у черзі ПРРО — підказка;
+ * касова — підказка «Сторнується в касі» (сторно каси — ще й рядок протилежного напряму; касову
+ * визначає сервер, `inCashDesk`); безготівкова — вікно сторно. Тексти — `i18n.t` у момент побудови
+ * рядка: конфіг не хук, а мова на той момент уже поточна.
  */
 function paymentReversalFields(
   row: LinkedPaymentRow,
 ): Pick<LinkedSectionItem, 'dialogAction' | 'actionHint'> {
-  if (row.reversedAt || row.isOnline) return {};
+  const action = paymentReversalAction(row);
+  if (action === 'none') return {};
   // BR-PAY-029: чек ще в черзі ПРРО — сторно відмовить, поки ПРРО не відповів.
-  if (row.fiscalStatus === 'QUEUED') {
+  if (action === 'fiscalQueued') {
     return {
       actionHint: {
         text: i18n.t('cash:paymentReversal.fiscalQueuedHint'),
@@ -270,7 +271,7 @@ function paymentReversalFields(
       },
     };
   }
-  if (row.inCashDesk || row.sourceType === 'CASH_REGISTER') {
+  if (action === 'cashDesk') {
     return {
       actionHint: {
         text: i18n.t('cash:paymentReversal.cashHint'),
@@ -321,6 +322,7 @@ export function workOrderLinkedConfig(nav: LinkedNav): LinkedEntityConfig {
           secondary: fmtDateTime(row.createdAt),
           badge: row.reversedAt ? REVERSED_PAYMENT_BADGE : undefined,
           ...paymentReversalFields(row),
+          navigate: nav.canOpen('payment') ? () => nav.toPayment(row.id) : undefined,
           preview: {
             title: 'Оплата',
             rows: [
@@ -457,7 +459,8 @@ export function invoiceLinkedConfig(
               ...(row.notes ? [{ label: 'Примітка', value: row.notes }] : []),
             ],
           },
-          // Оплата — рядок без переходу: окремих сторінок оплат немає, готівкові видно в касі.
+          // Оплата відкривається в реєстрі «Оплати клієнтів» (BR-PAY-036).
+          navigate: nav.canOpen('payment') ? () => nav.toPayment(row.id) : undefined,
         }),
       },
       counterpartySection(nav),

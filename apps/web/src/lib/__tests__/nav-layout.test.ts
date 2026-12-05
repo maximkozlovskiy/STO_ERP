@@ -145,27 +145,46 @@ describe('resolveNav — кастомні розділи + перенесенн�
   });
 });
 
-// Пункти «Оплати клієнтів» і «Оплати постачальникам» прибрано з меню, але в збережених
-// розкладках користувачів (localStorage / user-preferences) їхні адреси лишились. Меню
-// будується від master-списку, тож застарілий href не має ні повернути пункт, ні зламати порядок.
+// Пункт «Оплати постачальникам» прибрано з меню, але в збережених розкладках користувачів
+// (localStorage / user-preferences) його адреса лишилась. Меню будується від master-списку, тож
+// застарілий href не має ні повернути пункт, ні зламати порядок. «Оплати клієнтів» повернулись
+// реєстром (BR-PAY-036, рішення власника 2026-12-06) — у розділі «Взаєморозрахунки».
 describe('розкладка з адресами прибраних сторінок', () => {
   const stale = layout({
     hiddenItems: ['/supplier-payments'],
-    itemSection: { '/payments': 'documents', '/supplier-payments': 'custom:gone' },
-    itemOrder: { settlements: ['/supplier-payments', '/payments', '/invoices'] },
+    itemSection: { '/supplier-payments': 'custom:gone' },
+    itemOrder: { settlements: ['/supplier-payments', '/invoices'] },
   });
 
   it('master-меню не містить прибраних пунктів', () => {
     const hrefs = MASTER_NAV_ITEMS.map(i => i.href);
-    expect(hrefs).not.toContain('/payments');
     expect(hrefs).not.toContain('/supplier-payments');
     expect(hrefs).toContain('/cash');
+  });
+
+  // guards: BR-PAY-036
+  it('«Оплати клієнтів» — у «Взаєморозрахунках» для ролей GET /payments, механіку й комірнику — ні', () => {
+    const item = MASTER_NAV_ITEMS.find(i => i.href === '/payments');
+    expect(item?.section).toBe('settlements');
+    expect([...(item?.roles ?? [])].sort()).toEqual([
+      'ACCOUNTANT',
+      'ADMIN',
+      'OWNER',
+      'RECEPTIONIST',
+    ]);
+    const hrefsFor = (role: string) =>
+      resolveNav(MASTER_NAV_ITEMS, EMPTY_NAV_LAYOUT, role).flatMap(s => s.items.map(i => i.href));
+    expect(hrefsFor('RECEPTIONIST')).toContain('/payments');
+    expect(hrefsFor('MECHANIC')).not.toContain('/payments');
+    expect(hrefsFor('STOREKEEPER')).not.toContain('/payments');
+    // «Відкрити в касі» з реєстру не перевіряє роль: кожна роль реєстру відкриває касу.
+    const cash = MASTER_NAV_ITEMS.find(i => i.href === '/cash');
+    for (const role of item?.roles ?? []) expect(cash?.roles).toContain(role);
   });
 
   it.each([false, true])("includeHidden=%s: прибрані адреси не з'являються в меню", inc => {
     const res = resolveNav(MASTER_NAV_ITEMS, stale, 'OWNER', inc);
     const hrefs = res.flatMap(s => [...s.items, ...s.hiddenItems].map(i => i.href));
-    expect(hrefs).not.toContain('/payments');
     expect(hrefs).not.toContain('/supplier-payments');
   });
 

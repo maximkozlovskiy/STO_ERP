@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   DoorOpen,
@@ -83,6 +83,18 @@ const rowDomId = (operationId: string) => `cash-op-${operationId}`;
 
 /** Скільки підсвічувати рядок, до якого перейшли з позначки сторно. */
 const JUMP_HIGHLIGHT_MS = 2000;
+/** Перехід із реєстру «Оплати клієнтів»: людина ще шукає рядок очима — підсвітка довша. */
+const ARRIVAL_HIGHLIGHT_MS = 6000;
+
+/**
+ * Рядок каси, до якого перейшли з іншої сторінки (`/cash?register=&op=&date=`, «Відкрити в касі» в
+ * реєстрі оплат, BR-PAY-036): каса, київський день рядка (історія фільтрується за днем) і рядок.
+ */
+export interface CashJumpTarget {
+  registerId: string;
+  operationId: string;
+  day: string;
+}
 
 interface Props {
   /**
@@ -92,9 +104,15 @@ interface Props {
   canOperate?: boolean;
   /** Приймальня: лише внесення з приводами `RECEPTIONIST_CASH_REASONS`, без видачі й статей. */
   receptionist?: boolean;
+  /** Перейти до рядка: вибрати касу, день і підсвітити рядок, щойно історія завантажиться. */
+  jump?: CashJumpTarget | null;
 }
 
-export default function CashOperationsTab({ canOperate = false, receptionist = false }: Props) {
+export default function CashOperationsTab({
+  canOperate = false,
+  receptionist = false,
+  jump = null,
+}: Props) {
   const { t } = useTranslation('cash');
   const {
     data: registers,
@@ -102,15 +120,16 @@ export default function CashOperationsTab({ canOperate = false, receptionist = f
     error: regError,
     refetch: refetchRegisters,
   } = useCashRegisters();
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(() => jump?.registerId ?? '');
   const selected = useMemo(
     () => registers?.find(r => r.id === selectedId) ?? null,
     [registers, selectedId],
   );
 
-  // Автовибір першої каси.
+  // Автовибір першої каси; каса з переходу, якої вже немає в списку, — теж перша.
   useEffect(() => {
-    if (!selectedId && registers?.length) setSelectedId(registers[0].id);
+    if (!registers?.length) return;
+    if (!selectedId || !registers.some(r => r.id === selectedId)) setSelectedId(registers[0].id);
   }, [registers, selectedId]);
 
   // Мультивалюта: символ валюти каси + чи показувати колонку «У базовій» (лише для НЕ-базової каси).
@@ -137,8 +156,8 @@ export default function CashOperationsTab({ canOperate = false, receptionist = f
   // всю історію каси.
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search);
-  const [dateFrom, setDateFrom] = useState(() => kyivToday());
-  const [dateTo, setDateTo] = useState(() => kyivToday());
+  const [dateFrom, setDateFrom] = useState(() => jump?.day ?? kyivToday());
+  const [dateTo, setDateTo] = useState(() => jump?.day ?? kyivToday());
   const opsFilter = {
     q: debouncedSearch.trim() || undefined,
     dateFrom: dateFrom || undefined,
@@ -189,18 +208,27 @@ export default function CashOperationsTab({ canOperate = false, receptionist = f
   const closeReverse = useCallback(() => setReverseOpen(false), []);
 
   // Перехід між оригіналом і його сторно: прокрутити до рядка й коротко підсвітити.
-  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [highlight, setHighlight] = useState<{ id: string; ms: number } | null>(null);
+  const highlightId = highlight?.id ?? null;
   useEffect(() => {
-    if (!highlightId) return;
-    const timer = setTimeout(() => setHighlightId(null), JUMP_HIGHLIGHT_MS);
+    if (!highlight) return;
+    const timer = setTimeout(() => setHighlight(null), highlight.ms);
     return () => clearTimeout(timer);
-  }, [highlightId]);
-  const jumpTo = (id: string) => {
+  }, [highlight]);
+  const jumpTo = useCallback((id: string, ms: number = JUMP_HIGHLIGHT_MS) => {
     document
       .getElementById(rowDomId(id))
       ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-    setHighlightId(id);
-  };
+    setHighlight({ id, ms });
+  }, []);
+  // Перехід з іншої сторінки: рядок підсвічується один раз, коли він уже в завантаженій історії.
+  const pendingJumpRef = useRef(jump?.operationId ?? null);
+  useEffect(() => {
+    const target = pendingJumpRef.current;
+    if (!target || !operations?.some(o => o.id === target)) return;
+    pendingJumpRef.current = null;
+    jumpTo(target, ARRIVAL_HIGHLIGHT_MS);
+  }, [operations, jumpTo]);
   const opsById = useMemo(
     () => new Map((operations ?? []).map(o => [o.id, o] as const)),
     [operations],

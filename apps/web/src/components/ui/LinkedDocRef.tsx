@@ -8,6 +8,7 @@ const OPEN: Record<LinkedDocKind, (nav: LinkedNav, id: string) => void> = {
   workOrder: (nav, id) => nav.toWorkOrder(id),
   counterparty: (nav, id) => nav.toCounterparty(id),
   invoice: (nav, id) => nav.toInvoice(id),
+  payment: (nav, id) => nav.toPayment(id),
   purchaseOrder: (nav, id) => nav.toPurchaseOrder(id),
   stockDocument: (nav, id) => nav.toStockDocument(id),
   supplierReturn: (nav, id) => nav.toSupplierReturn(id),

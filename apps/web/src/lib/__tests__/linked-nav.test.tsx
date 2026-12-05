@@ -42,15 +42,18 @@ describe('useLinkedNav — URL-контракт deep-link навігації', (
     expect(push).toHaveBeenNthCalledWith(2, `/counterparties/${ID}`);
   });
 
-  // Сторінок оплат немає: перехід до оплати вів би на адресу-перенаправлення, а не на документ.
-  it('переходу до оплати постачальнику немає — жоден метод не веде на сторінки оплат', () => {
+  // Сторінки оплат постачальникам немає: перехід вів би на адресу-перенаправлення. Оплату клієнта
+  // відкриває лише `toPayment` — реєстр «Оплати клієнтів» з `?open=` (BR-PAY-036), не `/payments/<id>`.
+  it('переходу до оплати постачальнику немає — жоден метод не веде на стару адресу оплат', () => {
     const { result } = renderHook(() => useLinkedNav());
     expect(Object.keys(result.current)).not.toContain('toSupplierPayment');
     for (const [name, go] of Object.entries(result.current)) {
       if (name.startsWith('to') && name !== 'toCalendarDay') (go as (id: string) => void)(ID);
     }
     const targets = push.mock.calls.map(c => String(c[0]));
-    expect(targets.filter(u => /^\/(supplier-)?payments(\/|\?|$)/.test(u))).toEqual([]);
+    expect(targets.filter(u => /^\/supplier-payments(\/|\?|$)/.test(u))).toEqual([]);
+    expect(targets.filter(u => /^\/payments(\/|$)/.test(u))).toEqual([]);
+    expect(targets.filter(u => u.startsWith('/payments?'))).toEqual([`/payments?open=${ID}`]);
   });
 
   it('modal-списки через ?open= : invoice / purchase-order / stock-document', () => {
@@ -76,6 +79,13 @@ describe('useLinkedNav — URL-контракт deep-link навігації', (
     const { result } = renderHook(() => useLinkedNav());
     result.current.toWarranty(ID);
     expect(push).toHaveBeenCalledWith(`/work-orders?tab=warranties&open=${ID}`);
+  });
+
+  // guards: BR-PAY-036
+  it('оплата → реєстр «Оплати клієнтів», `open=` вибирає її в бічній панелі', () => {
+    const { result } = renderHook(() => useLinkedNav());
+    result.current.toPayment(ID);
+    expect(push).toHaveBeenCalledWith(`/payments?open=${ID}`);
   });
 
   it('список купівлі → вкладка «Управління купівлями», вид «Списки», картка списку', () => {

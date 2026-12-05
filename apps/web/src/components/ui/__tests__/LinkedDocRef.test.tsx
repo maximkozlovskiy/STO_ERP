@@ -19,6 +19,7 @@ const nav = vi.hoisted(() => ({
   toPurchaseList: vi.fn(),
   toCalendarDay: vi.fn(),
   toWarranty: vi.fn(),
+  toPayment: vi.fn(),
   canOpen: (kind: string) => nav.allowed.has(kind),
 }));
 vi.mock('@/lib/linked-nav', () => ({ useLinkedNav: () => nav }));
@@ -35,6 +36,7 @@ const METHOD: Record<LinkedDocKind, keyof typeof nav> = {
   purchaseList: 'toPurchaseList',
   calendarDay: 'toCalendarDay',
   warranty: 'toWarranty',
+  payment: 'toPayment',
 };
 
 describe('LinkedDocRef', () => {

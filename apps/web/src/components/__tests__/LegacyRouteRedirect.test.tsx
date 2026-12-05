@@ -1,6 +1,5 @@
 // Старі адреси прибраних сторінок оплат ведуть на нові місця (рішення власника 2026-10-14):
-//   /payments                → /cash
-//   /payments/<id>           → /cash   (старі посилання на картку оплати клієнта)
+//   /payments/<id>           → /payments?open=<id>   (реєстр «Оплати клієнтів», BR-PAY-036)
 //   /supplier-payments       → /purchase-orders?tab=schedule
 //   /supplier-payments/<id>  → /purchase-orders?tab=schedule
 //
@@ -17,10 +16,10 @@ import { vi, it, expect, describe, beforeEach } from 'vitest';
 const replace = vi.fn();
 const push = vi.fn();
 const router = { replace, push };
-vi.mock('next/navigation', () => ({ useRouter: () => router }));
+const params: { id?: string } = { id: '_' };
+vi.mock('next/navigation', () => ({ useRouter: () => router, useParams: () => params }));
 
 import { LegacyRouteRedirect } from '../LegacyRouteRedirect';
-import PaymentsLegacyPage from '@/app/(app)/payments/page';
 import PaymentLegacyCardPage, {
   generateStaticParams as paymentCardStaticParams,
 } from '@/app/(app)/payments/[id]/page';
@@ -33,11 +32,20 @@ describe('перенаправлення зі старих адрес оплат
   beforeEach(() => {
     replace.mockReset();
     push.mockReset();
+    params.id = '_';
+  });
+
+  // guards: BR-PAY-036
+  it('/payments/<uuid> → реєстр «Оплати клієнтів», відібраний до цієї оплати', () => {
+    params.id = '0b7c2a54-4d3e-4c2b-9f1a-2a4e6b8c0d11';
+    const { container } = render(<PaymentLegacyCardPage />);
+    expect(replace).toHaveBeenCalledWith('/payments?open=0b7c2a54-4d3e-4c2b-9f1a-2a4e6b8c0d11');
+    expect(push).not.toHaveBeenCalled();
+    expect(container).toBeEmptyDOMElement();
   });
 
   it.each([
-    ['/payments', PaymentsLegacyPage, '/cash'],
-    ['/payments/<id>', PaymentLegacyCardPage, '/cash'],
+    ['/payments/<не uuid>', PaymentLegacyCardPage, '/payments'],
     ['/supplier-payments', SupplierPaymentsLegacyPage, '/purchase-orders?tab=schedule'],
     ['/supplier-payments/<id>', SupplierPaymentLegacyCardPage, '/purchase-orders?tab=schedule'],
   ] as const)('%s → %s', (_from, Page, target) => {

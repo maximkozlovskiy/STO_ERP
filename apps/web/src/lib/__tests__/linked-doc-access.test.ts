@@ -56,6 +56,7 @@ const TARGET_GUARDS: Record<LinkedDocKind, Array<[file: string, fn?: string]>> =
   ],
   // Вкладку «Гарантії» сторінка нарядів звужує `canViewWarranties` — див. окремий кейс нижче.
   warranty: [['work-orders/page.tsx']],
+  payment: [['payments/page.tsx']],
 };
 
 describe('canOpen — вид документа × роль (техборг §15 п. 4)', () => {
@@ -75,6 +76,8 @@ describe('canOpen — вид документа × роль (техборг §15
       // «Управління купівлями» (BR-PL-015) — без бухгалтера.
       purchaseList: ['OWNER', 'ADMIN', 'RECEPTIONIST', 'STOREKEEPER'],
       warranty: ['OWNER', 'ADMIN', 'RECEPTIONIST', 'ACCOUNTANT'],
+      // Реєстр «Оплати клієнтів» — ролі `GET /payments` (BR-PAY-036).
+      payment: ['OWNER', 'ADMIN', 'RECEPTIONIST', 'ACCOUNTANT'],
     });
   });
 

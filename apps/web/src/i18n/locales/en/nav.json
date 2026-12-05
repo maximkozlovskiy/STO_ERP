@@ -12,6 +12,7 @@
   "purchaseOrders": "Purchases",
   "stockDocuments": "Inventory",
   "invoices": "Customer invoices",
+  "payments": "Customer payments",
   "bankStatements": "Bank payments",
   "cash": "Cash register",
   "bookings": "Online booking",

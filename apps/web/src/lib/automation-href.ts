@@ -26,10 +26,10 @@ export function automationDocumentHref(
         return { list: '/stock-documents', href: `/stock-documents?open=${enc}` };
       case 'TASK':
         return { list: '/tasks', href: `/tasks?open=${enc}` };
-      // Окремої картки оплати немає: оплата клієнта — у касі, оплата постачальнику — у графіку
-      // оплат «Купівлі» (старі адреси `/payments/:id`, `/supplier-payments/:id` ведуть туди ж).
+      // Оплата клієнта — у реєстрі «Оплати клієнтів» з бічною панеллю (BR-PAY-036); оплата
+      // постачальнику — у графіку оплат «Купівлі» (стара адреса `/supplier-payments/:id` туди ж).
       case 'PAYMENT':
-        return { list: '/cash', href: '/cash' };
+        return { list: '/payments', href: `/payments?open=${enc}` };
       case 'SUPPLIER_PAYMENT':
         return { list: '/purchase-orders', href: '/purchase-orders?tab=schedule' };
       case 'BOOKING':

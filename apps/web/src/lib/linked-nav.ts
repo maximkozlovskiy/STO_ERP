@@ -28,6 +28,8 @@ export interface LinkedNav {
   toCalendarDay: (startAtIso: string) => void;
   /** Гарантія — у вкладці «Гарантії» нарядів, відкрита в бічній панелі (BR-WAR-005). */
   toWarranty: (id: string) => void;
+  /** Оплата клієнта — у реєстрі «Оплати клієнтів», вибрана в бічній панелі (BR-PAY-036). */
+  toPayment: (id: string) => void;
   /**
    * Чи відкриє поточна роль документ цього виду (`canOpen` з `lib/nav`). Без доступу перехід не
    * пропонують: номер — текст (`<LinkedDocRef>`), рядок «Пов'язаних документів» — без `navigate`.
@@ -90,6 +92,7 @@ export function useLinkedNav(): LinkedNav {
       toPurchaseList: id => router.push(`/purchase-orders?tab=procurement&view=lists&list=${id}`),
       // Вкладка «Гарантії» сторінки нарядів; `open=` відкриває гарантію в бічній панелі.
       toWarranty: id => router.push(`/work-orders?tab=warranties&open=${id}`),
+      toPayment: id => router.push(`/payments?open=${id}`),
       // Календар читає день із ?date=YYYY-MM-DD (київський день запису, не UTC).
       toCalendarDay: startAtIso => {
         const day = isoToKyivLocalDateTime(startAtIso).slice(0, 10);

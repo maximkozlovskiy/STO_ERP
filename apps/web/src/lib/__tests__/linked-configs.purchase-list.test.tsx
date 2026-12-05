@@ -24,6 +24,7 @@ function makeNav(role = 'OWNER') {
     toPurchaseList: vi.fn(),
     toCalendarDay: vi.fn(),
     toWarranty: vi.fn(),
+    toPayment: vi.fn(),
   } satisfies LinkedNav;
 }
 

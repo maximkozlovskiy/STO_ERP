@@ -25,6 +25,7 @@ function makeNav(role = 'OWNER'): LinkedNav & Record<string, ReturnType<typeof v
     toPurchaseList: vi.fn(),
     toCalendarDay: vi.fn(),
     toWarranty: vi.fn(),
+    toPayment: vi.fn(),
   } as LinkedNav & Record<string, ReturnType<typeof vi.fn>>;
 }
 
@@ -71,14 +72,24 @@ describe('linked-configs — behaviour parity of parametrized builders', () => {
     claimedAt: null,
   };
 
-  it('work-order → оплата лишається без переходу (власної сторінки немає)', () => {
-    const payment = section(workOrderLinkedConfig(makeNav()), 'payments').mapRow({
+  // guards: BR-PAY-036
+  it('work-order → оплата відкривається в реєстрі «Оплати клієнтів»; механіку — без переходу', () => {
+    const nav = makeNav();
+    const payment = section(workOrderLinkedConfig(nav), 'payments').mapRow({
       id: 'p1',
       amount: 100,
       method: 'CASH',
       createdAt: '2026-06-10T10:00:00.000Z',
     } as never);
-    expect(payment.navigate).toBeUndefined();
+    payment.navigate?.();
+    expect(nav.toPayment).toHaveBeenCalledWith('p1');
+    const mechanic = section(workOrderLinkedConfig(makeNav('MECHANIC')), 'payments').mapRow({
+      id: 'p1',
+      amount: 100,
+      method: 'CASH',
+      createdAt: '2026-06-10T10:00:00.000Z',
+    } as never);
+    expect(mechanic.navigate).toBeUndefined();
   });
 
   // guards: BR-WAR-005
@@ -314,15 +325,18 @@ describe('linked-configs — behaviour parity of parametrized builders', () => {
       expect(base.primary).toMatch(/₴$/);
     });
 
-    it('оплата клієнта в рахунку — теж рядок без переходу', () => {
-      const mapped = section(invoiceLinkedConfig(makeNav()), 'payments').mapRow({
+    // guards: BR-PAY-036
+    it('оплата клієнта в рахунку — перехід у реєстр «Оплати клієнтів»', () => {
+      const nav = makeNav();
+      const mapped = section(invoiceLinkedConfig(nav), 'payments').mapRow({
         id: 'p1',
         amount: 800,
         method: 'CASH',
         createdAt: '2026-10-14T09:00:00.000Z',
         notes: null,
       });
-      expect(mapped.navigate).toBeUndefined();
+      mapped.navigate?.();
+      expect(nav.toPayment).toHaveBeenCalledWith('p1');
     });
 
     const failedRow = {

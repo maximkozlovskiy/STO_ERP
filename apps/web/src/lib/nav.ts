@@ -31,6 +31,7 @@ import {
   BookMarked,
   ClipboardList,
   Banknote,
+  HandCoins,
   Landmark,
   ListTodo,
   Workflow,
@@ -157,6 +158,16 @@ export const MASTER_NAV_ITEMS: NavItem[] = [
     labelKey: 'invoices',
     label: 'Рахунки клієнтам',
     icon: Receipt,
+    section: 'settlements',
+    roles: ['OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST'],
+  },
+  // Реєстр усіх оплат клієнтів — каса, банк, термінал, QR, онлайн (BR-PAY-036, рішення власника
+  // 2026-12-06). Ролі — як у `GET /payments`.
+  {
+    href: '/payments',
+    labelKey: 'payments',
+    label: 'Оплати клієнтів',
+    icon: HandCoins,
     section: 'settlements',
     roles: ['OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST'],
   },
@@ -331,7 +342,8 @@ export type LinkedDocKind =
   | 'supplierReturn'
   | 'purchaseList'
   | 'calendarDay'
-  | 'warranty';
+  | 'warranty'
+  | 'payment';
 
 /**
  * Вид документа → сторінка, на яку веде перехід (її ролі — `roles` пункту меню, звірені з guard-ом
@@ -356,6 +368,8 @@ export const LINKED_DOC_ACCESS: Readonly<
   purchaseList: { route: '/purchase-orders', roles: PROCUREMENT_READ_ROLES },
   // Вкладка «Гарантії» нарядів (BR-WAR-005); механік відкриває наряди, але не гарантії.
   warranty: { route: '/work-orders', roles: WARRANTY_VIEW_ROLES },
+  // Оплата клієнта — у реєстрі «Оплати клієнтів» з бічною панеллю (BR-PAY-036).
+  payment: { route: '/payments' },
 };
 
 /**

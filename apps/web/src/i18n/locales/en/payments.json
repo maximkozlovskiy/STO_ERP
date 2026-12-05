@@ -1,0 +1,76 @@
+{
+  "title": "Customer payments",
+  "subtitle": "All customer payments: cash desk, bank, terminal, QR and online. Payments are taken on an invoice, a work order, at the cash desk or from a bank statement.",
+  "columns": {
+    "date": "Date",
+    "counterparty": "Counterparty",
+    "document": "Document",
+    "method": "Method",
+    "source": "Source",
+    "kind": "Kind",
+    "amount": "Amount",
+    "receipt": "Fiscal receipt",
+    "state": "State",
+    "bankRow": "Statement"
+  },
+  "filters": {
+    "searchPlaceholder": "Document number, counterparty, note…",
+    "source": "Source",
+    "allSources": "All sources",
+    "cashRegister": "Cash register",
+    "allCashRegisters": "All cash registers",
+    "bankAccount": "Account",
+    "allBankAccounts": "All accounts",
+    "method": "Method",
+    "allMethods": "All methods",
+    "state": "State",
+    "allStates": "All",
+    "active": "Active",
+    "reversed": "Reversed",
+    "receipt": "Receipt",
+    "allReceipts": "All receipts",
+    "noReceipt": "No receipt",
+    "bank": "Statement",
+    "allBank": "All",
+    "fromBank": "From statement",
+    "notFromBank": "Not from statement"
+  },
+  "source": {
+    "CASH_REGISTER": "Cash desk",
+    "BANK_ACCOUNT": "Bank",
+    "ONLINE": "Online",
+    "NONE": "No destination",
+    "withName": "{{type}}: {{name}}"
+  },
+  "kind": {
+    "PAYMENT": "Payment",
+    "PREPAYMENT": "Prepayment",
+    "REFUND": "Refund"
+  },
+  "document": {
+    "invoice": "Invoice {{number}}",
+    "workOrder": "Work order {{number}}"
+  },
+  "state": {
+    "reversed": "Reversed",
+    "reversedTitle": "Reversed {{date}}: {{reason}}",
+    "active": "Active"
+  },
+  "panel": {
+    "tabInfo": "Payment",
+    "sectionActions": "Actions",
+    "title": "Payment of {{date}}"
+  },
+  "actions": {
+    "openInCash": "Open in cash desk",
+    "cashNoRow": "No cash desk row found — reversal only at the cash desk"
+  },
+  "deepLink": {
+    "shown": "One payment shown from a link.",
+    "showAll": "Show all payments",
+    "notFound": "The linked payment was not found."
+  },
+  "empty": {
+    "notFound": "No payments found"
+  }
+}

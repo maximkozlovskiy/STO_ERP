@@ -45,6 +45,14 @@ describe('посилання на документ з дзвіночка й жу
     );
   });
 
+  // guards: BR-PAY-036
+  it('оплата клієнта — реєстр «Оплати клієнтів» з цією оплатою (TECH-DEBT №79), механіку — без посилання', () => {
+    for (const role of ['OWNER', 'ADMIN', 'ACCOUNTANT', 'RECEPTIONIST'])
+      expect(automationDocumentHref('PAYMENT', ID, role)).toBe(`/payments?open=${ID}`);
+    expect(automationDocumentHref('PAYMENT', ID, 'MECHANIC')).toBeNull();
+    expect(automationDocumentHref('PAYMENT', ID, 'STOREKEEPER')).toBeNull();
+  });
+
   // guards: BR-AUT-021
   it('роль без доступу до сторінки документа — посилання немає (лише текст)', () => {
     expect(automationDocumentHref('INVOICE', ID, 'MECHANIC')).toBeNull();

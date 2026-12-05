@@ -1,0 +1,76 @@
+{
+  "title": "Оплати клієнтів",
+  "subtitle": "Усі оплати клієнтів: каса, банк, термінал, QR і онлайн. Оплату вносять у рахунку, наряді, касі чи випискою.",
+  "columns": {
+    "date": "Дата",
+    "counterparty": "Контрагент",
+    "document": "Документ",
+    "method": "Спосіб",
+    "source": "Джерело",
+    "kind": "Вид",
+    "amount": "Сума",
+    "receipt": "Чек ПРРО",
+    "state": "Стан",
+    "bankRow": "Виписка"
+  },
+  "filters": {
+    "searchPlaceholder": "Номер документа, контрагент, примітка…",
+    "source": "Джерело",
+    "allSources": "Усі джерела",
+    "cashRegister": "Каса",
+    "allCashRegisters": "Усі каси",
+    "bankAccount": "Рахунок",
+    "allBankAccounts": "Усі рахунки",
+    "method": "Спосіб",
+    "allMethods": "Усі способи",
+    "state": "Стан",
+    "allStates": "Усі",
+    "active": "Чинні",
+    "reversed": "Сторновані",
+    "receipt": "Чек",
+    "allReceipts": "Усі чеки",
+    "noReceipt": "Без чека",
+    "bank": "Виписка",
+    "allBank": "Усі",
+    "fromBank": "З виписки",
+    "notFromBank": "Не з виписки"
+  },
+  "source": {
+    "CASH_REGISTER": "Каса",
+    "BANK_ACCOUNT": "Банк",
+    "ONLINE": "Онлайн",
+    "NONE": "Без призначення",
+    "withName": "{{type}}: {{name}}"
+  },
+  "kind": {
+    "PAYMENT": "Оплата",
+    "PREPAYMENT": "Аванс",
+    "REFUND": "Повернення"
+  },
+  "document": {
+    "invoice": "Рахунок {{number}}",
+    "workOrder": "Наряд {{number}}"
+  },
+  "state": {
+    "reversed": "Сторновано",
+    "reversedTitle": "Сторновано {{date}}: {{reason}}",
+    "active": "Чинна"
+  },
+  "panel": {
+    "tabInfo": "Оплата",
+    "sectionActions": "Дії",
+    "title": "Оплата від {{date}}"
+  },
+  "actions": {
+    "openInCash": "Відкрити в касі",
+    "cashNoRow": "Рядка каси не знайдено — сторно лише в касі"
+  },
+  "deepLink": {
+    "shown": "Показано одну оплату за посиланням.",
+    "showAll": "Показати всі оплати",
+    "notFound": "Оплату за посиланням не знайдено."
+  },
+  "empty": {
+    "notFound": "Оплат не знайдено"
+  }
+}

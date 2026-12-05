@@ -40,6 +40,17 @@ function CashPageShell() {
   const requestedTab = (searchParams.get('tab') ?? 'operations') as CashTab;
   const allowed = visibleTabs.some(t => t.key === requestedTab);
   const tab = allowed ? requestedTab : (visibleTabs[0]?.key ?? 'operations');
+  // «Відкрити в касі» з реєстру оплат (BR-PAY-036): каса, день і рядок для підсвітки.
+  const jumpRegister = searchParams.get('register');
+  const jumpOp = searchParams.get('op');
+  const jumpDay = searchParams.get('date');
+  const jump = useMemo(
+    () =>
+      jumpRegister && jumpOp && jumpDay && /^\d{4}-\d{2}-\d{2}$/.test(jumpDay)
+        ? { registerId: jumpRegister, operationId: jumpOp, day: jumpDay }
+        : null,
+    [jumpRegister, jumpOp, jumpDay],
+  );
   const setTab = (t: CashTab) =>
     router.replace(t === 'operations' ? '/cash' : `/cash?tab=${t}`, { scroll: false });
 
@@ -83,6 +94,7 @@ function CashPageShell() {
         <CashOperationsTab
           canOperate={['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role)}
           receptionist={role === 'RECEPTIONIST'}
+          jump={jump}
         />
       )}
       {tab === 'registers' && <CashRegistersTab canManage={['OWNER', 'ADMIN'].includes(role)} />}
