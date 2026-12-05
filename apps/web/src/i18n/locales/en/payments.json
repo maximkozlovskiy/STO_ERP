@@ -63,7 +63,7 @@
   },
   "actions": {
     "openInCash": "Open in cash desk",
-    "cashNoRow": "No cash desk row found — reversal only at the cash desk"
+    "cashNoRow": "No cash desk row found or the cash desk was deleted — reversal only at the cash desk"
   },
   "deepLink": {
     "shown": "One payment shown from a link.",

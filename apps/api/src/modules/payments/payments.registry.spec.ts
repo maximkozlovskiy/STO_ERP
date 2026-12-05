@@ -273,6 +273,7 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
         documentType: 'Payment',
         documentId: s.cash.id,
         reversalOfId: 'op-primary',
+        cashRegister: { deletedAt: null },
       },
       {
         id: 'op-primary',
@@ -281,6 +282,7 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
         documentType: 'Payment',
         documentId: s.cash.id,
         reversalOfId: null,
+        cashRegister: { deletedAt: null },
       },
     );
     const { items } = await service.findAll(ORG, { limit: 200 });
@@ -303,6 +305,26 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
   });
 
   // guards: BR-PAY-036
+  it('рядок каси у видаленій касі — без переходу (сторінка «Каса» видаленої каси не показує)', async () => {
+    const s = seedSources();
+    cashOps.push({
+      id: 'op-in-deleted',
+      cashRegisterId: REG,
+      orgId: ORG,
+      documentType: 'Payment',
+      documentId: s.cash.id,
+      reversalOfId: null,
+      cashRegister: { deletedAt: new Date('2026-12-05T10:00:00.000Z') },
+    });
+    const { items } = await service.findAll(ORG, { limit: 200 });
+    expect(items.find(i => i.id === s.cash.id)).toMatchObject({
+      inCashDesk: true,
+      cashOperationId: null,
+      cashOperationRegisterId: null,
+    });
+  });
+
+  // guards: BR-PAY-036
   it('стара оплата без призначення, але з рядком каси — inCashDesk і її рядок каси', async () => {
     const legacy = payment();
     payments.push(legacy);
@@ -313,6 +335,7 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
       documentType: 'Payment',
       documentId: legacy.id,
       reversalOfId: null,
+      cashRegister: { deletedAt: null },
     });
     const [row] = (await service.findAll(ORG, {})).items;
     expect(row).toMatchObject({

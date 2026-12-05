@@ -101,7 +101,7 @@ type RegistryDb = Pick<Prisma.TransactionClient, 'cashOperation' | 'settlementTr
 /**
  * Поля реєстру для сторінки оплат: три запити на сторінку, а не на рядок — ознака каси
  * (`paymentsInCashDesk`, та сама, що в «Пов'язаних документах» і відмові `reverseNonCash`),
- * первинні рядки каси (не сторно — у сторно `reversalOfId`) і проводки оплат (вид: оплата, аванс,
+ * первинні рядки каси (не сторно — у сторно `reversalOfId`; лише чинних кас) і проводки оплат (вид: оплата, аванс,
  * повернення; сторно має інший тип і сюди не потрапляє).
  */
 export async function paymentRegistryFields(
@@ -122,6 +122,8 @@ export async function paymentRegistryFields(
             documentType: 'Payment',
             documentId: { in: cashIds },
             reversalOfId: null,
+            // Видаленої каси сторінка «Каса» не показує: перехід туди не знайшов би рядка.
+            cashRegister: { is: { deletedAt: null } },
           },
           select: { id: true, documentId: true, cashRegisterId: true },
           orderBy: { createdAt: 'asc' },
