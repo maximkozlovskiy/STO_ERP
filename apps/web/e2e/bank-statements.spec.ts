@@ -1,5 +1,6 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { API } from './api-url';
+import { apiRequest } from './api-helpers';
 
 test.use({ storageState: 'e2e/.auth/admin.json' });
 test.describe.configure({ mode: 'serial' });
@@ -278,5 +279,124 @@ test.describe('Банківські платежі', () => {
         { timeout: 10_000, message: 'транзакція має стати IGNORED' },
       )
       .toBe(true);
+  });
+});
+
+/**
+ * Дублі імпорту виписки (BR-BANK-002, BR-BANK-049) — через вікно імпорту, файлом CSV:
+ * перший імпорт заводить рядки; повторний імпорт того самого файла нічого не заводить і на кроці
+ * результату показує «Пропущено N дублів» зі списком; той самий externalId з іншим напрямом —
+ * інша транзакція й заводиться. API — лише передумова (банківський рахунок) і прибирання:
+ * рядки виписки не видаляються, тож у `afterAll` вони ігноруються.
+ */
+test.describe('Імпорт виписки — дублі (BR-BANK-002, 049)', () => {
+  const RUN = Date.now();
+  const PAYER = `000 E2E Платник ${RUN}`;
+  const ID_IN = `000E2E-${RUN}-1`;
+  const ID_OUT = `000E2E-${RUN}-2`;
+  const csv = (lines: string[]) => ['Дата;Сума;ID;Контрагент', ...lines].join('\n');
+  const FILE_FIRST = csv([
+    `01.09.2026;1500,50;${ID_IN};${PAYER}`,
+    `02.09.2026;-250,00;${ID_OUT};${PAYER}`,
+  ]);
+  // Той самий externalId, що й вхідний рядок першого файла, але списання — інша транзакція банку.
+  const FILE_OTHER_DIRECTION = csv([`01.09.2026;-1500,50;${ID_IN};${PAYER}`]);
+  const state: { token?: string } = {};
+
+  test.afterAll(async ({ request }) => {
+    if (!state.token) return;
+    const list = await apiRequest<{ items: { id: string; status: string }[] }>(
+      request,
+      state.token,
+      'GET',
+      `/bank-statements/transactions?status=UNMATCHED&limit=50&q=${encodeURIComponent(PAYER)}`,
+    );
+    for (const tx of list.body?.items ?? []) {
+      const res = await apiRequest(
+        request,
+        state.token,
+        'POST',
+        `/bank-statements/transactions/${tx.id}/ignore`,
+        { reason: '000 E2E прибирання' },
+      );
+      expect.soft([200, 201], `ignore ${tx.id}: ${JSON.stringify(res.body)}`).toContain(res.status);
+    }
+  });
+
+  async function importFile(page: Page, accountName: string, content: string, name: string) {
+    await page.locator('button:has-text("Імпорт виписки")').first().click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Імпорт банківської виписки' });
+    await expect(dialog).toBeVisible({ timeout: 10_000 });
+    await dialog.getByLabel(/Банківський рахунок/).selectOption({ label: accountName });
+    await dialog.locator('input[type="file"]').setInputFiles({
+      name,
+      mimeType: 'text/csv',
+      buffer: Buffer.from(content, 'utf8'),
+    });
+    await dialog.getByRole('button', { name: 'Далі' }).click();
+    await expect(dialog.getByText('Напрям платежів у файлі')).toBeVisible({ timeout: 15_000 });
+    await dialog.getByLabel(/^Колонка контрагента/).fill('4');
+    await dialog.getByRole('button', { name: 'Передперегляд' }).click();
+    await expect(dialog.getByRole('button', { name: /Імпортувати/ })).toBeVisible({
+      timeout: 15_000,
+    });
+    return dialog;
+  }
+
+  test('повторний імпорт того самого файла → «Пропущено 2 дублі» зі списком; інший напрям заводиться', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.goto('/bank-statements');
+    await expect(page.locator('h1:has-text("Банківські платежі")')).toBeVisible({
+      timeout: 20_000,
+    });
+    state.token = (await page.evaluate(
+      () =>
+        sessionStorage.getItem('sto_access_token') ?? localStorage.getItem('sto_e2e_access_token'),
+    )) as string;
+    expect(state.token, 'access token').toBeTruthy();
+    // Передумова: банківський рахунок (вікно імпорту його не створює).
+    const accounts = await page.evaluate(
+      async ({ token, API }) => {
+        const r = await fetch(`${API}/bank-accounts`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const d = await r.json();
+        return (d.items ?? d) as Array<{ id: string; name: string }>;
+      },
+      { token: state.token, API },
+    );
+    test.skip(accounts.length === 0, 'Немає банківського рахунку в цьому середовищі');
+    const accountName = accounts[0]!.name;
+
+    // 1. Перший імпорт: обидва рядки нові.
+    let dialog = await importFile(page, accountName, FILE_FIRST, 'first.csv');
+    await dialog.getByRole('button', { name: 'Імпортувати (2)' }).click();
+    await expect(dialog.getByText('Створено: 2')).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText('Пропущено 0 дублів')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Закрити' }).first().click();
+    await expect(dialog).toBeHidden();
+
+    // 2. Той самий файл ще раз: прев'ю попереджає, імпорт нічого не заводить і називає пропущені.
+    dialog = await importFile(page, accountName, FILE_FIRST, 'first-again.csv');
+    await expect(dialog.getByText('Уже імпортовано рядків: 2 — їх буде пропущено')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Імпортувати (0)' }).click();
+    await expect(dialog.getByText('Пропущено 2 дублі')).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText('Створено: 0')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Показати пропущені' }).click();
+    const skipped = dialog.getByRole('table');
+    await expect(skipped.getByRole('row')).toHaveCount(3);
+    await expect(skipped.getByText(ID_IN)).toBeVisible();
+    await expect(skipped.getByText(ID_OUT)).toBeVisible();
+    await expect(skipped.getByText(PAYER).first()).toBeVisible();
+    await dialog.getByRole('button', { name: 'Закрити' }).first().click();
+    await expect(dialog).toBeHidden();
+
+    // 3. Той самий externalId зі списанням — інша транзакція банку, не дубль.
+    dialog = await importFile(page, accountName, FILE_OTHER_DIRECTION, 'other-direction.csv');
+    await dialog.getByRole('button', { name: 'Імпортувати (1)' }).click();
+    await expect(dialog.getByText('Створено: 1')).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByText('Пропущено 0 дублів')).toBeVisible();
   });
 });

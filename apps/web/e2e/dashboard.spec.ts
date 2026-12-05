@@ -89,4 +89,52 @@ test.describe('Дашборд', () => {
       card.getByRole('link', { name: 'Відкрити календар' }).click(),
     ]);
   });
+
+  // BR-DASH-001/002 (рішення власника 2026-10-30, TECH-DEBT (б) №73): «Очікують», «завершено
+  // сьогодні» й суми неоплачених — з GET /dashboard/summary, а не з перших 200 записів списків;
+  // суми різних валют не додаються — рядок на валюту.
+  test('«Очікують», «завершено сьогодні» і неоплачені за валютами — числа /dashboard/summary', async ({
+    page,
+  }) => {
+    const summaryRes = page.waitForResponse(
+      r => r.url().includes('/dashboard/summary') && r.request().method() === 'GET',
+      { timeout: 30_000 },
+    );
+    await page.goto('/dashboard');
+    const res = await summaryRes;
+    expect(res.status()).toBe(200);
+    const s = (await res.json()) as {
+      waitingWo: number | null;
+      completedTodayWo: number | null;
+      unpaidByCurrency: { currencyCode: string; amount: number; count: number }[] | null;
+    };
+    const norm = (t: string) => t.replace(/\s+/g, ' ').trim();
+    const card = (label: string) =>
+      page.locator('a').filter({ has: page.getByText(label, { exact: true }) });
+
+    await expect(card('Очікують')).toContainText(String(s.waitingWo ?? '—'), { timeout: 20_000 });
+    await expect(card('В роботі')).toContainText(`${s.completedTodayWo ?? '—'} завершено сьогодні`);
+
+    // Адміністратор читає рахунки (BR-DASH-003) — масив, не null.
+    expect(Array.isArray(s.unpaidByCurrency)).toBe(true);
+    const money = new Intl.NumberFormat('uk-UA', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    const expected = (s.unpaidByCurrency ?? [])
+      .filter(u => u.amount > 0)
+      .map(u =>
+        norm(`${money.format(u.amount)} ${u.currencyCode === 'UAH' ? '₴' : u.currencyCode}`),
+      );
+    const lines = card('Несплачені рахунки').getByTestId('kpi-lines');
+    if (expected.length === 0) {
+      await expect(lines).toHaveCount(0);
+    } else {
+      await expect
+        .poll(async () => (await lines.locator('span').allTextContents()).map(norm), {
+          timeout: 15_000,
+        })
+        .toEqual(expected);
+    }
+  });
 });
