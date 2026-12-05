@@ -450,6 +450,8 @@ export const en: Record<string, string> = {
     'A work order invoice is created from the work order card',
   'err.invoice.thirdPartyPaidCannotCancel':
     'The other payer’s invoice already has payments — reverse them first, then cancel the invoice',
+  'err.invoice.customerInvoiceIssuedCannotCancelThirdParty':
+    'The customer’s deductible invoice is already issued — cancel it first, then the other payer’s invoice, and issue the customer invoice again',
   'err.invoice.payerChangeHasPayments':
     'The payer cannot be changed: the invoice already has payments',
   'err.invoice.nothingToInvoice':

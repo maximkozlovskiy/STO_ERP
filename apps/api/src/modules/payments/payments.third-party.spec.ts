@@ -86,18 +86,19 @@ function harness(opts: { insStatus?: string; custInvoice?: boolean; payments?: M
   prisma.$transaction = vi.fn((cb: (tx: unknown) => Promise<unknown>) => cb(prisma));
   prisma.$queryRaw = vi.fn().mockResolvedValue([]);
   const settlements = { createTransaction: vi.fn().mockResolvedValue(undefined) };
+  const loyalty = { queueEarn: vi.fn().mockResolvedValue(undefined) };
   const service = new PaymentsService(
     prisma as never,
     settlements as never,
     { emitStatusSteps: vi.fn() } as never,
-    { queueEarn: vi.fn().mockResolvedValue(undefined) } as never,
+    loyalty as never,
     { record: vi.fn().mockResolvedValue(undefined) } as never,
     { createOperation: vi.fn().mockResolvedValue(undefined) } as never,
     baseCurrencyRatesMock() as never,
     { add: vi.fn().mockResolvedValue(undefined) } as never,
   );
   const inv = (id: string) => tables.invoice.rows.find(r => r.id === id)!;
-  return { service, tables, settlements, inv, wo: () => tables.workOrder.rows[0]! };
+  return { service, tables, settlements, loyalty, inv, wo: () => tables.workOrder.rows[0]! };
 }
 
 const pay = (counterpartyId: string, amount: number, extra: Record<string, unknown> = {}) => ({
@@ -201,5 +202,26 @@ describe('PaymentsService — оплата наряду двома платни�
     await expect(
       h.service.create(ORG, pay(CUST, 100, { invoiceId: INS_INV }) as never, 'u'),
     ).rejects.toThrow(err('err.payment.invoiceNotForCounterparty'));
+  });
+});
+
+describe('PaymentsService — бали лояльності при оплаті наряду кількома платниками (BR-PAY-035)', () => {
+  // guards: BR-PAY-035
+  it('оплата страхової за її рахунком балів не нараховує нікому', async () => {
+    const h = harness();
+
+    await h.service.create(ORG, pay(INS, 700, { invoiceId: INS_INV }) as never, 'u');
+
+    expect(h.loyalty.queueEarn).not.toHaveBeenCalled();
+  });
+
+  // guards: BR-PAY-035
+  it('власна оплата замовника — бали замовнику', async () => {
+    const h = harness();
+
+    await h.service.create(ORG, pay(CUST, 300, { workOrderId: WO }) as never, 'u');
+
+    expect(h.loyalty.queueEarn).toHaveBeenCalledTimes(1);
+    expect(h.loyalty.queueEarn).toHaveBeenCalledWith(ORG, CUST, 300, expect.any(String));
   });
 });

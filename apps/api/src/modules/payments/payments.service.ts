@@ -946,13 +946,18 @@ export class PaymentsService {
     // BullMQ job checks OrganisationSettings.loyaltyEnabled — exits without writing if disabled.
     // Мультивалюта (Фаза 2): бали від amountBase (у base), не dto.amount — інакше 100 USD дали б
     // стільки ж балів, скільки 100 UAH. loyaltyEarnPer трактується у базовій валюті.
-    await this.loyalty
-      .queueEarn(orgId, dto.counterpartyId, conv.amountBase, payment.id)
-      .catch((err: unknown) =>
-        this.logger.warn(
-          `Loyalty earn enqueue failed: ${err instanceof Error ? err.message : err}`,
-        ),
-      );
+    // BR-PAY-035: оплата наряду іншим платником (страхова) балів не дає нікому — бали лише
+    // замовнику за його власні оплати.
+    const earnsLoyalty = !workOrder || workOrder.counterpartyId === dto.counterpartyId;
+    if (earnsLoyalty) {
+      await this.loyalty
+        .queueEarn(orgId, dto.counterpartyId, conv.amountBase, payment.id)
+        .catch((err: unknown) =>
+          this.logger.warn(
+            `Loyalty earn enqueue failed: ${err instanceof Error ? err.message : err}`,
+          ),
+        );
+    }
 
     // C1: аудит створення платежу (money-critical — «хто зареєстрував оплату»). Best-effort
     // post-commit (як work-orders): помилка аудиту не відкочує вже-створений платіж.

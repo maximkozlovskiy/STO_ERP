@@ -450,6 +450,8 @@ export const uk: Record<string, string> = {
   'err.invoice.workOrderInvoiceFromWorkOrder': 'Рахунок наряду створюється з картки наряду',
   'err.invoice.thirdPartyPaidCannotCancel':
     'За рахунком іншого платника вже є оплати — спершу сторнуйте їх, потім скасуйте рахунок',
+  'err.invoice.customerInvoiceIssuedCannotCancelThirdParty':
+    'Рахунок замовнику на франшизу вже виставлено — спершу скасуйте його, потім рахунок іншому платнику, і виставте замовнику заново',
   'err.invoice.payerChangeHasPayments': 'Платника не можна змінити: за рахунком уже є оплати',
   'err.invoice.nothingToInvoice':
     'Замовнику нічого виставляти: усю суму наряду виставлено іншим платникам',

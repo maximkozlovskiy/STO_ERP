@@ -1073,6 +1073,19 @@ export class InvoicesService {
         translateError('err.invoice.thirdPartyPaidCannotCancel', getLocale()),
       );
     }
+    // BR-INV-031 (Bug #1078, рішення власника 2026-12-05): рахунок замовнику на франшизу вже
+    // виставлено — скасування стороннього повернуло б борг замовнику, а документ лишився б на
+    // франшизу. Спершу скасовують рахунок замовнику, потім сторонній, і виставляють замовнику заново.
+    if (
+      inv.thirdParty &&
+      newStatus === InvoiceStatus.CANCELLED &&
+      isIssuedInvoiceStatus(inv.status) &&
+      shares.invoices.some(i => !i.thirdParty && isIssuedInvoiceStatus(i.status))
+    ) {
+      throw new BadRequestException(
+        translateError('err.invoice.customerInvoiceIssuedCannotCancelThirdParty', getLocale()),
+      );
+    }
     return own.amount;
   }
 

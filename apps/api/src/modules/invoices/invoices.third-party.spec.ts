@@ -606,6 +606,43 @@ describe('InvoicesService — борг на платнику рахунку (BR-
     expect(h.invoice.rows[0]).toMatchObject({ status: 'PARTIALLY_PAID' });
   });
 
+  // guards: BR-INV-031 (Bug #1078)
+  it('скасування виставленого стороннього, коли рахунок замовнику на франшизу виставлено → 400, проводок немає', async () => {
+    const h = makeHarness({
+      invoices: [
+        { id: 'ins-inv', counterpartyId: INS, status: 'DRAFT', amount: 700 },
+        { id: 'cust-inv', counterpartyId: CUST, status: 'SENT', amount: 300 },
+      ],
+      lines: [line('ins-inv')],
+    });
+    await h.service.transition(ORG, 'ins-inv', 'SENT' as never, 'u');
+    h.createTransaction.mockClear();
+
+    await expect(h.service.transition(ORG, 'ins-inv', 'CANCELLED' as never, 'u')).rejects.toThrow(
+      err('err.invoice.customerInvoiceIssuedCannotCancelThirdParty'),
+    );
+    expect(h.createTransaction).not.toHaveBeenCalled();
+    expect(h.invoice.rows.find(r => r.id === 'ins-inv')).toMatchObject({ status: 'SENT' });
+  });
+
+  // guards: BR-INV-031 (Bug #1078)
+  it('рахунок замовнику — чернетка: виставлений сторонній скасовується, борг повертається', async () => {
+    const h = makeHarness({
+      invoices: [
+        { id: 'ins-inv', counterpartyId: INS, status: 'DRAFT', amount: 700 },
+        { id: 'cust-inv', counterpartyId: CUST, status: 'DRAFT', amount: 300 },
+      ],
+      lines: [line('ins-inv')],
+    });
+    await h.service.transition(ORG, 'ins-inv', 'SENT' as never, 'u');
+
+    await h.service.transition(ORG, 'ins-inv', 'CANCELLED' as never, 'u');
+
+    expect(h.invoice.rows.find(r => r.id === 'ins-inv')).toMatchObject({ status: 'CANCELLED' });
+    expect(h.balance(CUST)).toBe(1000);
+    expect(h.balance(INS)).toBe(0);
+  });
+
   // guards: BR-INV-031
   it('скасування чернетки стороннього — без проводок (борг ще не переносили)', async () => {
     const h = issuedPair();
