@@ -68,6 +68,18 @@ describe('Оплати клієнтів — стандарт кліку по р�
   });
 
   // guards: BR-PAY-036
+  it('?open=<id> з вимкненою панеллю — тогл панелі в банері (рядка фільтрів немає): увімкнув — оплата в панелі', async () => {
+    localStorage.setItem('sto_detail_panel_payments', 'false');
+    urlStore.reset(`open=${BANK.id}`);
+    apiFetchMock.mockImplementation(apiResponder(() => [BANK]));
+    renderPaymentsPage();
+    const toggle = await screen.findByRole('button', { name: 'Показати бокову панель' });
+    expect(panelShows(BANK_TITLE)).toBe(false);
+    toggle.click();
+    await waitFor(() => expect(panelShows(BANK_TITLE)).toBe(true));
+  });
+
+  // guards: BR-PAY-036
   it('?open=<id> оплати, якої немає (чужа чи не існує) — повідомлення, а не порожній список', async () => {
     urlStore.reset(`open=${BANK.id}`);
     apiFetchMock.mockImplementation(apiResponder(() => []));

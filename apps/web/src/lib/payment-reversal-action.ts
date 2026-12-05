@@ -11,6 +11,9 @@ export interface PaymentReversalSubject {
   sourceType?: string | null;
 }
 
+/** Яку дію «Сторнувати» пропонує оплата — див. `paymentReversalAction`. */
+export type PaymentReversalAction = 'none' | 'fiscalQueued' | 'cashDesk' | 'reverse';
+
 /**
  * Що робить дія «Сторнувати» для оплати клієнта (BR-PAY-024, BR-PAY-036):
  * - `none` — сторнована або онлайн-оплата QR (`err.payment.reversalOnlineQr`): дії немає;
@@ -22,8 +25,6 @@ export interface PaymentReversalSubject {
  * Одна функція для «Пов'язаних документів» наряду й рахунку (`lib/linked-configs.tsx`) і реєстру
  * «Оплати клієнтів» (`app/(app)/payments`), щоб два входи не розійшлись.
  */
-export type PaymentReversalAction = 'none' | 'fiscalQueued' | 'cashDesk' | 'reverse';
-
 export function paymentReversalAction(row: PaymentReversalSubject): PaymentReversalAction {
   if (row.reversedAt || row.isOnline) return 'none';
   if (row.fiscalStatus === 'QUEUED') return 'fiscalQueued';

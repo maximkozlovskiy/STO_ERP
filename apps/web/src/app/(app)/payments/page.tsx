@@ -466,6 +466,9 @@ function PaymentsPageInner() {
           <Button variant="outline" size="sm" onClick={card.close}>
             {t('deepLink.showAll')}
           </Button>
+          {/* Рядок фільтрів із тоглом панелі за посиланням схований: без тогла тут вимкнена
+              панель лишала б оплату за посиланням без подробиць і без дій. */}
+          <DetailPanelToggle enabled={detailPanel.enabled} onToggle={detailPanel.toggle} />
         </div>
       ) : (
         <ListFiltersRow
