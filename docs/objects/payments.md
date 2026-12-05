@@ -540,41 +540,41 @@ cd apps/api && npx vitest run src/modules/payments/<файл>.spec.ts
 
 **Маршрути UI:** `/cash`, `/invoices` (`/payments` — лише редирект)
 
-| Аспект                                                                                                                                            | Тест                                                     | Кейсів |
-| ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------ |
-| сервісна логіка                                                                                                                                   | `cash-shift.service.spec.ts`                             | 31     |
-| зміна своя в кожної каси (BR-CASH-027)                                                                                                            | `cash-shift.per-register.spec.ts`                        | 13     |
-| HTTP-контракт стану зміни (BR-CASH-027)                                                                                                           | `cash-shift.current-route.contract.spec.ts`              | 3      |
-| HTTP-клієнт (+SSRF resolved, BR-SEC-SSRF)                                                                                                         | `checkbox.client.spec.ts`                                | 36     |
-| BullMQ-processor                                                                                                                                  | `checkbox.processor.spec.ts`                             | 28     |
-| fiscal provider registry                                                                                                                          | `fiscal/fiscal-provider-registry.spec.ts`                | 15     |
-| провайдер (+SSRF resolved, BR-SEC-SSRF)                                                                                                           | `fiscal/vchasno.provider.spec.ts`                        | 34     |
-| payment gateway registry (+SSRF resolved, BR-SEC-SSRF)                                                                                            | `gateways/payment-gateway-registry.spec.ts`              | 13     |
-| HTTP-клієнт (+SSRF resolved, BR-SEC-SSRF)                                                                                                         | `monobank.client.spec.ts`                                | 29     |
-| сервісна логіка; підключений шлюз рахунку (BR-PAY-033)                                                                                            | `online-payment.service.spec.ts`                         | 19     |
-| BullMQ-processor                                                                                                                                  | `payment-polling.processor.spec.ts`                      | 26     |
-| ланцюг опитування (Redis)                                                                                                                         | `payment-polling.queue.integration.spec.ts`              | 1      |
-| fiscal gate                                                                                                                                       | `payments.fiscal-gate.spec.ts`                           | 8      |
-| idempotency                                                                                                                                       | `payments.idempotency.spec.ts`                           | 7      |
-| money model                                                                                                                                       | `payments.money-model.spec.ts`                           | 23     |
-| multicurrency                                                                                                                                     | `payments.multicurrency.spec.ts`                         | 27     |
-| query dto                                                                                                                                         | `payments.query-dto.spec.ts`                             | 48     |
-| передумови + наряд; подія «створено» оплати (BR-AUT-060); наряд — підстава рядка каси (BR-CASH-030)                                               | `payments.work-order.spec.ts`                            | 57     |
-| оплата наряду з кількома платниками: сторонній рахунок — лише платник і виставлений, межа частки замовника; бали лише замовнику (BR-PAY-034, 035) | `payments.third-party.spec.ts`                           | 10     |
-| політика повторів черг                                                                                                                            | `payments.queue-retry-policy.spec.ts`                    | 6      |
-| сервісна логіка (+SSRF upsert, BR-SEC-SSRF)                                                                                                       | `provider-config.service.spec.ts`                        | 40     |
-| upsert провайдера без `enabled` (лише activate)                                                                                                   | `provider-upsert-dto.contract.spec.ts`                   | 12     |
-| шифрування at-rest, усі шляхи запису (BR-PAY-026)                                                                                                 | `../../prisma/field-encryption.extension.spec.ts`        | 30     |
-| шифрування (сервіс)                                                                                                                               | `../../common/crypto/encryption.service.spec.ts`         | 11     |
-| готівка (ознака isCash) — через касу, безготівкова — з рахунком; спосіб із довідника (BR-PAY-027)                                                 | `payments.cash-register-required.spec.ts`                | 29     |
-| куди надходять кошти; QR лише на рахунок, ознака «Готівка» `cash` (BR-PAY-031, 032)                                                               | `../payment-methods/payment-methods.destination.spec.ts` | 34     |
-| HTTP-контракт способів                                                                                                                            | `../payment-methods/payment-methods.contract.spec.ts`    | 7      |
-| системні способи оплати                                                                                                                           | `../payment-methods/payment-methods.service.spec.ts`     | 5      |
-| сторно безготівкової оплати (BR-PAY-024)                                                                                                          | `payments.reverse-noncash.spec.ts`                       | 25     |
-| HTTP-контракт сторно (BR-PAY-024)                                                                                                                 | `payments.reverse-route.contract.spec.ts`                | 15     |
-| HTTP-контракт списку: query DTO, NUL (BR-PAY-025)                                                                                                 | `payments.list-query.contract.spec.ts`                   | 8      |
-| NUL у query/param/тілі → 400, глоб. труби (BR-PAY-025, BR-SEC-NUL)                                                                                | `../../common/pipes/reject-nul-character.pipe.spec.ts`   | 7      |
-| секрети філії не у відповіді й кеші (BR-PAY-015)                                                                                                  | `../settings/settings.branch-secrets.contract.spec.ts`   | 7      |
+| Аспект                                                                                                                                                                           | Тест                                                     | Кейсів |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------ |
+| сервісна логіка                                                                                                                                                                  | `cash-shift.service.spec.ts`                             | 31     |
+| зміна своя в кожної каси (BR-CASH-027)                                                                                                                                           | `cash-shift.per-register.spec.ts`                        | 13     |
+| HTTP-контракт стану зміни (BR-CASH-027)                                                                                                                                          | `cash-shift.current-route.contract.spec.ts`              | 3      |
+| HTTP-клієнт (+SSRF resolved, BR-SEC-SSRF)                                                                                                                                        | `checkbox.client.spec.ts`                                | 36     |
+| BullMQ-processor                                                                                                                                                                 | `checkbox.processor.spec.ts`                             | 28     |
+| fiscal provider registry                                                                                                                                                         | `fiscal/fiscal-provider-registry.spec.ts`                | 15     |
+| провайдер (+SSRF resolved, BR-SEC-SSRF)                                                                                                                                          | `fiscal/vchasno.provider.spec.ts`                        | 34     |
+| payment gateway registry (+SSRF resolved, BR-SEC-SSRF)                                                                                                                           | `gateways/payment-gateway-registry.spec.ts`              | 13     |
+| HTTP-клієнт (+SSRF resolved, BR-SEC-SSRF)                                                                                                                                        | `monobank.client.spec.ts`                                | 29     |
+| сервісна логіка; підключений шлюз рахунку (BR-PAY-033)                                                                                                                           | `online-payment.service.spec.ts`                         | 19     |
+| BullMQ-processor                                                                                                                                                                 | `payment-polling.processor.spec.ts`                      | 26     |
+| ланцюг опитування (Redis)                                                                                                                                                        | `payment-polling.queue.integration.spec.ts`              | 1      |
+| fiscal gate                                                                                                                                                                      | `payments.fiscal-gate.spec.ts`                           | 8      |
+| idempotency                                                                                                                                                                      | `payments.idempotency.spec.ts`                           | 7      |
+| money model                                                                                                                                                                      | `payments.money-model.spec.ts`                           | 23     |
+| multicurrency                                                                                                                                                                    | `payments.multicurrency.spec.ts`                         | 27     |
+| query dto                                                                                                                                                                        | `payments.query-dto.spec.ts`                             | 48     |
+| передумови + наряд; подія «створено» оплати (BR-AUT-060); наряд — підстава рядка каси (BR-CASH-030)                                                                              | `payments.work-order.spec.ts`                            | 57     |
+| оплата наряду з кількома платниками: сторонній рахунок — лише платник і виставлений, межа частки замовника; бали лише замовнику; сплачена чернетка (BR-PAY-034, 035, BR-INV-032) | `payments.third-party.spec.ts`                           | 11     |
+| політика повторів черг                                                                                                                                                           | `payments.queue-retry-policy.spec.ts`                    | 6      |
+| сервісна логіка (+SSRF upsert, BR-SEC-SSRF)                                                                                                                                      | `provider-config.service.spec.ts`                        | 40     |
+| upsert провайдера без `enabled` (лише activate)                                                                                                                                  | `provider-upsert-dto.contract.spec.ts`                   | 12     |
+| шифрування at-rest, усі шляхи запису (BR-PAY-026)                                                                                                                                | `../../prisma/field-encryption.extension.spec.ts`        | 30     |
+| шифрування (сервіс)                                                                                                                                                              | `../../common/crypto/encryption.service.spec.ts`         | 11     |
+| готівка (ознака isCash) — через касу, безготівкова — з рахунком; спосіб із довідника (BR-PAY-027)                                                                                | `payments.cash-register-required.spec.ts`                | 29     |
+| куди надходять кошти; QR лише на рахунок, ознака «Готівка» `cash` (BR-PAY-031, 032)                                                                                              | `../payment-methods/payment-methods.destination.spec.ts` | 34     |
+| HTTP-контракт способів                                                                                                                                                           | `../payment-methods/payment-methods.contract.spec.ts`    | 7      |
+| системні способи оплати                                                                                                                                                          | `../payment-methods/payment-methods.service.spec.ts`     | 5      |
+| сторно безготівкової оплати (BR-PAY-024)                                                                                                                                         | `payments.reverse-noncash.spec.ts`                       | 25     |
+| HTTP-контракт сторно (BR-PAY-024)                                                                                                                                                | `payments.reverse-route.contract.spec.ts`                | 15     |
+| HTTP-контракт списку: query DTO, NUL (BR-PAY-025)                                                                                                                                | `payments.list-query.contract.spec.ts`                   | 8      |
+| NUL у query/param/тілі → 400, глоб. труби (BR-PAY-025, BR-SEC-NUL)                                                                                                               | `../../common/pipes/reject-nul-character.pipe.spec.ts`   | 7      |
+| секрети філії не у відповіді й кеші (BR-PAY-015)                                                                                                                                 | `../settings/settings.branch-secrets.contract.spec.ts`   | 7      |
 
 Web (`apps/web/src`), ознака «Готівка» (BR-PAY-019): `components/ui/__tests__/ClientPaymentModal.test.tsx`
 (43; поле «Каса» за ознакою способу, не за кодом) і `app/(app)/ndi/__tests__/PaymentsTab.destination.test.tsx`
@@ -583,7 +583,7 @@ Web (`apps/web/src`), ознака «Готівка» (BR-PAY-019): `components/
 
 Правило → тест для BR-PAY-034 — оплата наряду з кількома платниками (мітки `// guards:`):
 
-- api: `payments.third-party.spec.ts` (10) — оплата іншого платника балів лояльності не дає (BR-PAY-035); сторонній рахунок оплачує лише його платник і лише
+- api: `payments.third-party.spec.ts` (11) — оплата іншого платника балів лояльності не дає (BR-PAY-035); оплата, що покрила чернетку рахунку замовнику, робить її «Оплаченою» (BR-INV-032); сторонній рахунок оплачує лише його платник і лише
   виставлений (`DRAFT` → 400), межа — залишок рахунку; оплата замовника — не більше несплаченої
   частки (чернетка її не зменшує); страхова й замовник разом → наряд і обидва рахунки «Оплачено»;
   страхова за нарядом без свого рахунку і замовник за рахунком страхової → 400; `../invoices/work-order-invoice-mirror.spec.ts` (2 кейси правила) — дзеркало пише
@@ -601,7 +601,7 @@ Web (`apps/web/src`), ознака «Готівка» (BR-PAY-019): `components/
 - E2E `apps/web/e2e/work-order-third-party-invoice.spec.ts` — страхова платить за своїм рахунком,
   замовник — франшизу з шапки (порожня сума), наряд «Оплачено», баланси обох нуль.
 
-Разом: **616** кейсів — сума рядків таблиці, разом зі спеками шифрування й довідника способів оплати
+Разом: **617** кейсів — сума рядків таблиці, разом зі спеками шифрування й довідника способів оплати
 (`payment-methods`) поза модулем; спеки сторно оплати (`payments.reverse*`) — у реєстрі cash.md. Цифри з
 `vitest --reporter=json` (звірено 2026-10-30), не з grep.
 

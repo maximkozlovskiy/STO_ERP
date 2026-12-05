@@ -256,7 +256,7 @@ describe('syncWorkOrderInvoicePaid — дзеркало сплаченого н�
   it('оплата покрила чернетку → «Оплачено» і подія DRAFT → PAID з ініціатором', async () => {
     const t = tables({ paidAmount: 1000 }, [{ status: 'DRAFT', amount: 1000, paidAmount: 400 }]);
 
-    await syncWorkOrderInvoicePaid(t as never, ORG, WO, 'emp-1');
+    await syncWorkOrderInvoicePaid(t as never, ORG, WO, 'emp-1', { promotePaidDraft: true });
 
     expect(t.invoice.rows[0]).toMatchObject({ paidAmount: 1000, status: 'PAID' });
     expect(t.domainEvent.rows).toEqual([
@@ -268,6 +268,15 @@ describe('syncWorkOrderInvoicePaid — дзеркало сплаченого н�
         actorId: 'emp-1',
       }),
     ]);
+  });
+
+  // guards: BR-INV-032
+  it('без грошової події (правка чернетки) повністю сплачена чернетка лишається чернеткою', async () => {
+    const t = tables({ paidAmount: 1000 }, [{ status: 'DRAFT', amount: 1000, paidAmount: 400 }]);
+
+    await syncWorkOrderInvoicePaid(t as never, ORG, WO, 'emp-1');
+
+    expect(t.invoice.rows[0]).toMatchObject({ paidAmount: 1000, status: 'DRAFT' });
   });
 
   // Рахунок, що став «Оплачено» з чернетки, після сторно не повертається в DRAFT — за BR-INV-025
@@ -515,8 +524,10 @@ describe('InvoicesService — рахунок наряду переносить �
     expect(h.invoice.updateMany).not.toHaveBeenCalled();
   });
 
-  // guards: BR-INV-018
-  it('рядок чернетки рахунку наряду змінив суму (300 при сплаченому наряду 1000) → сплачене рахунку 300', async () => {
+  // Правка рядків статус чернетки не міняє: картка зберігає рядки кількома запитами, і «Оплачено»
+  // посеред збереження заблокувало б решту (BR-INV-032). Її «Оплаченою» зробить виставлення.
+  // guards: BR-INV-018, BR-INV-032
+  it('рядок чернетки рахунку наряду змінив суму (300 при сплаченому наряду 1000) → сплачене рахунку 300, лишається чернеткою', async () => {
     const h = makeService({
       wo: { ...WO_1000, status: 'INVOICED', paidAmount: 1000 },
       invoices: [{ status: 'DRAFT', amount: 1000, paidAmount: 1000, currencyId: null }],
@@ -524,8 +535,7 @@ describe('InvoicesService — рахунок наряду переносить �
 
     await h.service.addLine(ORG, INV, { description: 'Знижка', quantity: 1, unitPrice: 300 });
 
-    // BR-INV-032: сума чернетки стала не більшою за сплачене — до сплати нічого, «Оплачено».
-    expect(h.invoice.rows[0]).toMatchObject({ amount: 300, paidAmount: 300, status: 'PAID' });
+    expect(h.invoice.rows[0]).toMatchObject({ amount: 300, paidAmount: 300, status: 'DRAFT' });
   });
 
   // guards: BR-INV-018

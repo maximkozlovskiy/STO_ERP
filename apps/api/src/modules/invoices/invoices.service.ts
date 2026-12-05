@@ -409,8 +409,11 @@ export class InvoicesService {
             documentDate,
             shareAmount,
           });
-          // BR-INV-020: рахунок одразу переносить сплачене за нарядом (дзеркало, BR-INV-018).
-          await syncWorkOrderInvoicePaid(tx, orgId, workOrderId, userId);
+          // BR-INV-020: рахунок одразу переносить сплачене за нарядом (дзеркало, BR-INV-018);
+          // для сплаченого наряду — одразу «Оплачено» (BR-INV-032).
+          await syncWorkOrderInvoicePaid(tx, orgId, workOrderId, userId, {
+            promotePaidDraft: true,
+          });
           return tx.invoice.findFirstOrThrow({
             where: { id: created.id, orgId },
             include: {
@@ -1770,8 +1773,11 @@ export class InvoicesService {
             documentDate: invInTx.documentDate ?? new Date(),
             shareAmount,
           });
-          // BR-INV-018: сума рахунку могла змінитись — сплачене перераховується з наряду.
-          await syncWorkOrderInvoicePaid(tx, orgId, workOrderId);
+          // BR-INV-018: сума рахунку могла змінитись — сплачене перераховується з наряду; рахунок
+          // переписано цілком одним запитом — сплачений повністю стає «Оплачено» (BR-INV-032).
+          await syncWorkOrderInvoicePaid(tx, orgId, workOrderId, undefined, {
+            promotePaidDraft: true,
+          });
         },
         { isolationLevel: 'Serializable', timeout: 10_000 },
       );

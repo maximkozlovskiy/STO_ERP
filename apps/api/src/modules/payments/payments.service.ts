@@ -850,8 +850,9 @@ export class PaymentsService {
       // BR-PAY-005 / BR-WO-016: повна оплата — «Виставлено» → «Оплачено», «Виконано» →
       // «Виставлено» → «Оплачено» (без рахунку) у цій самій транзакції.
       statusSteps = await settleIfFullyPaidInTx(tx, orgId, workOrderId, userId);
-      // BR-INV-018: рахунок наряду — дзеркало наряду (блокується після наряду).
-      await syncWorkOrderInvoicePaid(tx, orgId, workOrderId, userId);
+      // BR-INV-018: рахунок наряду — дзеркало наряду (блокується після наряду); оплата, що покрила
+      // чернетку, робить її «Оплаченою» (BR-INV-032).
+      await syncWorkOrderInvoicePaid(tx, orgId, workOrderId, userId, { promotePaidDraft: true });
       // BR-PAY-022: курсова різниця — за нарядом (лише повністю сплачений з нарахованим боргом).
       await postWorkOrderFxInTx(
         tx,
@@ -1208,7 +1209,9 @@ export class PaymentsService {
           );
         }
       }
-      await syncWorkOrderInvoicePaid(tx, orgId, payment.workOrderId, ctx.userId);
+      await syncWorkOrderInvoicePaid(tx, orgId, payment.workOrderId, ctx.userId, {
+        promotePaidDraft: true,
+      });
       // BR-PAY-028: наряд більше не сплачений повністю — курсова різниця повної оплати відкочується.
       if (!isWorkOrderFullyPaid(workOrder.totalAmount, newPaid)) {
         await reverseNetFxInTx(tx, this.settlements, orgId, {

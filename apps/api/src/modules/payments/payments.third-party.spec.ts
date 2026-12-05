@@ -25,7 +25,14 @@ const CASH = '66666666-6666-4666-8666-666666666666';
 const err = (key: string, params?: Record<string, string>) =>
   translateError(key as never, 'uk', params);
 
-function harness(opts: { insStatus?: string; custInvoice?: boolean; payments?: MemRow[] } = {}) {
+function harness(
+  opts: {
+    insStatus?: string;
+    custInvoice?: boolean;
+    custStatus?: string;
+    payments?: MemRow[];
+  } = {},
+) {
   const invoiceRow = (id: string, counterpartyId: string, amount: number, status: string) => ({
     id,
     orgId: ORG,
@@ -60,7 +67,9 @@ function harness(opts: { insStatus?: string; custInvoice?: boolean; payments?: M
     ]),
     invoice: memoryTable([
       invoiceRow(INS_INV, INS, 700, opts.insStatus ?? 'SENT'),
-      ...(opts.custInvoice === false ? [] : [invoiceRow(CUST_INV, CUST, 300, 'SENT')]),
+      ...(opts.custInvoice === false
+        ? []
+        : [invoiceRow(CUST_INV, CUST, 300, opts.custStatus ?? 'SENT')]),
     ]),
     payment: memoryTable(
       (opts.payments ?? []).map(p => ({ orgId: ORG, workOrderId: WO, reversedAt: null, ...p })),
@@ -202,6 +211,17 @@ describe('PaymentsService — оплата наряду двома платни�
     await expect(
       h.service.create(ORG, pay(CUST, 100, { invoiceId: INS_INV }) as never, 'u'),
     ).rejects.toThrow(err('err.payment.invoiceNotForCounterparty'));
+  });
+});
+
+describe('PaymentsService — сплачена чернетка рахунку замовнику (BR-INV-032)', () => {
+  // guards: BR-INV-032
+  it('замовник сплатив свою частку — чернетка рахунку замовнику стає «Оплачено»', async () => {
+    const h = harness({ custStatus: 'DRAFT' });
+
+    await h.service.create(ORG, pay(CUST, 300, { workOrderId: WO }) as never, 'u');
+
+    expect(h.inv(CUST_INV)).toMatchObject({ paidAmount: 300, status: 'PAID' });
   });
 });
 

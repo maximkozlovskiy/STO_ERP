@@ -56,12 +56,19 @@ export function mirroredInvoiceStatus(
  * сторно, створення рахунку) — порядок блокувань «наряд → рахунок» той самий, що в оплаті.
  * Нічого не пише, якщо рахунків немає або вони вже збігаються з оплатами. Зміна статусу рахунку —
  * подія outbox у тій самій транзакції (BR-AUT-060); зміна лише «сплачено» подією не є.
+ *
+ * `promotePaidDraft` (BR-INV-032): повністю сплачена чернетка → «Оплачено» — лише коли змінились
+ * ГРОШІ чи рахунок створено / оновлено з наряду цілком (оплата, сторно, створення, оновлення з
+ * наряду). Правка рядків і суми чернетки статус не міняє: картка зберігає рядки кількома запитами,
+ * і проміжна сума ≤ сплаченого зробила б рахунок «Оплаченим» посеред збереження — решта запитів
+ * отримала б «лише чернетка». Таку чернетку «Оплаченою» зробить виставлення (статус за сплаченим).
  */
 export async function syncWorkOrderInvoicePaid(
   tx: Prisma.TransactionClient,
   orgId: string,
   workOrderId: string,
   actorId?: string | null,
+  opts: { promotePaidDraft?: boolean } = {},
 ): Promise<void> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const shares = await workOrderPayerSharesInTx(tx, orgId, workOrderId);
@@ -71,7 +78,10 @@ export async function syncWorkOrderInvoicePaid(
     for (const inv of shares.invoices) {
       const target = inv.thirdParty ? inv.paidByPayer : shares.customerPaid;
       const paid = money(Math.min(target, inv.amount));
-      const status = mirroredInvoiceStatus(inv.status, inv.amount, paid, inv.dueDate);
+      const status =
+        inv.status === InvoiceStatus.DRAFT && !opts.promotePaidDraft
+          ? InvoiceStatus.DRAFT
+          : mirroredInvoiceStatus(inv.status, inv.amount, paid, inv.dueDate);
       if (paid === inv.paidAmount && status === inv.status) continue;
 
       const moved = await tx.invoice.updateMany({
