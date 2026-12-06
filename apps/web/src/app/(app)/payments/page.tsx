@@ -444,7 +444,9 @@ function PaymentsPageInner() {
         </div>
       </div>
 
-      {features.savedFiltersEnabled && (
+      {/* За посиланням (`?open=`) список відібраний до однієї оплати — збережене подання тут нічого
+          не відбере, а позначилося б активним (Bug #1083); як і рядок фільтрів, ховається. */}
+      {features.savedFiltersEnabled && !openId && (
         <SavedFiltersBar<PaymentFilters>
           saved={savedFilters}
           activeId={activeSavedFilterId}

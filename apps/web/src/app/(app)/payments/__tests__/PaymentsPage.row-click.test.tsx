@@ -79,6 +79,26 @@ describe('Оплати клієнтів — стандарт кліку по р�
     await waitFor(() => expect(panelShows(BANK_TITLE)).toBe(true));
   });
 
+  // Збережене подання за посиланням нічого не відбирало (список — одна оплата за id), а кнопка
+  // подання ставала активною (Bug #1083): за посиланням поданих немає, як і рядка фільтрів.
+  // guards: BR-PAY-036
+  it('?open=<id> — збережених подань немає; без посилання — є', async () => {
+    localStorage.setItem(
+      'sto_filters_payments',
+      JSON.stringify([{ id: 'v1', name: 'Лише банк', filters: { source: 'BANK_ACCOUNT' } }]),
+    );
+    urlStore.reset(`open=${BANK.id}`);
+    apiFetchMock.mockImplementation(apiResponder(() => [BANK]));
+    const { unmount } = renderPaymentsPage();
+    await screen.findByText('Показано одну оплату за посиланням.');
+    expect(screen.queryByRole('button', { name: 'Лише банк' })).toBeNull();
+    unmount();
+
+    urlStore.reset();
+    renderPaymentsPage();
+    expect(await screen.findByRole('button', { name: 'Лише банк' })).toBeInTheDocument();
+  });
+
   // guards: BR-PAY-036
   it('?open=<id> оплати, якої немає (чужа чи не існує) — повідомлення, а не порожній список', async () => {
     urlStore.reset(`open=${BANK.id}`);
