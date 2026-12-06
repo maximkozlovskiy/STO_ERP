@@ -106,21 +106,26 @@ describe('PaymentReversalModal (BR-PAY-024)', () => {
     it.each([
       ['bank_transfer', 'Банківський переказ'],
       ['deleted_method', 'deleted_method'],
-    ])('спосіб %s — підпис «%s» (назва з довідника, інакше код)', async (code, shown) => {
-      apiFetchMock.mockImplementation((path: string) =>
-        Promise.resolve(
-          path === '/payment-methods'
-            ? [{ code: 'bank_transfer', name: 'Банківський переказ' }]
-            : {},
-        ),
-      );
-      renderModal(target({ methodLabel: null, methodCode: code }));
-      const summary = screen.getByRole('region', { name: 'Що сторнується' });
-      expect(await within(summary).findByText(shown)).toBeInTheDocument();
-      expect(
-        within(summary).queryByText(code === 'bank_transfer' ? code : 'Банківський переказ'),
-      ).toBeNull();
-    });
+      // Службовий код оплати з виписки — у довіднику його немає (Bug #1082).
+      ['bank', 'Банківська виписка'],
+    ])(
+      'спосіб %s — підпис «%s» (назва з довідника, службовий код — підпис, інакше код)',
+      async (code, shown) => {
+        apiFetchMock.mockImplementation((path: string) =>
+          Promise.resolve(
+            path === '/payment-methods'
+              ? [{ code: 'bank_transfer', name: 'Банківський переказ' }]
+              : {},
+          ),
+        );
+        renderModal(target({ methodLabel: null, methodCode: code }));
+        const summary = screen.getByRole('region', { name: 'Що сторнується' });
+        expect(await within(summary).findByText(shown)).toBeInTheDocument();
+        expect(
+          within(summary).queryByText(code === 'bank_transfer' ? code : 'Банківський переказ'),
+        ).toBeNull();
+      },
+    );
 
     // guards: BR-PAY-024
     it("з «Пов'язаних документів»: борг і «сплачено» назад, гроші не рухаються, виписка — «якщо»", () => {

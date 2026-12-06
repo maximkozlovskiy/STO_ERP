@@ -42,6 +42,9 @@
     "NONE": "No destination",
     "withName": "{{type}}: {{name}}"
   },
+  "methodSystem": {
+    "bank": "Bank statement"
+  },
   "kind": {
     "PAYMENT": "Payment",
     "PREPAYMENT": "Prepayment",

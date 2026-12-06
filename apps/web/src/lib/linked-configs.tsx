@@ -86,6 +86,8 @@ const METHOD_LABELS: Record<string, string> = {
   CARD: 'Картка',
   TRANSFER: 'Переказ',
   ONLINE: 'Онлайн',
+  // Оплата з рознесеного рядка виписки — службовий код, якого немає в довіднику НДІ.
+  bank: 'Банківська виписка',
 };
 
 function invoiceStatusBadge(status: string) {

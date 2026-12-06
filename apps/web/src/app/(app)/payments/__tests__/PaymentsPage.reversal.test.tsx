@@ -29,10 +29,15 @@ vi.mock('@/components/ui/date-picker-input', () => ({ DatePickerInput: () => nul
 vi.mock('@/components/ui/PaymentReversalModal', () => ({
   PaymentReversalModal: (p: {
     open: boolean;
-    payment: { id: string; amountText: string; fromBankStatement?: boolean } | null;
+    payment: {
+      id: string;
+      amountText: string;
+      fromBankStatement?: boolean;
+      methodLabel?: string | null;
+    } | null;
   }) =>
     p.open && p.payment ? (
-      <div data-testid="reversal-card">
+      <div data-testid="reversal-card" data-method={p.payment.methodLabel ?? ''}>
         {p.payment.id}|{p.payment.amountText}|{String(p.payment.fromBankStatement)}
       </div>
     ) : null,
@@ -74,6 +79,29 @@ describe('Оплати клієнтів — сторно з реєстру', () 
     fireEvent.click(rowMenuItem(tableRow('Клієнт Банківський'), REVERSE)!);
     const card = await screen.findByTestId('reversal-card');
     expect(card.textContent).toMatch(new RegExp(`^${BANK.id}\\|1\\s?250,00 ₴\\|false$`));
+  });
+
+  // Оплату з рядка виписки сервер пише службовим кодом `bank` — у довіднику НДІ його немає, тож
+  // колонка й картка сторно показували сирий «bank» (Bug #1082).
+  // guards: BR-PAY-036
+  it('оплата з виписки (код `bank`) — «Банківська виписка» в колонці й у картці сторно', async () => {
+    const FROM_BANK = {
+      ...BANK,
+      id: '12121212-1212-4121-8121-121212121212',
+      counterpartyName: 'Клієнт Виписка',
+      method: 'bank',
+      fromBankTransactionId: 'tx-1',
+      bankOperationDate: '2026-12-01',
+    };
+    apiFetchMock.mockImplementation(apiResponder(() => [BANK, FROM_BANK]));
+    await rendered();
+    const row = tableRow('Клієнт Виписка');
+    await waitFor(() => expect(row).toHaveTextContent('Банківська виписка'));
+    expect(within(row).queryByText('bank')).toBeNull();
+    fireEvent.click(rowMenuItem(row, REVERSE)!);
+    const card = await screen.findByTestId('reversal-card');
+    expect(card).toHaveAttribute('data-method', 'Банківська виписка');
+    expect(card.textContent).toMatch(/\|true$/);
   });
 
   // guards: BR-PAY-036

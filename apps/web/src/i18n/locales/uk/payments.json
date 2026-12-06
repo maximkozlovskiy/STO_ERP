@@ -42,6 +42,9 @@
     "NONE": "Без призначення",
     "withName": "{{type}}: {{name}}"
   },
+  "methodSystem": {
+    "bank": "Банківська виписка"
+  },
   "kind": {
     "PAYMENT": "Оплата",
     "PREPAYMENT": "Аванс",

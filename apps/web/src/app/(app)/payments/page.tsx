@@ -8,7 +8,7 @@ import { HandCoins } from 'lucide-react';
 import { FISCAL_STATUS_BADGE, FISCAL_STATUS_DESCRIPTIONS, FISCAL_STATUS_LABELS } from '@sto/shared';
 import { useAuth, useRequireAuth } from '@/lib/auth';
 import { usePayments, type Payment, type PaymentsFilter } from '@/hooks/api/usePayments';
-import { usePaymentMethodOptions } from '@/hooks/api/usePaymentMethods';
+import { paymentMethodDisplayName, usePaymentMethodOptions } from '@/hooks/api/usePaymentMethods';
 import { useCashRegisters } from '@/hooks/api/useCash';
 import { useBankAccountOptions } from '@/hooks/api/useBankStatements';
 import { EMPTY_ITEMS } from '@/hooks/api/usePaginatedList';
@@ -216,10 +216,10 @@ function PaymentsPageInner() {
   const totalPages = Math.ceil(total / limit) || 1;
 
   const { data: methods } = usePaymentMethodOptions(isAuthorized);
+  // Оплата з виписки має службовий код `bank` (у довіднику його немає) — підпис, а не код.
   const methodName = useCallback(
-    (code: string) =>
-      (Array.isArray(methods) ? methods.find(m => m.code === code)?.name : undefined) ?? code,
-    [methods],
+    (code: string) => paymentMethodDisplayName(methods, code, c => t(`methodSystem.${c}`)) ?? code,
+    [methods, t],
   );
   const { data: registers } = useCashRegisters(isAuthorized && filters.source === 'CASH_REGISTER');
   const { data: bankAccounts } = useBankAccountOptions(
@@ -767,6 +767,7 @@ function PaymentsPageInner() {
                 amountText: amountText(reverseTarget),
                 dateText: fmtDateTime(reverseTarget.createdAt),
                 partyName: reverseTarget.counterpartyName ?? null,
+                methodLabel: methodName(reverseTarget.method),
                 methodCode: reverseTarget.method,
                 fromBankStatement: !!reverseTarget.fromBankTransactionId,
               }
