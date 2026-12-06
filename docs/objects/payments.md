@@ -600,7 +600,7 @@ cd apps/api && npx vitest run src/modules/payments/<файл>.spec.ts
 | HTTP-контракт списку: query DTO, NUL (BR-PAY-025); параметри реєстру, джерело, 400 на невідоме (BR-PAY-036)                                                                      | `payments.list-query.contract.spec.ts`                   | 22     |
 | реєстр оплат: джерело (фільтр = колонка), прапорці сторно й виписки, поля рядка, первинний рядок каси (лише чинної каси), вид проводки, tenant (BR-PAY-036)                      | `payments.registry.spec.ts`                              | 12     |
 | NUL у query/param/тілі → 400, глоб. труби (BR-PAY-025, BR-SEC-NUL)                                                                                                               | `../../common/pipes/reject-nul-character.pipe.spec.ts`   | 7      |
-| секрети філії не у відповіді й кеші (BR-PAY-015)                                                                                                                                 | `../settings/settings.branch-secrets.contract.spec.ts`   | 7      |
+| секрети філії не у відповіді й кеші (BR-PAY-015)                                                                                                                                 | `../settings/settings.branch-secrets.contract.spec.ts`   | 9      |
 
 Web (`apps/web/src`), ознака «Готівка» (BR-PAY-019): `components/ui/__tests__/ClientPaymentModal.test.tsx`
 (43; поле «Каса» за ознакою способу, не за кодом) і `app/(app)/ndi/__tests__/PaymentsTab.destination.test.tsx`
@@ -644,7 +644,7 @@ E2E `apps/web/e2e/payments-registry.spec.ts` (4) — оплата рахунку
 - E2E `apps/web/e2e/work-order-third-party-invoice.spec.ts` — страхова платить за своїм рахунком,
   замовник — франшизу з шапки (порожня сума), наряд «Оплачено», баланси обох нуль.
 
-Разом: **617** кейсів — сума рядків таблиці, разом зі спеками шифрування й довідника способів оплати
+Разом: **693** кейси — сума рядків таблиці, разом зі спеками шифрування й довідника способів оплати
 (`payment-methods`) поза модулем; спеки сторно оплати (`payments.reverse*`) — у реєстрі cash.md. Цифри з
 `vitest --reporter=json` (звірено 2026-10-30), не з grep.
 

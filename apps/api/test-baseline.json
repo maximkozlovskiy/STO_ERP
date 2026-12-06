@@ -5184,13 +5184,27 @@
   ],
   "apps/api/src/modules/payments/payments.list-query.contract.spec.ts": [
    "GET /payments — query DTO і NUL (HTTP-контракт) NUL у q → 400 з текстом, а не 500 від Postgres",
+   "GET /payments — query DTO і NUL (HTTP-контракт) bankAccountId не UUID → 400, сервіс не викликається",
+   "GET /payments — query DTO і NUL (HTTP-контракт) cashRegisterId не UUID → 400, сервіс не викликається",
    "GET /payments — query DTO і NUL (HTTP-контракт) counterpartyId не UUID → 400, сервіс не викликається",
+   "GET /payments — query DTO і NUL (HTTP-контракт) fromBank не true/false → 400, сервіс не викликається",
+   "GET /payments — query DTO і NUL (HTTP-контракт) id не UUID → 400, сервіс не викликається",
    "GET /payments — query DTO і NUL (HTTP-контракт) method довший за 64 символи → 400, сервіс не викликається",
    "GET /payments — query DTO і NUL (HTTP-контракт) method масивом → 400, сервіс не викликається",
    "GET /payments — query DTO і NUL (HTTP-контракт) q масивом → 400, сервіс не викликається",
+   "GET /payments — query DTO і NUL (HTTP-контракт) reversed не true/false → 400, сервіс не викликається",
+   "GET /payments — query DTO і NUL (HTTP-контракт) source масивом → 400, сервіс не викликається",
+   "GET /payments — query DTO і NUL (HTTP-контракт) source невідоме → 400, сервіс не викликається",
+   "GET /payments — query DTO і NUL (HTTP-контракт) source у нижньому регістрі → 400, сервіс не викликається",
+   "GET /payments — query DTO і NUL (HTTP-контракт) source=BANK_ACCOUNT → 200 і те саме значення в сервісі",
+   "GET /payments — query DTO і NUL (HTTP-контракт) source=CASH_REGISTER → 200 і те саме значення в сервісі",
+   "GET /payments — query DTO і NUL (HTTP-контракт) source=NONE → 200 і те саме значення в сервісі",
+   "GET /payments — query DTO і NUL (HTTP-контракт) source=ONLINE → 200 і те саме значення в сервісі",
    "GET /payments — query DTO і NUL (HTTP-контракт) без параметрів → page 1, limit 20 (як раніше)",
+   "GET /payments — query DTO і NUL (HTTP-контракт) без прапорців reversed / fromBank → undefined (фільтр не застосовано), а не false",
    "GET /payments — query DTO і NUL (HTTP-контракт) невідомий параметр → 400, сервіс не викликається",
-   "GET /payments — query DTO і NUL (HTTP-контракт) усі параметри рядками → 200; у сервіс ідуть ті самі значення, page/limit — числа"
+   "GET /payments — query DTO і NUL (HTTP-контракт) усі параметри рядками → 200; у сервіс ідуть ті самі значення, page/limit — числа",
+   "GET /payments — query DTO і NUL (HTTP-контракт) фільтри реєстру: source, каса, рахунок, reversed і fromBank → у сервіс, прапорці — boolean"
   ],
   "apps/api/src/modules/payments/payments.money-model.spec.ts": [
    "CreatePaymentDto — межі суми (Bug #846) найбільша сума, яку вміщує колонка, проходить",
@@ -5303,6 +5317,20 @@
    "Політика повторів черг зовнішніх API (статичний сторож, CLAUDE.md «Офлайн-незалежність») жодна черга зовнішнього API не має attempts < 10 чи не-exponential backoff — крім відомих порушень із білого списку",
    "Політика повторів черг зовнішніх API (статичний сторож, CLAUDE.md «Офлайн-незалежність») кожна черга з коду класифікована: зовнішнє API або внутрішня (нова черга змушує вирішити)",
    "Політика повторів черг зовнішніх API (статичний сторож, CLAUDE.md «Офлайн-незалежність») сторож бачить код: перепис add()-сайтів зовнішніх черг збігається, нерозібраних викликів немає"
+  ],
+  "apps/api/src/modules/payments/payments.registry.spec.ts": [
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) cashRegisterId / bankAccountId — лише оплати цієї каси чи рахунку",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) fromBank=true — оплата з живого рядка виписки; видалений рядок виписки — «не з виписки»",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) id — лише ця оплата (адреса `?open=<id>`), і лише своєї організації",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) reversed=true — лише сторновані, false — лише чинні",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) source=… дає рівно оплати з цим джерелом; чотири відбори не перетинаються й покривають усі",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) колонка «джерело» рядка збігається з відбором, у який рядок потрапляє",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) оплата з касою без типу (cashRegisterId без sourceType) — «Каса», не «без призначення»",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) рядок каси у видаленій касі — без переходу (сторінка «Каса» видаленої каси не показує)",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) рядок: inCashDesk і первинний рядок каси (не сторно); «сміття» з касою без рядка — без переходу",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) рядок: номери документів, онлайн і шлюз, вид проводки, хто сторнував",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) стара оплата без призначення, але з рядком каси — inCashDesk і її рядок каси",
+   "PaymentsService.findAll — реєстр «Оплати клієнтів» (BR-PAY-036) фільтри реєстру не послаблюють tenant: каса й рядок іншої організації не потрапляють"
   ],
   "apps/api/src/modules/payments/payments.reversal-excluded.spec.ts": [
    "CheckboxProcessor — чек за сторновану оплату не пробивається несторнована оплата → чек пробито (контроль)",
