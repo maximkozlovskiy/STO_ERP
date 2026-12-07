@@ -159,20 +159,29 @@ export class CashService {
     }
 
     const run = async (client: Prisma.TransactionClient) => {
-      // Черга операцій однієї каси — для ОБОХ напрямів. Видачі: зовнішня транзакція викликача
-      // (оплата постачальнику, зарплата) зазвичай ReadCommitted — дві одночасні видачі читали той
-      // самий залишок і обидві проходили, каса йшла в мінус (review 2026-10-14: дві оплати по 60 при
-      // залишку 100 → −20). Надходження: позначка каси на видалення перевіряє нульовий залишок під
-      // тим самим блокуванням (BR-CASH-035), тож прихід не може лягти в касу, яку щойно позначили.
-      // Блокування живе до кінця транзакції. У власній Serializable-транзакції воно зайве, але не
-      // шкодить: там конфлікт ловить SSI.
-      await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cash-register:${register.id}`}))`;
-      // Каса могла бути позначена на видалення, поки операція чекала черги (BR-CASH-035).
-      const alive = await client.cashRegister.findFirst({
-        where: { id: register.id, orgId, deletedAt: null },
-        select: { id: true },
-      });
-      if (!alive)
+      // Черга ВИДАЧ однієї каси. Зовнішня транзакція викликача (оплата постачальнику, зарплата)
+      // зазвичай ReadCommitted — дві одночасні видачі читали той самий залишок і обидві проходили,
+      // каса йшла в мінус (review 2026-10-14: дві оплати по 60 при залишку 100 → −20). Блокування
+      // живе до кінця транзакції. У власній Serializable-транзакції воно зайве, але не шкодить.
+      // Надходження його НЕ беруть: оплата клієнта бере його вже ПІСЛЯ наряду й рахунку розрахунків,
+      // а сторно каси — ДО них (`CashDeskService.reverse`), і зустрічний порядок давав deadlock
+      // (review 2026-12-07, відтворено на Postgres: прихід за нарядом ‖ сторно оплати того наряду).
+      if (input.direction === 'OUT') {
+        await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cash-register:${register.id}`}))`;
+      }
+      // BR-CASH-035: каса жива — під спільним блокуванням рядка каси (`FOR SHARE`), яке тримається
+      // до кінця транзакції. Позначка на видалення бере `FOR UPDATE` того ж рядка й лише потім читає
+      // залишок, тож або чекає цієї операції й бачить її в залишку, або позначає першою — і тоді тут
+      // ReadCommitted бачить касу вже видаленою (0 рядків → 404), а Serializable отримує конфлікт
+      // серіалізації (→ 400 «повторіть»). Звичайне читання тут не годиться: знімок Serializable
+      // зроблено ДО очікування, і воно бачило б касу живою (review 2026-12-07, відтворено).
+      // `FOR SHARE` сумісний сам із собою — операції однієї каси одна одну не чекають.
+      const alive = await client.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM cash_registers
+        WHERE id = ${register.id}::uuid AND "orgId" = ${orgId}::uuid AND "deletedAt" IS NULL
+        FOR SHARE
+      `;
+      if (alive.length === 0)
         throw new NotFoundException(translateError('err.cashRegister.notFound', getLocale()));
       // Overdraft-guard: OUT не може вигнати касу в мінус. Баланс читаємо ТИМ САМИМ client, що й
       // insert нижче — тож multi-OUT в одній tx (payroll: OUT на співробітника) враховує вже-списане

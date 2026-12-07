@@ -7,9 +7,10 @@ import { CashRegistersService } from './cash-registers.service';
  * TECH-DEBT №99). Видалена каса зникає з вкладки «Операції», тож готівка «зникла б» разом із нею,
  * а готівкову оплату такої каси не було б де сторнувати.
  *
- * Перевірка залишку йде під тим самим блокуванням, що й кожна касова операція
- * (`pg_advisory_xact_lock(hashtext('cash-register:<id>'))`, `CashService.createOperation`): прихід,
- * що чекав черги, після позначки бачить касу видаленою (кейс у `cash.service.spec.ts`).
+ * Залишок читається під `FOR UPDATE` рядка каси, а кожна касова операція тримає той самий рядок
+ * `FOR SHARE` (`CashService.createOperation`): позначка чекає операцій у дорозі, а операція, що
+ * прийшла після, бачить касу видаленою (кейс у `cash.service.spec.ts`). Черга видач
+ * (`pg_advisory_xact_lock`) тут не береться — інакше зустрічний порядок блокувань (review 2026-12-07).
  *
  * Mutation-verify (2026-12-07): прибрати перевірку залишку → три кейси 400 червоні; поріг `> 0`
  * замість `≠ 0` → кейс «від'ємний залишок» червоний.
@@ -20,7 +21,7 @@ describe('CashRegistersService.remove — каса з грошима (BR-CASH-03
   let prisma: {
     cashRegister: { findFirst: ReturnType<typeof vi.fn>; updateMany: ReturnType<typeof vi.fn> };
     cashShift: { findFirst: ReturnType<typeof vi.fn> };
-    $executeRaw: ReturnType<typeof vi.fn>;
+    $queryRaw: ReturnType<typeof vi.fn>;
     $transaction: ReturnType<typeof vi.fn>;
   };
   const cache = { get: vi.fn(), set: vi.fn(), del: vi.fn().mockResolvedValue(undefined) };
@@ -34,7 +35,7 @@ describe('CashRegistersService.remove — каса з грошима (BR-CASH-03
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       cashShift: { findFirst: vi.fn().mockResolvedValue(null) },
-      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'reg' }]),
       $transaction: vi.fn(),
     };
     prisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) => fn(prisma));
@@ -65,12 +66,19 @@ describe('CashRegistersService.remove — каса з грошима (BR-CASH-03
   });
 
   // guards: BR-CASH-035
-  it('порядок: блокування каси → залишок у тій самій транзакції → позначка', async () => {
+  it('порядок: FOR UPDATE рядка каси → залишок у тій самій транзакції → позначка', async () => {
     await svc.remove(ORG, REG);
-    const [, key] = prisma.$executeRaw.mock.calls[0] as [readonly string[], string];
-    expect(key).toBe(`cash-register:${REG}`);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = prisma.$queryRaw.mock.calls[0] as [
+      readonly string[],
+      ...unknown[],
+    ];
+    const sql = strings.join('?');
+    expect(sql).toContain('FROM cash_registers');
+    expect(sql).toMatch(/FOR UPDATE\s*$/);
+    expect(values).toEqual([REG, ORG]);
     expect(cash.getBalance).toHaveBeenCalledWith(ORG, REG, prisma);
-    expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       cash.getBalance.mock.invocationCallOrder[0],
     );
     expect(cash.getBalance.mock.invocationCallOrder[0]).toBeLessThan(
@@ -82,7 +90,7 @@ describe('CashRegistersService.remove — каса з грошима (BR-CASH-03
   it('чужа чи вже видалена каса → 404 до будь-якого блокування', async () => {
     prisma.cashRegister.findFirst.mockResolvedValue(null);
     await expect(svc.remove(ORG, REG)).rejects.toBeInstanceOf(NotFoundException);
-    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
     expect(prisma.cashRegister.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: REG, orgId: ORG, deletedAt: null } }),
     );

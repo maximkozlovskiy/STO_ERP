@@ -215,10 +215,17 @@ export class CashRegistersService {
     await this.prisma.$transaction(
       async tx => {
         // BR-CASH-035: касу з грошима позначити на видалення не можна — інакше готівка зникла б
-        // разом із касою (вкладка «Операції» видаленої каси не показує). Залишок читається під
-        // тим самим блокуванням, що й кожна касова операція (`CashService.createOperation`):
-        // прихід, що чекав черги, після позначки побачить касу видаленою й відмовить.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cash-register:${id}`}))`;
+        // разом із касою (вкладка «Операції» видаленої каси не показує). Рядок каси — `FOR UPDATE`
+        // ДО читання залишку: кожна касова операція тримає його `FOR SHARE`
+        // (`CashService.createOperation`), тож позначка чекає операцій у дорозі й бачить їх у
+        // залишку, а операція, що прийшла після, бачить касу видаленою й відмовляє. Дорадче
+        // блокування черги видач тут свідомо НЕ береться: транзакція, що вже тримає рядок каси й
+        // далі просить чергу видач, зустрілась би з позначкою у зворотному порядку (deadlock).
+        await tx.$queryRaw`
+          SELECT id FROM cash_registers
+          WHERE id = ${id}::uuid AND "orgId" = ${orgId}::uuid
+          FOR UPDATE
+        `;
         const balance = await this.cash.getBalance(orgId, id, tx);
         if (Math.abs(balance) >= 0.005) {
           const locale = getLocale();

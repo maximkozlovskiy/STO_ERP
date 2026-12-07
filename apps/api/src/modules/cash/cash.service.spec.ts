@@ -24,8 +24,10 @@ function makeMocks() {
       expenseCategory: { findFirst: vi.fn() },
       garageBranch: { findFirst: vi.fn() },
       currency: { findFirst: vi.fn() },
-      // Черга операцій каси (pg_advisory_xact_lock) — для обох напрямів (BR-CASH-035).
+      // Черга видач каси (pg_advisory_xact_lock) — лише для OUT (BR-CASH-006).
       $executeRaw: vi.fn().mockResolvedValue(1),
+      // Каса жива під `FOR SHARE` рядка каси (BR-CASH-035): за замовчуванням — жива.
+      $queryRaw: vi.fn().mockResolvedValue([{ id: REG }]),
       $transaction: vi.fn(),
     },
     audit: { record: vi.fn().mockResolvedValue(undefined) },
@@ -58,8 +60,7 @@ describe('CashService.createOperation — єдина точка руху', () =>
   beforeEach(() => {
     m = makeMocks();
     service = makeService(m);
-    // Повторна перевірка каси під блокуванням (BR-CASH-035): за замовчуванням каса жива — тести
-    // перекривають лише ПЕРШЕ читання (`mockResolvedValueOnce`).
+    // За замовчуванням каса знайдена — тести перекривають лише ПЕРШЕ читання (`mockResolvedValueOnce`).
     m.prisma.cashRegister.findFirst.mockResolvedValue({ id: REG, isFiscal: false, branchId: 'b1' });
     // Overdraft-guard читає баланс для OUT: за замовчуванням каса має вдосталь готівки
     // (initialBalance=100000, нульові агрегати) — конкретні тести перекривають за потреби.
@@ -347,6 +348,7 @@ describe('CashService.createOperation — єдина точка руху', () =>
       expenseCategory: m.prisma.expenseCategory,
       cashOperation: m.prisma.cashOperation,
       $executeRaw: m.prisma.$executeRaw,
+      $queryRaw: m.prisma.$queryRaw,
     };
     await service.createOperation(
       ORG,
@@ -540,6 +542,7 @@ describe('CashService.createOperation — overdraft-guard (OUT не нижче 0
       expenseCategory: m.prisma.expenseCategory,
       cashOperation: m.prisma.cashOperation,
       $executeRaw: m.prisma.$executeRaw,
+      $queryRaw: m.prisma.$queryRaw,
     } as never;
 
     // Перший OUT 60 — проходить (баланс 100 ≥ 60).
@@ -571,6 +574,7 @@ describe('CashService.createOperation — overdraft-guard (OUT не нижче 0
       expenseCategory: m.prisma.expenseCategory,
       cashOperation: m.prisma.cashOperation,
       $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([{ id: REG }]),
     };
     await service.createOperation(
       ORG,
@@ -588,8 +592,10 @@ describe('CashService.createOperation — overdraft-guard (OUT не нижче 0
     );
   });
 
+  // Надходження в черзі видач не стоїть: оплата клієнта бере її ПІСЛЯ наряду й рахунку
+  // розрахунків, сторно каси — ДО них, і зустрічний порядок давав deadlock (review 2026-12-07).
   // guards: BR-CASH-035
-  it('внесення теж стає в чергу каси: блокування до запису, залишок не перевіряється', async () => {
+  it('внесення черги видач не бере: лише FOR SHARE рядка каси до запису, залишок не читається', async () => {
     const m = makeMocks();
     const service = makeService(m);
     armBalance(m, 0);
@@ -599,22 +605,52 @@ describe('CashService.createOperation — overdraft-guard (OUT не нижче 0
       amount: 100,
       reason: 'MANUAL_IN',
     });
-    expect(m.prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    const [, key] = m.prisma.$executeRaw.mock.calls[0] as [readonly string[], string];
-    expect(key).toBe(`cash-register:${REG}`);
-    expect(m.prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(m.prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(m.prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = m.prisma.$queryRaw.mock.calls[0] as [
+      readonly string[],
+      ...unknown[],
+    ];
+    const sql = strings.join('?');
+    expect(sql).toContain('FROM cash_registers');
+    expect(sql).toContain('"deletedAt" IS NULL');
+    expect(sql).toMatch(/FOR SHARE\s*$/);
+    expect(values).toEqual([REG, ORG]);
+    expect(m.prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
       m.prisma.cashOperation.create.mock.invocationCallOrder[0],
     );
     expect(m.prisma.cashOperation.aggregate).not.toHaveBeenCalled();
   });
 
   // guards: BR-CASH-035
-  it('каса позначена на видалення, поки операція чекала черги → 404, нічого не пишеться', async () => {
+  it('видача: черга видач → FOR SHARE рядка каси → залишок', async () => {
     const m = makeMocks();
     const service = makeService(m);
-    m.prisma.cashRegister.findFirst
-      .mockResolvedValueOnce({ id: REG, isFiscal: false, branchId: 'b1' })
-      .mockResolvedValueOnce(null);
+    armBalance(m, 1000);
+    await service.createOperation(ORG, {
+      cashRegisterId: REG,
+      direction: 'OUT',
+      amount: 100,
+      reason: 'MANUAL_OUT',
+    });
+    expect(m.prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      m.prisma.$queryRaw.mock.invocationCallOrder[0],
+    );
+    expect(m.prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      m.prisma.cashOperation.aggregate.mock.invocationCallOrder[0],
+    );
+  });
+
+  // guards: BR-CASH-035
+  it('каса позначена на видалення, поки операція йшла → 404, нічого не пишеться', async () => {
+    const m = makeMocks();
+    const service = makeService(m);
+    m.prisma.cashRegister.findFirst.mockResolvedValueOnce({
+      id: REG,
+      isFiscal: false,
+      branchId: 'b1',
+    });
+    m.prisma.$queryRaw.mockResolvedValueOnce([]);
     await expect(
       service.createOperation(ORG, {
         cashRegisterId: REG,
@@ -624,8 +660,6 @@ describe('CashService.createOperation — overdraft-guard (OUT не нижче 0
       }),
     ).rejects.toThrow('Касу не знайдено');
     expect(m.prisma.cashOperation.create).not.toHaveBeenCalled();
-    const recheck = m.prisma.cashRegister.findFirst.mock.calls[1]?.[0] as { where: unknown };
-    expect(recheck.where).toEqual({ id: REG, orgId: ORG, deletedAt: null });
   });
 
   // guards: BR-CASH-011

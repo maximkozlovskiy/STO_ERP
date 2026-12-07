@@ -29,7 +29,7 @@ describe('CashRegistersService — каса з відкритою зміною (
     garageBranch: { findFirst: ReturnType<typeof vi.fn> };
     branchProviderConfig: { findFirst: ReturnType<typeof vi.fn> };
     cashShift: { findFirst: ReturnType<typeof vi.fn> };
-    $executeRaw: ReturnType<typeof vi.fn>;
+    $queryRaw: ReturnType<typeof vi.fn>;
     $transaction: ReturnType<typeof vi.fn>;
   };
   const cache = { get: vi.fn(), set: vi.fn(), del: vi.fn().mockResolvedValue(undefined) };
@@ -78,7 +78,7 @@ describe('CashRegistersService — каса з відкритою зміною (
       garageBranch: { findFirst: vi.fn() },
       branchProviderConfig: { findFirst: vi.fn() },
       cashShift: { findFirst: vi.fn().mockResolvedValue(null) },
-      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'reg' }]),
       // Позначка на видалення — у транзакції з блокуванням каси (BR-CASH-035): той самий мок.
       $transaction: vi.fn(),
     };

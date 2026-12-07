@@ -361,6 +361,8 @@ export function makeMocks() {
       currency: { findFirst: vi.fn() },
       // Блокування каси перед читанням залишку (pg_advisory_xact_lock) — лише для видачі.
       $executeRaw: vi.fn().mockResolvedValue(1),
+      // Каса жива під `FOR SHARE` рядка каси (BR-CASH-035) — для обох напрямів; за замовч. жива.
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'cash-register-alive' }]),
       $transaction: vi.fn(),
     },
     audit: { record: vi.fn().mockResolvedValue(undefined) },
