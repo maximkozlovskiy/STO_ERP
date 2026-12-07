@@ -70,7 +70,8 @@
     "fieldName": "Назва",
     "fieldAddress": "Адреса",
     "namePlaceholder": "Головна філія",
-    "addressPlaceholder": "вул. Гагаріна 12, Київ"
+    "addressPlaceholder": "вул. Гагаріна 12, Київ",
+    "modalTitleView": "Філія — перегляд"
   },
   "zones": {
     "colName": "Назва",
@@ -81,7 +82,8 @@
     "fieldBranch": "Філія",
     "fieldName": "Назва",
     "fieldType": "Тип",
-    "namePlaceholder": "Механічна зона А"
+    "namePlaceholder": "Механічна зона А",
+    "modalTitleView": "Зона — перегляд"
   },
   "lifts": {
     "colName": "Назва",
@@ -108,7 +110,8 @@
     "maxWeightPositive": "Вантажність має бути додатнім числом",
     "detailLastMaintenance": "Останнє ТО:",
     "detailNextMaintenance": "Наступне ТО:",
-    "detailSoon": "(незабаром)"
+    "detailSoon": "(незабаром)",
+    "modalTitleView": "Пост — перегляд"
   },
   "warehouses": {
     "colName": "Назва",
@@ -124,6 +127,25 @@
     "fieldType": "Тип",
     "namePlaceholder": "Основний склад",
     "checkboxMain": "Основний склад",
-    "mainWillBeUnset": "«{{name}}» буде знятий з основного"
+    "mainWillBeUnset": "«{{name}}» буде знятий з основного",
+    "modalTitleView": "Склад — перегляд"
+  },
+  "panel": {
+    "tabInfo": "Інформація",
+    "sectionActions": "Дії",
+    "yes": "Так",
+    "no": "Ні"
+  },
+  "actions": {
+    "markForDeletion": "Позначити на видалення"
+  },
+  "readOnly": {
+    "banner": "Запис позначено на видалення — лише перегляд"
+  },
+  "empty": {
+    "branches": "Філій немає",
+    "zones": "Зон немає",
+    "lifts": "Постів немає",
+    "warehouses": "Складів немає"
   }
 }

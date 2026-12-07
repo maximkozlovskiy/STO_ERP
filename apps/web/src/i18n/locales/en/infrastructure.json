@@ -70,7 +70,8 @@
     "fieldName": "Name",
     "fieldAddress": "Address",
     "namePlaceholder": "Main branch",
-    "addressPlaceholder": "12 Haharina St, Kyiv"
+    "addressPlaceholder": "12 Haharina St, Kyiv",
+    "modalTitleView": "Branch — view"
   },
   "zones": {
     "colName": "Name",
@@ -81,7 +82,8 @@
     "fieldBranch": "Branch",
     "fieldName": "Name",
     "fieldType": "Type",
-    "namePlaceholder": "Mechanical zone A"
+    "namePlaceholder": "Mechanical zone A",
+    "modalTitleView": "Zone — view"
   },
   "lifts": {
     "colName": "Name",
@@ -108,7 +110,8 @@
     "maxWeightPositive": "Capacity must be a positive number",
     "detailLastMaintenance": "Last maintenance:",
     "detailNextMaintenance": "Next maintenance:",
-    "detailSoon": "(soon)"
+    "detailSoon": "(soon)",
+    "modalTitleView": "Bay — view"
   },
   "warehouses": {
     "colName": "Name",
@@ -124,6 +127,25 @@
     "fieldType": "Type",
     "namePlaceholder": "Main warehouse",
     "checkboxMain": "Main warehouse",
-    "mainWillBeUnset": "“{{name}}” will be unset as main"
+    "mainWillBeUnset": "“{{name}}” will be unset as main",
+    "modalTitleView": "Warehouse — view"
+  },
+  "panel": {
+    "tabInfo": "Details",
+    "sectionActions": "Actions",
+    "yes": "Yes",
+    "no": "No"
+  },
+  "actions": {
+    "markForDeletion": "Mark for deletion"
+  },
+  "readOnly": {
+    "banner": "This record is marked for deletion — view only"
+  },
+  "empty": {
+    "branches": "No branches",
+    "zones": "No zones",
+    "lifts": "No bays",
+    "warehouses": "No warehouses"
   }
 }
