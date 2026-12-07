@@ -283,10 +283,10 @@ expenseCategoryId? }` (без `counterpartyId` і `invoiceId`):
     рядка виписки (`originBankTransactionId` порожнє) і не підтверджена іншим рядком
     (`settledBankTransactionId` порожнє); валюта оплати (`currencyId ?? базова`) = валюта рахунку рядка;
     призначення — рахунок цього рядка або без банківського рахунку (термінал / QR без призначення). Будь-яка
-    невідповідна → 400 `err.bank.paymentLinkMismatch` з номером документа чи датою оплати; повтор id → 400;
+    невідповідна → 400 `err.bankStatement.paymentLinkMismatch` з номером документа чи датою оплати; повтор id → 400;
   - **комісія = Σ сум оплат − сума рядка**, рахує сервер (клієнт її не шле): < 0 (оплат менше, ніж прийшло)
-    → 400 `err.bank.paymentLinkShort`; > 0 → обов'язкова стаття витрат типу `EXPENSE` (інакше 400
-    `err.bank.paymentLinkFeeCategory`); 0 → стаття ігнорується. Поріг рівності — пів копійки;
+    → 400 `err.bankStatement.paymentLinkShort`; > 0 → обов'язкова стаття витрат типу `EXPENSE` (інакше 400
+    `err.bankStatement.paymentLinkFeeCategory`); 0 → стаття ігнорується. Поріг рівності — пів копійки;
   - **нічого не проводиться** — борг погашено самою оплатою. Рядок → `MATCHED`, `matchedType = PAYMENT_LINK`,
     `feeAmount` (null при 0), `expenseCategoryId` (стаття комісії), `counterpartyId` = контрагент, якщо в
     оплатах він один, інакше null; `paymentId` лишається null. Оплати → `settledBankTransactionId` = рядок;
