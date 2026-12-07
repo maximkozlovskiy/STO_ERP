@@ -205,7 +205,12 @@
     "fieldDepth": "Глибина, м",
     "fieldVolume": "Об'єм, м³",
     "fieldWeight": "Вага, кг",
-    "dimPlaceholder": "0.0"
+    "dimPlaceholder": "0.0",
+    "editModalTitle": "Редагувати одиницю виміру",
+    "viewTitle": "Одиниця виміру — перегляд",
+    "systemReadOnly": "Системна одиниця — лише перегляд",
+    "typeSystem": "Системна",
+    "typeCustom": "Власна"
   },
   "brands": {
     "colName": "Назва бренду",
@@ -230,7 +235,8 @@
     "synonymsOptional": "(необов'язково)",
     "synonymsHint": "Альтернативні написання бренду від різних постачальників (Bosh, БОШ, BOSCH)",
     "removeSynonym": "Видалити синонім {{synonym}}",
-    "synonymPlaceholder": "Введіть синонім і натисніть Enter або +"
+    "synonymPlaceholder": "Введіть синонім і натисніть Enter або +",
+    "viewTitle": "Бренд — перегляд"
   },
   "goodStatuses": {
     "colName": "Назва статусу",

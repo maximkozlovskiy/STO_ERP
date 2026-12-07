@@ -380,5 +380,10 @@
   "documentFile": {
     "printError": "Could not prepare the document for printing",
     "saveAsError": "Could not save the file"
+  },
+  "refList": {
+    "tabInfo": "Details",
+    "readOnlyBanner": "The record is marked for deletion — read only",
+    "statusViewTitle": "Status — view"
   }
 }

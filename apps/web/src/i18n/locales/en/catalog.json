@@ -205,7 +205,12 @@
     "fieldDepth": "Depth, m",
     "fieldVolume": "Volume, m³",
     "fieldWeight": "Weight, kg",
-    "dimPlaceholder": "0.0"
+    "dimPlaceholder": "0.0",
+    "editModalTitle": "Edit unit of measure",
+    "viewTitle": "Unit of measure — view",
+    "systemReadOnly": "System unit — read only",
+    "typeSystem": "System",
+    "typeCustom": "Custom"
   },
   "brands": {
     "colName": "Brand name",
@@ -230,7 +235,8 @@
     "synonymsOptional": "(optional)",
     "synonymsHint": "Alternative brand spellings from different suppliers (Bosh, БОШ, BOSCH)",
     "removeSynonym": "Delete synonym {{synonym}}",
-    "synonymPlaceholder": "Enter a synonym and press Enter or +"
+    "synonymPlaceholder": "Enter a synonym and press Enter or +",
+    "viewTitle": "Brand — view"
   },
   "goodStatuses": {
     "colName": "Status name",
