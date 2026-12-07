@@ -510,6 +510,8 @@ export const en: Record<string, string> = {
     'The payment was taken at a cash register — reverse the cash operation on the Cash page',
   'err.payment.reversalOnlineQr':
     'An online QR payment cannot be reversed here — refund it in the payment service account',
+  'err.payment.reversalLinkedBankRow':
+    'The payment is confirmed by the bank statement row of {{date}} — unmatch the row in "Bank payments" first',
   'err.payment.alreadyReversed': 'The payment has already been reversed',
   'err.payment.cashRequiresRegister': 'Specify a cash register for a cash payment',
   'err.payment.methodUnavailable':
@@ -969,6 +971,13 @@ export const en: Record<string, string> = {
   'err.bankStatement.supplierPaymentNotFound': 'Supplier payment not found',
   'err.bankStatement.supplierPaymentMismatch':
     'The supplier payment does not match: a confirmed payment from the same account for the same amount is required',
+  'err.bankStatement.paymentLinkMismatch':
+    'Payment {{payment}} cannot be linked to this row: it is reversed, in a cash register, created from another statement row, already confirmed by another row, in another currency or on another account',
+  'err.bankStatement.paymentLinkShort':
+    'The selected payments ({{selected}}) total less than the row ({{row}}) — add payments',
+  'err.bankStatement.paymentLinkFeeCategory': 'Fee {{fee}} — choose an expense category for it',
+  'err.bankStatement.paymentLinkDuplicate': 'The same payment is selected twice',
+  'err.bankStatement.paymentCandidatesRange': 'The payment search period must not exceed 92 days',
   'err.bankStatement.supplierPaymentAlreadyLinked':
     'This supplier payment is already linked to another bank payment',
   'err.bankStatement.purchaseOrderNotFound': 'Purchase order not found',

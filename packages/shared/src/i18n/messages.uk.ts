@@ -502,6 +502,8 @@ export const uk: Record<string, string> = {
     'Оплата прийнята через касу — сторнуйте касову операцію на сторінці «Каса»',
   'err.payment.reversalOnlineQr':
     'Онлайн-оплату за QR тут не сторнувати — повернення робиться в кабінеті платіжного сервісу',
+  'err.payment.reversalLinkedBankRow':
+    'Оплату підтверджено рядком виписки від {{date}} — спершу розрознесіть рядок у «Банківських платежах»',
   'err.payment.alreadyReversed': 'Оплату вже сторновано',
   'err.payment.cashRequiresRegister': 'Для оплати готівкою вкажіть касу',
   'err.payment.methodUnavailable':
@@ -948,6 +950,13 @@ export const uk: Record<string, string> = {
   'err.bankStatement.supplierPaymentNotFound': 'Оплату постачальнику не знайдено',
   'err.bankStatement.supplierPaymentMismatch':
     'Оплата постачальнику не відповідає платежу: потрібні проведена оплата з того самого рахунку на ту саму суму',
+  'err.bankStatement.paymentLinkMismatch':
+    'Оплату {{payment}} не можна привʼязати до цього рядка: вона сторнована, у касі, створена з іншого рядка виписки, уже підтверджена іншим рядком, в іншій валюті чи на іншому рахунку',
+  'err.bankStatement.paymentLinkShort':
+    'Сума вибраних оплат ({{selected}}) менша за суму рядка ({{row}}) — доберіть оплати',
+  'err.bankStatement.paymentLinkFeeCategory': 'Комісія {{fee}} — вкажіть статтю витрат для неї',
+  'err.bankStatement.paymentLinkDuplicate': 'Оплату вибрано двічі',
+  'err.bankStatement.paymentCandidatesRange': 'Період пошуку оплат — не довше 92 днів',
   'err.bankStatement.supplierPaymentAlreadyLinked':
     'Цю оплату постачальнику вже прив’язано до іншого платежу',
   'err.bankStatement.purchaseOrderNotFound': 'Замовлення постачальнику не знайдено',

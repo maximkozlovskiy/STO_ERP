@@ -227,6 +227,7 @@ enum BankTransactionMatchType {
   TRANSFER // переказ між власними рахунками (обидва напрямки), без проведення
   CASH_WITHDRAWAL // вихідний: зняття готівки в касу → CashOperation IN
   SUPPLIER_REFUND_IN // вхідний: повернення від постачальника → SUPPLIER_PAYMENT_RETURN (TECH-DEBT (б) №48)
+  PAYMENT_LINK // вхідний: підтвердження НАЯВНИХ оплат клієнтів (1:1 чи пакет еквайра з комісією), без проведення (BR-BANK-050)
 }
 
 // Джерело завантаження банк-транзакції.

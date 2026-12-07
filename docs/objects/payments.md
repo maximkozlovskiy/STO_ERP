@@ -490,6 +490,20 @@ PinCode/CashRegisterId`; monobank: `monobankToken/ApiUrl`). Лише FISCAL(chec
   `GET /payments` (OWNER, ADMIN, ACCOUNTANT, RECEPTIONIST), сторно — `PAYMENT_REVERSAL_ROLES`. Оплата, чиє
   призначення в dev-базі зникло (старе прибирання E2E сирим `DELETE` кас і рахунків, FK `SET NULL`), показує
   джерело за `sourceType` без назви і без переходу в касу.
+  **Доповнення 2026-12-07 (етап 2, BR-PAY-037, BR-BANK-050):** `fromBank` — за походженням
+  (`originBankTransactionId`), тож знаходить і сторновані; поля `fromBankTransactionId` / `bankOperationDate`
+  — рядок ПОХОДЖЕННЯ (і після сторно), нове `originBankRowReleased` (`true` — рядок звільнено сторно,
+  BR-BANK-040) і `settledBankTransactionId` / `settledBankOperationDate` (рядок, що ПІДТВЕРДИВ оплату).
+  Фільтр `reconciled`: `true` — є рядок походження чи підтвердження; `false` — безготівкова (не в касі),
+  не сторнована, без жодного з двох рядків. Колонка «Виписка» — дата будь-якого з двох рядків.
+- **BR-PAY-037**: **Походження оплати з виписки не губиться** (рішення власника 2026-12-07). Рознесення
+  вхідного рядка, що СТВОРЮЄ оплату (`matchTransaction`, рознесення з розподілом BR-BANK-041), пише
+  `Payment.originBankTransactionId` = рядок, у тій самій транзакції. Поле пишеться один раз і не
+  стирається: сторно (BR-PAY-024) звільняє рядок (`BankTransaction.paymentId = null`, BR-BANK-040), а
+  походження лишається — реєстр показує «з виписки» і для сторнованої, панель — «рядок від ДД.ММ.РРРР
+  повернуто в нерознесені» (рядок `UNMATCHED`) чи «рознесено заново» (рядок знову `MATCHED`). Історичні
+  оплати отримали поле міграцією `20261207120000` з живого `paymentId`; оплати, чий рядок звільнено до неї,
+  походження не мають. (`PaymentsService.createInTx` / `BankReconciliationService.postIncoming`)
 - **BR-PAY-023**: **Безготівкова оплата — лише з призначенням** (рішення власника 2026-10-22). Оплата
   будь-яким способом, крім «Готівки», мусить мати призначення після розв'язання (BR-PAY-002): банківський
   рахунок із запиту чи за замовчуванням способу, або касу, коли вона — призначення способу за замовчуванням
@@ -531,7 +545,12 @@ PinCode/CashRegisterId`; monobank: `monobankToken/ApiUrl`). Лише FISCAL(chec
   виписки CAS MATCHED → UNMATCHED, `paymentId = null`, `unmatchReason/At/By` — рядок можна рознести заново
   (BR-BANK-040). Причину й автора сторно оплата зберігає (`reversalReason`, `reversedBy`) — для будь-якого
   сторно, касового теж. Дія «Сторнувати» — у «Пов'язаних документах» рахунку й наряду (рядок оплати) і на
-  рознесеному вхідному рядку «Банківських платежів». `PaymentsService.reverseNonCash`, `PaymentReversalModal`
+  рознесеному вхідному рядку «Банківських платежів». **Оплату, ПІДТВЕРДЖЕНУ рядком виписки**
+  (`settledBankTransactionId`, BR-BANK-050), сторнувати не можна — 400 `err.payment.reversalLinkedBankRow`
+  «Оплату підтверджено рядком виписки від ДД.ММ.РРРР — спершу розрознесіть рядок»: рядок пакета покриває й
+  інші оплати й комісію (як `reverseUnreconcileFirst` у постачальників). Умова — і в CAS спільного `reverse`
+  (`settledBankTransactionId: null` поруч із `reversedAt: null`), тож паралельні прив'язка й сторно не
+  проходять обидва (прив'язка блокує рядки оплат `FOR UPDATE`). `PaymentsService.reverseNonCash`, `PaymentReversalModal`
 
 ### Конкретні провайдери
 

@@ -88,6 +88,13 @@ model Payment {
   // (`POST /payments/:id/reverse`). Безготівкове сторно касового рядка не має.
   reversalReason          String?
   reversedBy              String?  @db.Uuid
+  // BR-PAY-037: рядок виписки, з якого оплату СТВОРЕНО рознесенням. На відміну від
+  // `BankTransaction.paymentId` (живий зв'язок, знімається сторно — BR-BANK-040) лишається й після
+  // сторно: реєстр показує «з виписки» і для сторнованих. Пишеться один раз (виняток з append-only).
+  originBankTransactionId  String?  @db.Uuid
+  // BR-BANK-050: рядок виписки, яким ПІДТВЕРДЖЕНО вже наявну оплату (переказ клієнта 1:1 чи пакет
+  // еквайра N:1 із комісією). Знімається розрознесенням рядка; нічого не проводить.
+  settledBankTransactionId String?  @db.Uuid
   syncVersion     BigInt   @default(0)
   createdAt       DateTime @default(now())
 
@@ -97,7 +104,9 @@ model Payment {
   bankAccount     BankAccount?     @relation(fields: [bankAccountId], references: [id])
   cashRegister    CashRegister?    @relation(fields: [cashRegisterId], references: [id])
   currency        Currency?        @relation(fields: [currencyId], references: [id])
-  bankTransaction BankTransaction? // зворотний до BankTransaction.paymentId (staging → створений Payment)
+  bankTransaction BankTransaction? @relation("BankTransactionPayment") // зворотний до BankTransaction.paymentId (staging → створений Payment)
+  originBankTransaction  BankTransaction? @relation("PaymentOriginBankTransaction", fields: [originBankTransactionId], references: [id], onDelete: Restrict)
+  settledBankTransaction BankTransaction? @relation("PaymentSettledBankTransaction", fields: [settledBankTransactionId], references: [id], onDelete: Restrict)
   paidIntents OnlinePaymentIntent[] @relation("OnlinePaymentIntentPayment")
   onlinePaymentIntent OnlinePaymentIntent? @relation("PaymentOnlinePaymentIntent", fields: [onlinePaymentIntentId], references: [id], onDelete: Restrict)
   reversalCashOperation CashOperation? @relation("PaymentReversalCashOperation", fields: [reversalCashOperationId], references: [id], onDelete: Restrict)
@@ -128,6 +137,10 @@ model Payment {
   // BR-PAY-036: реєстр «Оплати клієнтів» фільтрує за джерелом (каса / банк / без призначення)
   // з сортуванням createdAt DESC — рівність sourceType ліворуч, сортування в хвості.
   @@index([orgId, sourceType, createdAt])
+  // BR-BANK-050: оплати, прив'язані до рядка (розрознесення, панель рядка); кандидати — за рахунком і датою.
+  @@index([orgId, settledBankTransactionId])
+  @@index([orgId, originBankTransactionId])
+  @@index([orgId, bankAccountId, createdAt])
   @@index([orgId, syncVersion]) // T5: delta-pull курсор (Payment — append-only high-volume)
   @@map("payments")
 }
@@ -202,11 +215,14 @@ model BankTransaction {
   // ── Рознесення ВИХІДНИХ (matchedType визначає, яке з посилань заповнене) ──
   // Оплата постачальнику: 1 оплата ↔ 1 рядок (@unique — рубіж проти подвійної прив'язки).
   supplierPaymentId     String? @unique @db.Uuid
-  expenseCategoryId     String? @db.Uuid // EXPENSE
+  expenseCategoryId     String? @db.Uuid // EXPENSE; PAYMENT_LINK — стаття комісії
   payrollPeriodId       String? @db.Uuid // PAYROLL
   employeeId            String? @db.Uuid // PAYROLL — кому саме (необов'язково)
   transferBankAccountId String? @db.Uuid // TRANSFER — інший власний рахунок
   cashOperationId       String? @unique @db.Uuid // CASH_WITHDRAWAL — надходження в касу
+  // PAYMENT_LINK (вхідний, BR-BANK-050): комісія еквайра = Σ прив'язаних оплат − сума рядка; стаття —
+  // `expenseCategoryId`. Витрата в P&L за датою операції. null — без комісії.
+  feeAmount             Decimal? @db.Decimal(12, 2)
   createdBy             String? @db.Uuid // хто вніс вручну (source = MANUAL)
   matchedAt             DateTime?
   matchedBy             String? @db.Uuid
@@ -222,7 +238,10 @@ model BankTransaction {
   bankAccount         BankAccount      @relation(fields: [bankAccountId], references: [id])
   currency            Currency         @relation(fields: [currencyId], references: [id])
   counterparty        Counterparty?    @relation(fields: [counterpartyId], references: [id])
-  payment             Payment?         @relation(fields: [paymentId], references: [id])
+  payment             Payment?         @relation("BankTransactionPayment", fields: [paymentId], references: [id])
+  // BR-PAY-037 / BR-BANK-050: оплати, створені з рядка (історія), і наявні оплати, підтверджені ним.
+  originPayments      Payment[]        @relation("PaymentOriginBankTransaction")
+  settledPayments     Payment[]        @relation("PaymentSettledBankTransaction")
   supplierPayment     SupplierPayment? @relation("BankTransactionSupplierPayment", fields: [supplierPaymentId], references: [id])
   // Оплати постачальнику, створені з цього рядка (історія; жива — лише та, на яку вказує supplierPaymentId).
   originSupplierPayments SupplierPayment[] @relation("SupplierPaymentOriginRow")
