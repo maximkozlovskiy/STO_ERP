@@ -109,8 +109,6 @@
   "vehicleMakesTab": {
     "description": "Car make and model directory: the vehicle form only picks from it. Merge misspellings into the right make.",
     "searchPlaceholder": "Search make",
-    "showDeleted": "Show deleted",
-    "hideDeleted": "Hide deleted",
     "colVehicles": "Vehicles",
     "colModels": "Models",
     "rename": "Rename",
@@ -152,7 +150,7 @@
       "colName": "Model",
       "add": "Model",
       "empty": "This make has no models yet",
-      "pickMake": "Select a make on the left",
+      "rowActions": "Actions for model “{{name}}”",
       "createTitle": "New model",
       "renameTitle": "Rename model",
       "nameLabel": "Model name",

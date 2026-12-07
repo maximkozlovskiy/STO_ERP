@@ -6,6 +6,7 @@ import {
   searchVehicleDirectory,
   vehicleDirectoryField,
 } from './vehicle-directory';
+import { clickRowMenuItem, rowBodyCell } from './row-click';
 
 test.use({ storageState: 'e2e/.auth/admin.json' });
 test.describe.configure({ mode: 'serial' });
@@ -65,7 +66,15 @@ async function addMake(page: Page, name: string) {
   await dialog.getByLabel('Назва марки').fill(name);
   await dialog.getByRole('button', { name: 'Зберегти' }).click();
   await expect(dialog).toBeHidden();
-  await expect(tab.getByRole('button', { name, exact: true })).toBeVisible();
+  await expect(makeRow(page, name)).toBeVisible();
+}
+
+/** Рядок марки (таблиця зі стандартом бокової панелі, TECH-DEBT №25). */
+function makeRow(page: Page, name: string) {
+  return page
+    .getByTestId('vehicle-makes-tab')
+    .getByTestId('vehicle-make-row')
+    .filter({ hasText: name });
 }
 
 test.describe('Марки авто — довідник через інтерфейс', () => {
@@ -131,7 +140,7 @@ test.describe('Марки авто — довідник через інтерф�
     const tab = await openTab(page);
     await addMake(page, MAKE_A);
     await addMake(page, MAKE_B);
-    await tab.getByRole('button', { name: MAKE_A, exact: true }).click();
+    await rowBodyCell(makeRow(page, MAKE_A)).click();
     await expect(tab.getByText(`Моделі ${MAKE_A}`)).toBeVisible();
     await tab.getByRole('button', { name: 'Модель', exact: true }).click();
     const modelDialog = page.getByRole('dialog', { name: 'Нова модель' });
@@ -159,7 +168,7 @@ test.describe('Марки авто — довідник через інтерф�
     // ── Видалити марку з авто не можна: текст сервера і кнопка злиття ─────────
     const tab2 = await openTab(page);
     const rowA = tab2.getByTestId('vehicle-make-row').filter({ hasText: MAKE_A });
-    await rowA.getByRole('button', { name: `Видалити: ${MAKE_A}` }).click();
+    await clickRowMenuItem(page, rowA, 'Видалити');
     await page
       .getByRole('dialog', { name: 'Видалити марку?' })
       .getByRole('button', { name: 'Так' })
@@ -177,7 +186,7 @@ test.describe('Марки авто — довідник через інтерф�
       .getByRole('button', { name: 'Злити' })
       .click();
     await expect(merge).toBeHidden();
-    await expect(tab2.getByRole('button', { name: MAKE_A, exact: true })).toHaveCount(0);
+    await expect(makeRow(page, MAKE_A)).toHaveCount(0);
     await expect(tab2.getByText(`Моделі ${MAKE_B}`)).toBeVisible();
     await expect(tab2.getByTestId('vehicle-model-row').filter({ hasText: MODEL })).toBeVisible();
 

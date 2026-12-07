@@ -301,7 +301,7 @@ export function VehicleMakeModelFields({
             <>
               {t('form.noModelsHint')}{' '}
               <a
-                href={`/counterparties?tab=vehicle-makes&make=${encodeURIComponent(makeId)}`}
+                href={`/counterparties?tab=vehicle-makes&open=${encodeURIComponent(makeId)}`}
                 target="_blank"
                 rel="noopener"
                 className="text-primary underline-offset-2 hover:underline"

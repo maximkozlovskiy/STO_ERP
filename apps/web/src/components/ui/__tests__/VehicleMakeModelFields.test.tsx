@@ -358,7 +358,7 @@ describe('VehicleMakeModelFields', () => {
     const hint = await screen.findByTestId('vehicle-no-models-hint');
     const link = screen.getByRole('link', { name: /Марки авто/ });
     expect(hint).toContainElement(link);
-    expect(link).toHaveAttribute('href', '/counterparties?tab=vehicle-makes&make=mk-zaz');
+    expect(link).toHaveAttribute('href', '/counterparties?tab=vehicle-makes&open=mk-zaz');
     expect(link).toHaveAttribute('target', '_blank');
   });
 
