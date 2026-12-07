@@ -183,7 +183,7 @@ done
 
 - [ ] Concurrent double-submit у create/save-модалці (Bug #630, #632-#634; сторінки й хуки — #1033) — `T1.3-001`
 - [ ] Multi-request submit — per-row idempotency, не лише per-header (Bug #755, HIGH/гроші) — `T1.3-002`
-- [ ] Кожен list-fetch в `useEffect` має: `let cancelled=false` + `return () => {cancelled=true}`; `setLoading(true)` перед; `.finally(() => !cancelled && setLoading(false))`; `.catch((e) => !cancelled && setError(...))`; у JSX `{loading && <Spinner/>}` + `{!loading && items.length===0 && <Empty/>}`
+- [ ] list-fetch у `useEffect`: `cancelled`-прапорець, loading/error/empty-стани — `T1.3-124`
 - [ ] `new Date()` у render path → `useState<Date|null>(null)` + `useEffect(() => setToday(new Date()), [])`
 - [ ] `key={i}` у списках де можлива re-order/filter → `key={item.id}` або stable derived key
 - [ ] PUBLIC_ROUTES (`/booking`, `/setup`, `/login`, `/403`) → `publicFetch`, не `apiFetch`
@@ -311,7 +311,7 @@ done
 - [ ] Той самий вибір повторно: стан очищено до ефекту, а ключ ефекту не змінився (Bug #936) — `T1.3-077`
 - [ ] Поле поруч із fieldset-ом з легендою — вище за його поля (Bug #937) — `T1.3-078`
 - [ ] «Закрити» футера картки — `onClick={onClose}` повз `confirmClose` (Bug #938) — `T1.3-079`
-- [ ] Прибрали єдине місце, що ОНОВЛЮВАЛО кеш вкладки (`setCache`), а читачі лишились: дані живуть до закриття вкладки (Bug #946). `grep -rn "setCache('cache:X'"` проти `getCached('cache:X'`
+- [ ] Прибрали єдиний `setCache` вкладки, а читачі лишились (Bug #946) — `T1.3-126`
 - [ ] `onError` ховає `<img>` правкою DOM-стилів — після заміни `src` нова картинка невидима (Bug #952) — `T1.3-082`
 - [ ] Ctrl+Enter модалки повз disabled «Зберегти» (Bug #954) — `T1.3-083`
 - [ ] Вкладка керування довідником ділить ключ кешу з формою (довгий `staleTime`), а лічильник залежних записів міняють записи в інших місцях (Bug #957) — `T1.3-085`
@@ -340,3 +340,4 @@ done
 - [ ] Картка після переходу ставить НАТИСНУТИЙ статус, а сервер обрав інший (Bug #1080) — `T1.3-119`
 - [ ] Підпис за кодом із довідника, а сервер пише службовий код поза ним (`bank`) — сирий код (Bug #1082) — `T1.3-121`
 - [ ] Режим «за посиланням» ховає фільтри, а подання/інші відбори лишились (Bug #1083) — `T1.3-122`
+- [ ] Вибір тримається об'єктами, а список прапорців — лише з поточної відповіді сервера: вибране поза відповіддю невидиме й не знімається (Bug #1084) — `T1.3-125`
