@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { clickRowMenuItem } from './row-click';
 import {
   apiCall,
   createCounterparty,
@@ -16,7 +17,7 @@ test.describe.configure({ mode: 'serial' });
  *     оплата, жодної скасованої (Bug #1020: confirm без ключа падав, і web скасовував щойно створену);
  *     відмова (каса в мінус) не лишає документа;
  *   - «Оплатити» лише на «Замовлено» / «Частково» / «Отримано» — на чернетці кнопки немає;
- *   - вкладка «Оплати постачальникам» → «Чернетки» → «Провести» / «Скасувати»;
+ *   - вкладка «Оплати постачальникам» → «Чернетки» → меню «⋯» рядка «Провести» / «Скасувати чернетку»;
  *   - повтор прийому з тим самим ключем не приймає товар удруге.
  *
  * Документ під перевіркою (оплата, прийом) — через інтерфейс. Передумови, яких UI не дає швидко
@@ -207,7 +208,12 @@ test('«Оплати постачальникам» → «Чернетки»: с
   );
 
   // «Провести»
-  await page.getByRole('button', { name: `Провести оплату ${toPost.number}` }).click();
+  // Дії чернетки — у меню «⋯» рядка й у боковій панелі (стандарт списку, TECH-DEBT №25).
+  await clickRowMenuItem(
+    page,
+    page.locator('tbody tr').filter({ hasText: toPost.number }),
+    'Провести',
+  );
   const confirmDialog = page.getByRole('dialog').filter({ hasText: toPost.number });
   const confirmReq = page.waitForRequest(
     r => r.method() === 'POST' && r.url().includes(`/supplier-payments/${toPost.id}/confirm`),
@@ -217,7 +223,11 @@ test('«Оплати постачальникам» → «Чернетки»: с
   await expect(page.getByRole('cell', { name: toPost.number })).toHaveCount(0, { timeout: 10_000 });
 
   // «Скасувати»
-  await page.getByRole('button', { name: `Скасувати чернетку ${toCancel.number}` }).click();
+  await clickRowMenuItem(
+    page,
+    page.locator('tbody tr').filter({ hasText: toCancel.number }),
+    'Скасувати чернетку',
+  );
   await page
     .getByRole('dialog')
     .filter({ hasText: toCancel.number })

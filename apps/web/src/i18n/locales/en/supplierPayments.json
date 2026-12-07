@@ -104,14 +104,10 @@
       "order": "Order",
       "amount": "Amount",
       "status": "Status",
-      "actions": "Actions"
+      "actions": "Actions",
+      "method": "Method"
     },
     "confirm": "Post",
-    "confirmAria": "Post payment {{number}}",
-    "cancel": "Cancel",
-    "cancelAria": "Cancel draft {{number}}",
-    "reverse": "Reverse",
-    "reverseAria": "Reverse payment {{number}}",
     "reversal": {
       "title": "Reverse supplier payment",
       "party": "Supplier",
@@ -139,6 +135,26 @@
       "confirmed": "Payment {{number}} posted",
       "cancelled": "Draft {{number}} cancelled"
     },
-    "help": "Old drafts (before 2026-10-30 a payment was created and posted in two steps) live here. Post checks the order status, the shift and the cash balance just like a new payment."
+    "help": "Old drafts (before 2026-10-30 a payment was created and posted in two steps) live here. Post checks the order status, the shift and the cash balance just like a new payment.",
+    "searchPlaceholder": "Number or supplier",
+    "sourceWithName": "{{type}}: {{name}}",
+    "actions": {
+      "confirm": "Post",
+      "cancel": "Cancel draft",
+      "reverse": "Reverse payment",
+      "openOrder": "Open order",
+      "cashReverseHint": "A cash payment is reversed in the cash desk — by reversing its cash operation",
+      "busy": "Please wait — the previous action is still running"
+    },
+    "panel": {
+      "tabInfo": "Payment",
+      "sectionActions": "Actions",
+      "title": "Payment {{number}}"
+    },
+    "deepLink": {
+      "shown": "Showing one payment from the link.",
+      "showAll": "Show all payments",
+      "notFound": "The linked payment was not found."
+    }
   }
 }

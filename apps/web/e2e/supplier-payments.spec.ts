@@ -20,7 +20,8 @@ test.describe.configure({ mode: 'serial' });
  *   - «Графік оплат» — вкладка сторінки «Купівля» (/purchase-orders?tab=schedule);
  *   - оплату постачальнику вносять у касі (/cash → «Видати» → «Оплата постачальнику») або з
  *     картки замовлення («Оплатити»);
- *   - старі адреси /supplier-payments і /supplier-payments/<id> ведуть на графік оплат.
+ *   - стара адреса /supplier-payments веде на графік оплат, а /supplier-payments/<id> — у вкладку
+ *     «Оплати постачальникам» з цією оплатою в боковій панелі (`openPayment`, TECH-DEBT №79).
  * Документ SupplierPayment і його API лишились: FSM DRAFT → CONFIRMED | CANCELLED перевіряємо
  * через API, як і раніше.
  *
@@ -119,10 +120,20 @@ test.describe('Оплати постачальникам', () => {
     await expect(page.getByRole('button', { name: 'Графік оплат', exact: true })).toBeVisible();
   });
 
-  test('стара адреса картки оплати веде туди ж', async ({ page }) => {
-    await page.goto('/supplier-payments/11111111-1111-4111-8111-111111111111');
-    await expect(page).toHaveURL(/\/purchase-orders\/?\?tab=schedule$/, { timeout: 20_000 });
+  test('стара адреса картки оплати веде у «Оплати постачальникам» з відбором за посиланням', async ({
+    page,
+  }) => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    await page.goto(`/supplier-payments/${id}`);
+    await expect(page).toHaveURL(
+      new RegExp(`/purchase-orders/?\\?tab=payments&openPayment=${id}$`),
+      { timeout: 20_000 },
+    );
     await expect(page.locator('h1:has-text("Купівля")')).toBeVisible({ timeout: 20_000 });
+    // Такої оплати немає — повідомлення, а не порожній список.
+    await expect(
+      page.getByRole('status').getByText('Оплату за посиланням не знайдено.'),
+    ).toBeVisible({ timeout: 20_000 });
   });
 
   // ─── Графік оплат у «Купівлі» ───────────────────────────────────────────────

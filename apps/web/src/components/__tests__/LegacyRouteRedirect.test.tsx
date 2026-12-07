@@ -1,7 +1,8 @@
 // Старі адреси прибраних сторінок оплат ведуть на нові місця (рішення власника 2026-10-14):
 //   /payments/<id>           → /payments?open=<id>   (реєстр «Оплати клієнтів», BR-PAY-036)
 //   /supplier-payments       → /purchase-orders?tab=schedule
-//   /supplier-payments/<id>  → /purchase-orders?tab=schedule
+//   /supplier-payments/<id>  → /purchase-orders?tab=payments&openPayment=<id> (оплата в панелі
+//                              вкладки «Оплати постачальникам», TECH-DEBT №79; не UUID — вкладка)
 //
 // Застосунок — статичний експорт, серверних redirect-ів немає: сторінка-оболонка лишається й
 // одразу робить `router.replace` (не `push` — інакше «Назад» повертав би на адресу, яка знову
@@ -17,7 +18,11 @@ const replace = vi.fn();
 const push = vi.fn();
 const router = { replace, push };
 const params: { id?: string } = { id: '_' };
-vi.mock('next/navigation', () => ({ useRouter: () => router, useParams: () => params }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => router,
+  useParams: () => params,
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 import { LegacyRouteRedirect } from '../LegacyRouteRedirect';
 import PaymentLegacyCardPage, {
@@ -47,7 +52,11 @@ describe('перенаправлення зі старих адрес оплат
   it.each([
     ['/payments/<не uuid>', PaymentLegacyCardPage, '/payments'],
     ['/supplier-payments', SupplierPaymentsLegacyPage, '/purchase-orders?tab=schedule'],
-    ['/supplier-payments/<id>', SupplierPaymentLegacyCardPage, '/purchase-orders?tab=schedule'],
+    [
+      '/supplier-payments/<не uuid>',
+      SupplierPaymentLegacyCardPage,
+      '/purchase-orders?tab=payments',
+    ],
   ] as const)('%s → %s', (_from, Page, target) => {
     const { container } = render(<Page />);
     expect(replace).toHaveBeenCalledTimes(1);
@@ -55,6 +64,16 @@ describe('перенаправлення зі старих адрес оплат
     expect(push).not.toHaveBeenCalled();
     // Оболонка нічого не малює: старої сторінки на екрані немає навіть на мить.
     expect(container).toBeEmptyDOMElement();
+  });
+
+  // guards: TECH-DEBT №79
+  it('/supplier-payments/<uuid> → «Оплати постачальникам», оплата в панелі (openPayment)', () => {
+    params.id = '0b7c2a54-4d3e-4c2b-9f1a-2a4e6b8c0d11';
+    render(<SupplierPaymentLegacyCardPage />);
+    expect(replace).toHaveBeenCalledWith(
+      '/purchase-orders?tab=payments&openPayment=0b7c2a54-4d3e-4c2b-9f1a-2a4e6b8c0d11',
+    );
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('картка оплати постачальнику лишає оболонку для статичного експорту', () => {

@@ -53,6 +53,18 @@ describe('посилання на документ з дзвіночка й жу
     expect(automationDocumentHref('PAYMENT', ID, 'STOREKEEPER')).toBeNull();
   });
 
+  // Mutation-verify: гілка повертає стару `?tab=schedule` → перший expect падає; без перевірки ролі
+  // → «комірник/приймальня без посилання» падає (вони відкривають «Купівлю», але не цю вкладку).
+  // guards: TECH-DEBT №79
+  it('оплата постачальнику — вкладка «Оплати постачальникам» з цією оплатою (openPayment, не open — там картка замовлення); комірнику й приймальні — без посилання', () => {
+    for (const role of ['OWNER', 'ADMIN', 'ACCOUNTANT'])
+      expect(automationDocumentHref('SUPPLIER_PAYMENT', ID, role)).toBe(
+        `/purchase-orders?tab=payments&openPayment=${ID}`,
+      );
+    for (const role of ['STOREKEEPER', 'RECEPTIONIST', 'MECHANIC', null])
+      expect(automationDocumentHref('SUPPLIER_PAYMENT', ID, role)).toBeNull();
+  });
+
   // guards: BR-AUT-021
   it('роль без доступу до сторінки документа — посилання немає (лише текст)', () => {
     expect(automationDocumentHref('INVOICE', ID, 'MECHANIC')).toBeNull();

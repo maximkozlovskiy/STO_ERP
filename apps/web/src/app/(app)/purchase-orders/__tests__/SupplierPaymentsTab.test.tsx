@@ -1,12 +1,16 @@
 // BR-SUPPAY-014 (рішення власника 2026-10-30, TECH-DEBT (б) №36): старі чернетки оплат
 // постачальнику, яких після видалення сторінки оплат ніде не було видно, — у «Купівлі», вкладка
 // «Оплати постачальникам», фільтр «Чернетки» за замовчуванням. «Провести» — з ключем
-// ідемпотентності (маршрут без ключа відповідає 400), «Скасувати» — без руху грошей.
+// ідемпотентності (маршрут без ключа відповідає 400), «Скасувати» — без руху грошей. Дії — у меню
+// «⋯» рядка й у боковій панелі (стандарт списку, TECH-DEBT №25); стандарт кліку по рядку й посилання
+// `?openPayment=` — `SupplierPaymentsTab.row-click.test.tsx`.
 
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { vi, it, expect, describe, beforeEach } from 'vitest';
 import { makeTestQueryClient } from '@/__tests__/query-utils';
+import { urlStore } from '@/__tests__/url-store';
+import { rowMenuItem, rowMenuItemNames, rowMenuTrigger } from '@/__tests__/row-menu';
 
 type Init = { method?: string; headers?: Record<string, string> } | undefined;
 const apiFetchMock = vi.fn();
@@ -20,7 +24,17 @@ vi.mock('@/lib/api-client', () => ({
     }),
 }));
 vi.mock('@/lib/auth', () => ({ useAuth: () => ({ employee: { id: 'e1', role: 'ACCOUNTANT' } }) }));
-vi.mock('@/hooks/useUiFeatures', () => ({ useUiFeatures: () => ({ toastEnabled: false }) }));
+vi.mock('@/hooks/useUiFeatures', () => ({
+  useUiFeatures: () => ({
+    toastEnabled: false,
+    savedFiltersEnabled: true,
+    bulkActionsEnabled: true,
+  }),
+}));
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/purchase-orders'),
+);
+vi.mock('@/components/ui/date-picker-input', () => ({ DatePickerInput: () => null }));
 
 import { SupplierPaymentsTab } from '../SupplierPaymentsTab';
 
@@ -55,6 +69,9 @@ const posts = (suffix: string) =>
     c => c[0].endsWith(suffix) && c[1]?.method === 'POST',
   );
 
+const rowOf = (text: string) => screen.getByText(text).closest('tr') as HTMLElement;
+const clickMenu = (row: HTMLElement, name: string) => fireEvent.click(rowMenuItem(row, name)!);
+
 function renderTab(onOpenOrder = vi.fn()) {
   render(
     <QueryClientProvider client={makeTestQueryClient()}>
@@ -67,6 +84,8 @@ function renderTab(onOpenOrder = vi.fn()) {
 describe('SupplierPaymentsTab — чернетки оплат постачальнику (BR-SUPPAY-014)', () => {
   beforeEach(() => {
     apiFetchMock.mockReset();
+    urlStore.reset();
+    localStorage.clear();
   });
 
   // guards: BR-SUPPAY-014
@@ -98,7 +117,8 @@ describe('SupplierPaymentsTab — чернетки оплат постачаль
   it('«Провести» → підтвердження → POST confirm з Idempotency-Key', async () => {
     mockList();
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Провести оплату ОПП-2026-000042' }));
+    await screen.findByText('ОПП-2026-000042');
+    clickMenu(rowOf('ОПП-2026-000042'), 'Провести');
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Грн каса');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Провести' }));
@@ -119,7 +139,8 @@ describe('SupplierPaymentsTab — чернетки оплат постачаль
         <SupplierPaymentsTab />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Провести оплату ОПП-2026-000042' }));
+    await screen.findByText('ОПП-2026-000042');
+    clickMenu(rowOf('ОПП-2026-000042'), 'Провести');
     fireEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Провести' }),
     );
@@ -140,7 +161,8 @@ describe('SupplierPaymentsTab — чернетки оплат постачаль
       return Promise.resolve({});
     });
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Провести оплату ОПП-2026-000042' }));
+    await screen.findByText('ОПП-2026-000042');
+    clickMenu(rowOf('ОПП-2026-000042'), 'Провести');
     fireEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Провести' }),
     );
@@ -152,9 +174,8 @@ describe('SupplierPaymentsTab — чернетки оплат постачаль
   it('«Скасувати» → підтвердження → POST cancel; проведення немає', async () => {
     mockList();
     renderTab();
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Скасувати чернетку ОПП-2026-000042' }),
-    );
+    await screen.findByText('ОПП-2026-000042');
+    clickMenu(rowOf('ОПП-2026-000042'), 'Скасувати чернетку');
     fireEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Скасувати чернетку' }),
     );
@@ -164,11 +185,14 @@ describe('SupplierPaymentsTab — чернетки оплат постачаль
   });
 
   // guards: BR-SUPPAY-014
-  it('проведена оплата — без дій; номер замовлення відкриває його картку', async () => {
-    mockList([{ ...DRAFT, status: 'CONFIRMED' }]);
+  it('проведена касова оплата — лише «Сторнувати» вимкнене й «Відкрити замовлення»; номер замовлення відкриває його картку', async () => {
+    mockList([{ ...DRAFT, status: 'CONFIRMED', sourceType: 'CASH_REGISTER' }]);
     const { onOpenOrder } = renderTab();
     await screen.findByText('ОПП-2026-000042');
-    expect(screen.queryByRole('button', { name: /Провести оплату/ })).toBeNull();
+    const names = rowMenuItemNames(rowOf('ОПП-2026-000042'));
+    expect(names).toHaveLength(2);
+    expect(names[0]).toMatch(/^Сторнувати оплатуОплату з каси сторнують у касі/);
+    expect(names[1]).toBe('Відкрити замовлення');
     fireEvent.click(screen.getByRole('button', { name: 'Відкрити замовлення ЗАМ-2026-000007' }));
     expect(onOpenOrder).toHaveBeenCalledWith('po-1');
   });
@@ -198,12 +222,13 @@ describe('SupplierPaymentsTab — «Сторнувати» банківську 
 
   beforeEach(() => {
     apiFetchMock.mockReset();
+    urlStore.reset();
+    localStorage.clear();
   });
 
   const openReversal = async () => {
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Сторнувати оплату ОПП-2026-000043' }),
-    );
+    await screen.findByText('ОПП-2026-000043');
+    clickMenu(rowOf('ОПП-2026-000043'), 'Сторнувати оплату');
     return screen.findByRole('dialog', { name: 'Сторно оплати постачальнику' });
   };
   const reverseWith = async (dialog: HTMLElement, reason: string) => {
@@ -219,7 +244,7 @@ describe('SupplierPaymentsTab — «Сторнувати» банківську 
     );
 
   // guards: BR-SUPPAY-017
-  it('лише проведена банківська: каса, чернетка, сторнована — без «Сторнувати»', async () => {
+  it('лише проведена банківська: каса — пункт вимкнений з поясненням, чернетка й сторнована — без «Сторнувати»', async () => {
     mockList([
       BANK,
       { ...BANK, id: 'sp-3', number: 'ОПП-КАСА', sourceType: 'CASH_REGISTER' },
@@ -227,11 +252,25 @@ describe('SupplierPaymentsTab — «Сторнувати» банківську 
       { ...BANK, id: 'sp-5', number: 'ОПП-ЧЕРНЕТКА', status: 'DRAFT' },
     ]);
     renderTab();
+    await screen.findByText('ОПП-2026-000043');
 
-    expect(
-      await screen.findByRole('button', { name: 'Сторнувати оплату ОПП-2026-000043' }),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /^Сторнувати оплату/ })).toHaveLength(1);
+    const bank = rowMenuItem(rowOf('ОПП-2026-000043'), 'Сторнувати оплату');
+    expect(bank).not.toBeNull();
+    expect(bank).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(screen.getByRole('button', { name: 'Дії рядка', expanded: true }));
+
+    fireEvent.click(rowMenuTrigger(rowOf('ОПП-КАСА'))!);
+    const cash = within(screen.getByRole('menu')).getByRole('menuitem', {
+      name: /^Сторнувати оплату/,
+    });
+    expect(cash).toHaveAttribute('aria-disabled', 'true');
+    expect(cash).toHaveTextContent('Оплату з каси сторнують у касі');
+    fireEvent.click(cash);
+    expect(screen.queryByRole('dialog', { name: 'Сторно оплати постачальнику' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Дії рядка', expanded: true }));
+
+    for (const n of ['ОПП-СТОРНО', 'ОПП-ЧЕРНЕТКА'])
+      expect(rowMenuItemNames(rowOf(n)).some(x => x.startsWith('Сторнувати'))).toBe(false);
   });
 
   // guards: BR-SUPPAY-017

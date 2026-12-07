@@ -27,11 +27,19 @@ export function automationDocumentHref(
       case 'TASK':
         return { list: '/tasks', href: `/tasks?open=${enc}` };
       // Оплата клієнта — у реєстрі «Оплати клієнтів» з бічною панеллю (BR-PAY-036); оплата
-      // постачальнику — у графіку оплат «Купівлі» (стара адреса `/supplier-payments/:id` туди ж).
+      // постачальнику — у вкладці «Оплати постачальникам» «Купівлі», в її боковій панелі
+      // (TECH-DEBT №79; стара адреса `/supplier-payments/:id` туди ж). Параметр `openPayment`, не
+      // `open`: `open` у «Купівлі» — картка замовлення. Вкладку бачать лише ролі
+      // `GET /supplier-payments` — комірник і приймальня в «Купівлі» її не мають.
       case 'PAYMENT':
         return { list: '/payments', href: `/payments?open=${enc}` };
       case 'SUPPLIER_PAYMENT':
-        return { list: '/purchase-orders', href: '/purchase-orders?tab=schedule' };
+        return ['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role ?? '')
+          ? {
+              list: '/purchase-orders',
+              href: `/purchase-orders?tab=payments&openPayment=${enc}`,
+            }
+          : null;
       case 'BOOKING':
         return { list: '/bookings', href: '/bookings' };
       default:

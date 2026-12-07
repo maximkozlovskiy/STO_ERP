@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { apiCall, createCounterparty, getBalance, getToken } from './cash-desk.helpers';
+import { clickRowMenuItem, rowMenuButton } from './row-click';
 
 test.use({ storageState: 'e2e/.auth/admin.json' });
 test.describe.configure({ mode: 'serial' });
@@ -87,7 +88,12 @@ async function paymentRow(page: Page, number: string): Promise<Locator> {
 }
 
 async function openReversal(page: Page, number: string): Promise<Locator> {
-  await page.getByRole('button', { name: `Сторнувати оплату ${number}` }).click();
+  // «Сторнувати оплату» — у меню «⋯» рядка й у боковій панелі (стандарт списку, TECH-DEBT №25).
+  await clickRowMenuItem(
+    page,
+    page.locator('tbody tr').filter({ hasText: number }),
+    'Сторнувати оплату',
+  );
   const dialog = page.getByRole('dialog', { name: 'Сторно оплати постачальнику' });
   await expect(dialog).toBeVisible({ timeout: 10_000 });
   return dialog;
@@ -210,7 +216,24 @@ test('«Сторнувати» проведену банківську опла�
   await expect(dialog).toBeHidden({ timeout: 10_000 });
 
   await expect(row).toContainText('Сторновано', { timeout: 10_000 });
-  await expect(page.getByRole('button', { name: `Сторнувати оплату ${sp.number}` })).toHaveCount(0);
+  // Сторнована оплата — без «Сторнувати оплату» в меню рядка.
+  await rowMenuButton(row).click();
+  await expect(page.getByRole('menu').getByRole('menuitem', { name: /^Сторнувати/ })).toHaveCount(
+    0,
+  );
+  await page.keyboard.press('Escape');
+
+  // Посилання на оплату (стара адреса картки, TECH-DEBT №79) — перелік з нею в боковій панелі.
+  await page.goto(`/supplier-payments/${sp.id}`);
+  await expect(page).toHaveURL(new RegExp(`tab=payments&openPayment=${sp.id}`), {
+    timeout: 20_000,
+  });
+  await expect(page.getByText('Показано одну оплату за посиланням.')).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByRole('heading', { level: 2, name: `Оплата ${sp.number}` })).toBeVisible({
+    timeout: 15_000,
+  });
   expect(await getBalance(page, token, supplierId)).toBeCloseTo(before, 2);
   const order = await apiCall<{ paidAmount: number | string }>(
     page,

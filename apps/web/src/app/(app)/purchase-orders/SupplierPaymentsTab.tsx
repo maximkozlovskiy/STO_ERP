@@ -453,14 +453,14 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
               // збігаються із сумою й порожні).
               .filter(f => isForeign(p) || !FOREIGN_ONLY_FIELDS.has(f.key))
               .map(f => (
-              <PanelField
-                key={f.key}
-                fieldKey={f.key}
-                label={f.label}
-                value={f.value}
-                hidden={f.hidden}
-              />
-            ))}
+                <PanelField
+                  key={f.key}
+                  fieldKey={f.key}
+                  label={f.label}
+                  value={f.value}
+                  hidden={f.hidden}
+                />
+              ))}
             {actions.length > 0 && (
               <PanelSection title={t('list.panel.sectionActions')}>
                 <div className="flex flex-col gap-2">
