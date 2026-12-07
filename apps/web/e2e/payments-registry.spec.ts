@@ -66,7 +66,20 @@ async function openRegistry(page: Page) {
   await expect(page.getByRole('heading', { name: 'Оплати клієнтів' })).toBeVisible({
     timeout: 20_000,
   });
+  // Пошук іде із затримкою (`useDebounce`): спершу приходить список БЕЗ пошуку, і рядок клієнта
+  // вже видно; запит із `q` змінює ключ — список на мить порожніє й монтується заново, відкрите меню
+  // рядка зникає («element was detached from the DOM» → тайм-аут на `menuitem`). Чекаємо саме
+  // відповідь із пошуком, а не перший видимий рядок.
+  const searched = page.waitForResponse(r => {
+    const url = new URL(r.url());
+    return (
+      r.request().method() === 'GET' &&
+      url.pathname.endsWith('/payments') &&
+      url.searchParams.get('q') === CLIENT
+    );
+  });
   await page.getByPlaceholder('Номер документа, контрагент, примітка…').fill(CLIENT);
+  expect((await searched).status(), 'список із пошуком').toBe(200);
 }
 
 const registryRow = (page: Page, text: string) =>
