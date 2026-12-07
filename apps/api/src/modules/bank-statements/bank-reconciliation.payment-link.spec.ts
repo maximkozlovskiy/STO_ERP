@@ -103,8 +103,9 @@ describe('BankReconciliationService — PAYMENT_LINK: прив’язка ная
     inRow(w);
     seedPayment(w, { id: PAY(1), amount: dec(1550.5) });
 
+    // Сума — як у решті помилок: кома й дві копійки («50,00», не «50.00» — Bug #1086).
     await expect(link(w, [PAY(1)])).rejects.toThrow(
-      translateError('err.bankStatement.paymentLinkFeeCategory', 'uk', { fee: '50.00' }),
+      translateError('err.bankStatement.paymentLinkFeeCategory', 'uk', { fee: '50,00' }),
     );
     expect(w.row()).toMatchObject(FREE_ROW);
     expect(settledOf(w, PAY(1))).toBeNull();
@@ -133,11 +134,9 @@ describe('BankReconciliationService — PAYMENT_LINK: прив’язка ная
     seedPayment(w, { id: PAY(1), amount: dec(1500.49) });
     seedPayment(w, { id: PAY(2), amount: dec(0.01) });
 
+    // Розряди й кома за мовою запиту (Bug #1086): «1 500,49», а не «1500.49».
     await expect(link(w, [PAY(1)])).rejects.toThrow(
-      translateError('err.bankStatement.paymentLinkShort', 'uk', {
-        selected: '1500.49',
-        row: '1500.50',
-      }),
+      /Сума вибраних оплат \(1\s500,49\) менша за суму рядка \(1\s500,50\)/,
     );
     expect(w.row()).toMatchObject(FREE_ROW);
 

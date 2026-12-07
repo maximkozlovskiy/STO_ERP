@@ -18,6 +18,7 @@ import { getLocale } from '../../common/tenant/tenant-context';
 import { assertCounterpartyRole } from '../../common/utils/counterparty-role';
 import { dateOnlyRangeFilter, isCalendarDate } from '../../common/utils/kyiv-date';
 import { searchContains } from '../../common/utils/like-pattern';
+import { formatMoneyForMessage } from '../../common/utils/money';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CashService } from '../cash/cash.service';
@@ -1488,8 +1489,9 @@ export class BankReconciliationService {
     if (feeCents < 0) {
       throw new BadRequestException(
         translateError('err.bankStatement.paymentLinkShort', locale, {
-          selected: (totalCents / 100).toFixed(2),
-          row: (rowCents / 100).toFixed(2),
+          // Розряди й кома за мовою запиту («1 500,49»), як решта сум у помилках (Bug #1086).
+          selected: formatMoneyForMessage(totalCents / 100, locale),
+          row: formatMoneyForMessage(rowCents / 100, locale),
         }),
       );
     }
@@ -1499,7 +1501,7 @@ export class BankReconciliationService {
       if (!dto.expenseCategoryId) {
         throw new BadRequestException(
           translateError('err.bankStatement.paymentLinkFeeCategory', locale, {
-            fee: feeAmount.toFixed(2),
+            fee: formatMoneyForMessage(feeAmount, locale),
           }),
         );
       }
