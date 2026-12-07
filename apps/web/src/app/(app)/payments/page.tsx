@@ -80,9 +80,9 @@ const COLUMN_DEFS: Array<{ key: string; labelKey: string; defaultVisible?: boole
   { key: 'source', labelKey: 'columns.source', defaultVisible: true },
   { key: 'kind', labelKey: 'columns.kind', defaultVisible: true },
   { key: 'amount', labelKey: 'columns.amount', defaultVisible: true },
-  { key: 'receipt', labelKey: 'columns.receipt', defaultVisible: true },
+  { key: 'receipt', labelKey: 'columns.receipt', defaultVisible: false },
   { key: 'state', labelKey: 'columns.state', defaultVisible: true },
-  { key: 'bankRow', labelKey: 'columns.bankRow', defaultVisible: true },
+  { key: 'bankRow', labelKey: 'columns.bankRow', defaultVisible: false },
 ];
 const COLUMNS_DEFAULT_KEYS_JSON = JSON.stringify(COLUMN_DEFS.map(c => c.key));
 
