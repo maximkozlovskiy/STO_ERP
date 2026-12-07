@@ -74,16 +74,16 @@ delete, `syncVersion`.
 
 ## UI (Web)
 
-| Компонент / сторінка     | Файл                                                                                                               |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Картка авто              | `app/(app)/vehicles/[id]/PageClient.tsx`                                                                           |
-| Історія пробігу          | `app/(app)/vehicles/[id]/MileageHistory.tsx`                                                                       |
-| Графік пробігу           | `app/(app)/vehicles/[id]/MileageChart.tsx`                                                                         |
-| Hook історії пробігу     | `hooks/api/useVehicleMileage.ts`                                                                                   |
-| Створення авто           | `app/(app)/vehicles/new/PageClient.tsx`                                                                            |
-| Марка й модель у формі   | `components/ui/VehicleMakeModelFields.tsx` (у `VehicleForm`, `CounterpartyEditModal`, майстрі `CalendarSlotModal`) |
-| Довідник марок (вкладка) | `app/(app)/counterparties/VehicleMakesTab.tsx` («Контрагенти → Марки авто», `?tab=vehicle-makes`)                  |
-| Hook довідника           | `hooks/api/useVehicleMakes.ts`                                                                                     |
+| Компонент / сторінка     | Файл                                                                                                                                                                                                           |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Картка авто              | `app/(app)/vehicles/[id]/PageClient.tsx`                                                                                                                                                                       |
+| Історія пробігу          | `app/(app)/vehicles/[id]/MileageHistory.tsx`                                                                                                                                                                   |
+| Графік пробігу           | `app/(app)/vehicles/[id]/MileageChart.tsx`                                                                                                                                                                     |
+| Hook історії пробігу     | `hooks/api/useVehicleMileage.ts`                                                                                                                                                                               |
+| Створення авто           | `app/(app)/vehicles/new/PageClient.tsx`                                                                                                                                                                        |
+| Марка й модель у формі   | `components/ui/VehicleMakeModelFields.tsx` (у `VehicleForm`, `CounterpartyEditModal`, майстрі `CalendarSlotModal`)                                                                                             |
+| Довідник марок (вкладка) | `app/(app)/counterparties/VehicleMakesTab.tsx` («Контрагенти → Марки авто», `?tab=vehicle-makes`) — таблиця + бокова панель марки з моделями (`VehicleMakeModels.tsx`, №25), `?open=<id>` (старе `?make=` теж) |
+| Hook довідника           | `hooks/api/useVehicleMakes.ts`                                                                                                                                                                                 |
 
 Окремої сторінки-списку авто немає: авто відкривають із картки контрагента.
 

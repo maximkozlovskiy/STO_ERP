@@ -576,6 +576,15 @@
      й іконка звернення. Панель товару (`GoodsTab`) — поля вручну, ключі `GOODS_PANEL_FIELDS` у snake_case і
      без `buildPanelFields`: перенесення в `lib/panel-schemas/good.ts` перейменовує ключі збережених налаштувань
      (`detail_panel_catalog-goods-panel`) — разом із переведенням товарів на схему, з міграцією старих ключів.
+     Review №25 (2026-12-07): `BankAccountModal` і `LiftsTab` не очищають поле при правці (`|| undefined` викидає
+     його з PATCH; для `branchId`/`provider` рахунку й api `emptyToUndefined` має приймати `null`) — було й до №25;
+     правила цін, інфраструктура, каси й статті показують іконки при наведенні замість «⋯» (дії ті самі, що в
+     панелі) — перевести на `RowActionsCell` чи записати виняток у PATTERNS; «Колонки» каси в базовій валюті
+     пропонують «У базовій»; `?open=` на видалений рядок довідника без «Показати видалені» нічого не відкриває;
+     `toast` у `BankTransactionsTab` без перевірки `features.toastEnabled`; `PaymentsTab` і `BankAccountsTab` (НДІ)
+     скидають кеш на кожному монтуванні, не лише після зміни. Tester №25: вікно нової моделі марки закривається
+     Escape без питання при введеному тексті; «Його можна буде відновити» про марку (рід); нерознесений рядок виписки
+     показує ~12 порожніх полів панелі (ховаються в налаштуваннях).
 104. (2026-12-07, tester №32 етап 2) Суми в текстах помилок API через `toFixed(2)` («120.00» замість «120,00»)
      поза блоком: `invoices/work-order-invoice-limits.ts`, `payments.service.ts` (`remaining`), `online-payment.service.ts`,
      `work-order-totals.service.ts` — перевести на `formatMoneyForMessage`. Автозавантаження виписки робить 3–4
