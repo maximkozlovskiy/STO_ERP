@@ -24,10 +24,11 @@
 
 ```
 UNMATCHED ──match(counterparty,type)──▶ MATCHED  (вхідний: створює Payment, paymentId лінк)
+UNMATCHED ──match(PAYMENT_LINK, ids)──▶ MATCHED  (вхідний: підтверджує НАЯВНІ оплати, комісія — BR-BANK-050)
 UNMATCHED ──reconcile(type, …)────────▶ MATCHED  (вихідний: за видом рознесення, BR-BANK-025…034)
 UNMATCHED ──ignore(reason)───────────▶ IGNORED  (нічого не створюється)
 (новий)   ──create + allocation──────▶ MATCHED  (ручне внесення з рознесенням, BR-BANK-041)
-MATCHED   ──unreconcile(reason)──────▶ UNMATCHED (лише вихідні види й TRANSFER, BR-BANK-039; оплату постачальнику, створену з рядка, — сторно)
+MATCHED   ──unreconcile(reason)──────▶ UNMATCHED (вихідні види, TRANSFER і PAYMENT_LINK, BR-BANK-039; оплату постачальнику, створену з рядка, — сторно; підтверджені оплати клієнтів — відв'язуються)
 MATCHED   ──сторно оплати (reason)───▶ UNMATCHED (вхідний з paymentId: POST /payments/:id/reverse, BR-PAY-024)
 ```
 
@@ -82,19 +83,20 @@ Orphan-Payment (create ok, link fail) benign: retry натрапляє на CAS-
 
 ## API Endpoints (bank-statements.controller, ролі OWNER/ADMIN/ACCOUNTANT)
 
-| Метод  | Шлях                                                            | Призначення                                                                |
-| ------ | --------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| POST   | `/bank-statements/import/raw-preview`                           | сира сітка (multipart)                                                     |
-| POST   | `/bank-statements/import/preview`                               | dry-run матч (multipart + mapping)                                         |
-| POST   | `/bank-statements/import/apply`                                 | створити UNMATCHED-транзакції                                              |
-| GET    | `/bank-statements/transactions`                                 | список (status/direction/q/dateFrom/dateTo/page/limit)                     |
-| POST   | `/bank-statements/transactions/:id/match`                       | рознести ВХІДНИЙ → Payment                                                 |
-| POST   | `/bank-statements/transactions/:id/ignore`                      | позначити IGNORED                                                          |
-| POST   | `/bank-statements/transactions`                                 | внести вручну (Idempotency-Key обов'язковий — 400) + рознести, BR-BANK-041 |
-| DELETE | `/bank-statements/transactions/:id`                             | видалити ручний нерознесений платіж                                        |
-| GET    | `/bank-statements/transactions/:id/supplier-payment-candidates` | проведені оплати постачальнику для прив'язки                               |
-| POST   | `/bank-statements/transactions/:id/reconcile`                   | рознести ВИХІДНИЙ (і TRANSFER для вхідного)                                |
-| POST   | `/bank-statements/transactions/:id/unreconcile`                 | скасувати рознесення (причина обов'язкова)                                 |
+| Метод  | Шлях                                                            | Призначення                                                                          |
+| ------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| POST   | `/bank-statements/import/raw-preview`                           | сира сітка (multipart)                                                               |
+| POST   | `/bank-statements/import/preview`                               | dry-run матч (multipart + mapping)                                                   |
+| POST   | `/bank-statements/import/apply`                                 | створити UNMATCHED-транзакції                                                        |
+| GET    | `/bank-statements/transactions`                                 | список (status/direction/q/dateFrom/dateTo/page/limit)                               |
+| POST   | `/bank-statements/transactions/:id/match`                       | рознести ВХІДНИЙ → Payment; `PAYMENT_LINK` — підтвердити наявні оплати (BR-BANK-050) |
+| GET    | `/bank-statements/transactions/:id/payment-candidates`          | наявні оплати клієнтів для підтвердження рядком (`from`/`to`/`q`, BR-BANK-050)       |
+| POST   | `/bank-statements/transactions/:id/ignore`                      | позначити IGNORED                                                                    |
+| POST   | `/bank-statements/transactions`                                 | внести вручну (Idempotency-Key обов'язковий — 400) + рознести, BR-BANK-041           |
+| DELETE | `/bank-statements/transactions/:id`                             | видалити ручний нерознесений платіж                                                  |
+| GET    | `/bank-statements/transactions/:id/supplier-payment-candidates` | проведені оплати постачальнику для прив'язки                                         |
+| POST   | `/bank-statements/transactions/:id/reconcile`                   | рознести ВИХІДНИЙ (і TRANSFER для вхідного)                                          |
+| POST   | `/bank-statements/transactions/:id/unreconcile`                 | скасувати рознесення (причина обов'язкова)                                           |
 
 ## UI (Web)
 
@@ -117,6 +119,13 @@ Orphan-Payment (create ok, link fail) benign: retry натрапляє на CAS-
   обов'язкова, текст наслідку за видом; оплата постачальнику, створена з рядка
   (`supplierPaymentFromRow`), — «буде сторновано, борг постачальнику повернеться», прив'язана —
   «лишиться проведеною», BR-BANK-039); ручний нерознесений — видалення з підтвердженням.
+- **Підтвердження наявних оплат** (BR-BANK-050, 051): у `MatchBankTransactionModal` перемикач «Нова оплата |
+  Наявні оплати» (рядок з `hasPaymentCandidate` відкривається одразу в «Наявних оплатах»);
+  `components/ui/PaymentLinkFields.tsx` — період (типово дата операції − 14 днів … дата операції) і пошук,
+  кандидати прапорцями (`usePaymentCandidates`), підсумок «вибрано · платіж · комісія (X%)», стаття витрат
+  при комісії > 0, сума вибраних менша за рядок — помилка до відправки. Рядок `PAYMENT_LINK` у списку —
+  «Підтвердження оплат · Оплат: N · комісія X · стаття», дія «Зняти рознесення» (оплати лишаються);
+  нерознесений вхідний з `hasPaymentCandidate` — підказка «Схоже, оплату вже внесено».
 - **«Новий платіж»** — `BankTransactionCreateModal`: рахунок, напрям (типово — напрям вкладки),
   сума (UA-кома й пробіли тисяч — `normalizeDecimalInput`), дата (пікер не пропонує дат, пізніших
   за сьогоднішню київську, BR-BANK-021), контрагент, призначення; запит із заголовком
@@ -321,33 +330,34 @@ cd apps/api && npx vitest run src/modules/bank-statements/<файл>.spec.ts
 
 **Модуль:** `apps/api/src/modules/bank-statements/`
 
-| Аспект                                                                                                                                                     | Тест                                                       | Кейсів |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------ |
-| авто-матч з контрагентом; підказка постачальнику (BR-BANK-048)                                                                                             | `bank-reconciliation.auto-match.spec.ts`                   | 8      |
-| внесення з рознесенням (BR-BANK-041)                                                                                                                       | `bank-reconciliation.create-allocated.spec.ts`             | 50     |
-| дублі імпорту: ключ externalId + напрям у прев'ю, авто-матчі й записі; пропущені поіменно — з бази (зокрема видалені) і повтори у файлі (BR-BANK-002, 049) | `bank-reconciliation.duplicates.spec.ts`                   | 8      |
-| напрям в імпорті, ручні дублі, підказки вихідних                                                                                                           | `bank-reconciliation.direction.spec.ts`                    | 21     |
-| імпорт у staging, межа amountBase (BR-BANK-042)                                                                                                            | `bank-reconciliation.import.spec.ts`                       | 6      |
-| ручне внесення і видалення ручного рядка                                                                                                                   | `bank-reconciliation.manual.spec.ts`                       | 25     |
-| рознесення вихідних (напрям, CAS, види без оплати; межа повернення, повернення від постачальника — BR-BANK-044, 046)                                       | `bank-reconciliation.outgoing.spec.ts`                     | 88     |
-| рознесення вхідних / ігнорування (FSM), одна транзакція (BR-BANK-009); оплата клієнта лише клієнтам (BR-BANK-045)                                          | `bank-reconciliation.posting.spec.ts`                      | 34     |
-| сервісна логіка                                                                                                                                            | `bank-reconciliation.service.spec.ts`                      | 27     |
-| вихідний як оплата постачальнику (нова — одна транзакція, BR-BANK-029), кандидати                                                                          | `bank-reconciliation.supplier-payment.spec.ts`             | 31     |
-| скасування рознесення; сторно оплати постачальнику, створеної з рядка (BR-BANK-039)                                                                        | `bank-reconciliation.unreconcile.spec.ts`                  | 42     |
-| жива БД: збій після створення оплати → ні рядка, ні оплати, ні проводки, номер не витрачено (BR-BANK-009, 029, 041)                                        | `bank-reconciliation.single-tx.integration.spec.ts`        | 3      |
-| парсер файлу виписки (+ напрям рядка)                                                                                                                      | `bank-statement-parser.service.spec.ts`                    | 71     |
-| контролер провайдерів                                                                                                                                      | `bank-statement-providers.controller.spec.ts`              | 7      |
-| BullMQ-processor; пропущені дублі — у журнал (BR-BANK-049)                                                                                                 | `bank-statement-pull.processor.spec.ts`                    | 25     |
-| scheduler                                                                                                                                                  | `bank-statement-pull.scheduler.spec.ts`                    | 4      |
-| DTO-межі запитів                                                                                                                                           | `bank-statement.dto.spec.ts`                               | 94     |
-| доступ (ролі), маршрути                                                                                                                                    | `bank-statements.controller.spec.ts`                       | 19     |
-| HTTP-клієнт                                                                                                                                                | `providers/mono-statement.client.spec.ts`                  | 16     |
-| провайдер                                                                                                                                                  | `providers/monobank-statement.provider.spec.ts`            | 26     |
-| HTTP-клієнт                                                                                                                                                | `providers/privat24.client.spec.ts`                        | 13     |
-| провайдер                                                                                                                                                  | `providers/privat24.provider.spec.ts`                      | 25     |
-| purpose parser                                                                                                                                             | `purpose-parser.spec.ts`                                   | 11     |
-| курс проведення оплати постачальнику на дату операції                                                                                                      | `../supplier-payments/supplier-payments.rate-date.spec.ts` | 5      |
-| видалення рахунку з рознесеними рядками (BR-BANK-043)                                                                                                      | `../bank-accounts/bank-accounts.service.spec.ts`           | 5      |
+| Аспект                                                                                                                                                                                 | Тест                                                       | Кейсів |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | ------ |
+| авто-матч з контрагентом; підказка постачальнику (BR-BANK-048)                                                                                                                         | `bank-reconciliation.auto-match.spec.ts`                   | 8      |
+| внесення з рознесенням (BR-BANK-041)                                                                                                                                                   | `bank-reconciliation.create-allocated.spec.ts`             | 50     |
+| дублі імпорту: ключ externalId + напрям у прев'ю, авто-матчі й записі; пропущені поіменно — з бази (зокрема видалені) і повтори у файлі (BR-BANK-002, 049)                             | `bank-reconciliation.duplicates.spec.ts`                   | 8      |
+| напрям в імпорті, ручні дублі, підказки вихідних                                                                                                                                       | `bank-reconciliation.direction.spec.ts`                    | 21     |
+| імпорт у staging, межа amountBase (BR-BANK-042)                                                                                                                                        | `bank-reconciliation.import.spec.ts`                       | 6      |
+| ручне внесення і видалення ручного рядка                                                                                                                                               | `bank-reconciliation.manual.spec.ts`                       | 25     |
+| рознесення вихідних (напрям, CAS, види без оплати; межа повернення, повернення від постачальника — BR-BANK-044, 046)                                                                   | `bank-reconciliation.outgoing.spec.ts`                     | 88     |
+| рознесення вхідних / ігнорування (FSM), одна транзакція (BR-BANK-009); оплата клієнта лише клієнтам (BR-BANK-045)                                                                      | `bank-reconciliation.posting.spec.ts`                      | 34     |
+| підтвердження наявних оплат рядком: комісія, стаття, блокування, гонки, кандидати, `hasPaymentCandidate`, розрознесення; походження оплати з рядка (BR-BANK-050, 051, 039; BR-PAY-037) | `bank-reconciliation.payment-link.spec.ts`                 | 32     |
+| сервісна логіка                                                                                                                                                                        | `bank-reconciliation.service.spec.ts`                      | 27     |
+| вихідний як оплата постачальнику (нова — одна транзакція, BR-BANK-029), кандидати                                                                                                      | `bank-reconciliation.supplier-payment.spec.ts`             | 31     |
+| скасування рознесення; сторно оплати постачальнику, створеної з рядка (BR-BANK-039)                                                                                                    | `bank-reconciliation.unreconcile.spec.ts`                  | 42     |
+| жива БД: збій після створення оплати → ні рядка, ні оплати, ні проводки, номер не витрачено (BR-BANK-009, 029, 041)                                                                    | `bank-reconciliation.single-tx.integration.spec.ts`        | 3      |
+| парсер файлу виписки (+ напрям рядка)                                                                                                                                                  | `bank-statement-parser.service.spec.ts`                    | 71     |
+| контролер провайдерів                                                                                                                                                                  | `bank-statement-providers.controller.spec.ts`              | 7      |
+| BullMQ-processor; пропущені дублі — у журнал (BR-BANK-049); рядок з оплатою на ту саму суму не розноситься (BR-BANK-051)                                                               | `bank-statement-pull.processor.spec.ts`                    | 26     |
+| scheduler                                                                                                                                                                              | `bank-statement-pull.scheduler.spec.ts`                    | 4      |
+| DTO-межі запитів                                                                                                                                                                       | `bank-statement.dto.spec.ts`                               | 101    |
+| доступ (ролі), маршрути                                                                                                                                                                | `bank-statements.controller.spec.ts`                       | 21     |
+| HTTP-клієнт                                                                                                                                                                            | `providers/mono-statement.client.spec.ts`                  | 16     |
+| провайдер                                                                                                                                                                              | `providers/monobank-statement.provider.spec.ts`            | 26     |
+| HTTP-клієнт                                                                                                                                                                            | `providers/privat24.client.spec.ts`                        | 13     |
+| провайдер                                                                                                                                                                              | `providers/privat24.provider.spec.ts`                      | 25     |
+| purpose parser                                                                                                                                                                         | `purpose-parser.spec.ts`                                   | 11     |
+| курс проведення оплати постачальнику на дату операції                                                                                                                                  | `../supplier-payments/supplier-payments.rate-date.spec.ts` | 5      |
+| видалення рахунку з рознесеними рядками (BR-BANK-043)                                                                                                                                  | `../bank-accounts/bank-accounts.service.spec.ts`           | 5      |
 
 Спільний сетап аспектних спеків `bank-reconciliation.*` — `bank-reconciliation.spec-fixture.ts` (фабрики моків) і
 `bank-reconciliation.world.spec-fixture.ts` («світ» вихідних платежів: Prisma-підробка з даними в пам'яті, що
