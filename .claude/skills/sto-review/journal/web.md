@@ -760,3 +760,13 @@ shared). Кожен винесений хелпер зсував межі СТА
 у тілі POST. **Фікс:** `calendarSlotId: plannedAt && dueDate ? calendarSlotIdRef.current : undefined`;
 форма запису для наряду без дат іде старим шляхом (`onCreated` → `workOrderId` у формі). Тест —
 `CreateWorkOrderModal.calendar-slot.test.tsx` «дати в картці стерто». **Severity:** IMPORTANT
+
+### 2026-12-07 — Колонка читає лише старе з двох полів одного змісту — §8
+
+**Сигнал:** реєстр «Оплати клієнтів», колонка «Виписка» — `p.bankOperationDate` (рядок походження,
+BR-PAY-037); оплата, підтверджена рядком виписки (`settledBankOperationDate`, BR-BANK-050), мала «—»,
+хоча фільтр «Звірено з випискою» її віддає, а дос'є BR-PAY-036 каже «дата будь-якого з двох рядків».
+Панель поле мала (схема), колонка — ні: її приховано за замовчуванням, тест сторінки її не бачив.
+**Grep:** `grep -rn "bankOperationDate" apps/web/src/app --include="*.tsx" | grep -v __tests__`
+**Фікс:** `fmtDate(p.bankOperationDate ?? p.settledBankOperationDate)`; тест вмикає колонку через
+`localStorage['sto_columns_payments']` (`PaymentsPage.bank-link.test.tsx`). **Severity:** IMPORTANT
