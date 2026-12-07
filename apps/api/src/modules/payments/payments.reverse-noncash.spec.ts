@@ -77,6 +77,9 @@ function makeHarness(seed: Seed = {}) {
     reversalCashOperationId: null,
     reversalReason: null,
     reversedBy: null,
+    // BR-BANK-050: оплата, підтверджена рядком виписки (пакет еквайра), і цей рядок.
+    settledBankTransactionId: null,
+    settledBankTransaction: null,
     createdAt: new Date('2026-10-20T09:00:00.000Z'),
     ...seed.payment,
   };
@@ -534,6 +537,43 @@ describe('PaymentsService.reverseNonCash — відмови до першого 
     h.payment.reversedAt = new Date('2026-10-21T10:00:00.000Z');
     const call = h.reverseNonCash();
     await expect(call).rejects.toThrow(uk('err.payment.alreadyReversed'));
+    expect(h.settlementRows).toEqual([]);
+  });
+
+  // Рядок пакета еквайра покриває кілька оплат і комісію: сторно однієї зламало б його суму.
+  // guards: BR-PAY-024, BR-BANK-050
+  it('оплата, підтверджена рядком виписки → 400 з датою рядка «спершу розрознесіть», нічого не записано', async () => {
+    const h = makeHarness({
+      payment: {
+        settledBankTransactionId: BANK_TX,
+        settledBankTransaction: { operationDate: new Date('2026-12-04T00:00:00.000Z') },
+      },
+    });
+    const call = h.reverseNonCash();
+    await expect(call).rejects.toThrow(BadRequestException);
+    await expect(call).rejects.toThrow(
+      translateError('err.payment.reversalLinkedBankRow', 'uk', { date: '04.12.2026' }),
+    );
+    expect(h.payment.reversedAt).toBeNull();
+    expectNothingWritten(h);
+  });
+
+  // Прив'язка рядком закомітилась між читанням і CAS сторно: CAS `settledBankTransactionId: null`
+  // програє, і відповідь — та сама «спершу розрознесіть», а не «стан змінився».
+  // guards: BR-PAY-024, BR-BANK-050
+  it('гонка з прив’язкою: прочитано «не підтверджена», CAS бачить підтвердження → 400, проводок немає', async () => {
+    const h = makeHarness();
+    const stale = { ...h.payment };
+    let reads = 0;
+    h.tables.payment.findFirst.mockImplementation(() =>
+      Promise.resolve(++reads <= 2 ? { ...stale } : { ...h.payment }),
+    );
+    h.payment.settledBankTransactionId = BANK_TX;
+    h.payment.settledBankTransaction = { operationDate: new Date('2026-12-04T00:00:00.000Z') };
+    await expect(h.reverseNonCash()).rejects.toThrow(
+      translateError('err.payment.reversalLinkedBankRow', 'uk', { date: '04.12.2026' }),
+    );
+    expect(h.payment.reversedAt).toBeNull();
     expect(h.settlementRows).toEqual([]);
   });
 

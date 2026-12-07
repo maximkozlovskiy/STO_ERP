@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsDateString,
   IsEnum,
@@ -16,6 +17,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -58,6 +60,20 @@ export const BANK_TX_OUT_MATCH_TYPES = [
 ] as const satisfies readonly BankTransactionMatchType[];
 export type BankTxOutMatchType = (typeof BANK_TX_OUT_MATCH_TYPES)[number];
 export type BankTxInMatchType = (typeof BANK_TX_IN_MATCH_TYPES)[number];
+
+/**
+ * BR-BANK-050: `match` приймає ще й `PAYMENT_LINK` — підтвердження НАЯВНИХ оплат клієнтів (нова
+ * оплата не створюється). У рознесення при внесенні (BR-BANK-041) цей вид не входить: оплати
+ * прив'язують до вже внесеного рядка (кандидати шукаються за його id).
+ */
+export const BANK_TX_MATCH_REQUEST_TYPES = [
+  ...BANK_TX_IN_MATCH_TYPES,
+  'PAYMENT_LINK',
+] as const satisfies readonly BankTransactionMatchType[];
+export type BankTxMatchRequestType = (typeof BANK_TX_MATCH_REQUEST_TYPES)[number];
+
+/** BR-BANK-050: скільки оплат прив'язує один рядок (пакет еквайра за день). */
+export const PAYMENT_LINK_MAX_PAYMENTS = 200;
 
 /**
  * BR-BANK-041: види, якими платіж можна рознести вже при внесенні. Вхідні — як у `match`,
@@ -277,18 +293,40 @@ export class ApplyImportResultDto {
 // ─── Match / Ignore ───────────────────────────────────────────────────────────
 
 export class MatchTransactionDto {
-  @ApiProperty()
+  // Для `PAYMENT_LINK` контрагента не передають: він — з оплат (BR-BANK-050).
+  @ApiPropertyOptional({ description: 'Обов’язковий для всіх видів, крім PAYMENT_LINK' })
+  @ValidateIf((o: MatchTransactionDto) => o.type !== 'PAYMENT_LINK')
   @IsUUID()
-  counterpartyId!: string;
+  counterpartyId?: string;
 
-  @ApiProperty({ enum: BANK_TX_IN_MATCH_TYPES })
-  @IsIn(BANK_TX_IN_MATCH_TYPES, { message: 'err.dto.bankStatement.type.invalid' })
-  type!: (typeof BANK_TX_IN_MATCH_TYPES)[number];
+  @ApiProperty({ enum: BANK_TX_MATCH_REQUEST_TYPES })
+  @IsIn(BANK_TX_MATCH_REQUEST_TYPES, { message: 'err.dto.bankStatement.type.invalid' })
+  type!: BankTxMatchRequestType;
 
   @ApiPropertyOptional({ description: 'Обов’язковий для type=INVOICE' })
   @IsOptional()
   @IsUUID()
   invoiceId?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    description: 'PAYMENT_LINK: наявні оплати клієнтів, які підтверджує рядок (1…200)',
+  })
+  @ValidateIf((o: MatchTransactionDto) => o.type === 'PAYMENT_LINK')
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(PAYMENT_LINK_MAX_PAYMENTS)
+  @IsUUID('all', { each: true })
+  paymentIds?: string[];
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'PAYMENT_LINK: стаття витрат для комісії (обов’язкова, коли комісія > 0)',
+  })
+  @IsOptional()
+  @IsUUID()
+  expenseCategoryId?: string;
 }
 
 export class IgnoreTransactionDto {
@@ -478,6 +516,45 @@ export class SupplierPaymentCandidateDto {
   @ApiPropertyOptional() purchaseOrderNumber?: string | null;
 }
 
+/** BR-BANK-050: період і пошук кандидатів-оплат клієнтів для прив'язки вхідного рядка. */
+export class PaymentCandidatesQueryDto {
+  @ApiPropertyOptional({ description: 'Дата створення оплати від (YYYY-MM-DD, київська доба)' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @Matches(CALENDAR_DATE_RE)
+  @IsDateString({ strict: true })
+  from?: string;
+
+  @ApiPropertyOptional({ description: 'Дата створення оплати до (YYYY-MM-DD, київська доба)' })
+  @IsOptional()
+  @Transform(emptyToUndefined)
+  @Matches(CALENDAR_DATE_RE)
+  @IsDateString({ strict: true })
+  to?: string;
+
+  @ApiPropertyOptional({ description: 'Пошук: контрагент, номер рахунку чи наряду' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(LIST_SEARCH_MAX_LENGTH)
+  q?: string;
+}
+
+/** Наявна оплата клієнта, яку може підтвердити вхідний рядок (BR-BANK-050). */
+export class PaymentCandidateDto {
+  @ApiProperty() id!: string;
+  @ApiProperty({ description: 'Коли внесено оплату (ISO)' }) createdAt!: string;
+  @ApiProperty() counterpartyId!: string;
+  @ApiProperty() counterpartyName!: string;
+  @ApiProperty({ description: 'Код способу оплати' }) method!: string;
+  @ApiProperty() amount!: number;
+  @ApiProperty({ type: String, nullable: true, description: 'Валюта оплати; null — базова' })
+  currencyCode!: string | null;
+  @ApiProperty({ type: String, nullable: true }) invoiceNumber!: string | null;
+  @ApiProperty({ type: String, nullable: true }) workOrderNumber!: string | null;
+  @ApiProperty({ description: 'Онлайн-оплата від шлюзу (QR)' }) isOnline!: boolean;
+  @ApiProperty({ description: 'Сума оплати дорівнює сумі рядка' }) exactAmount!: boolean;
+}
+
 // ─── List ─────────────────────────────────────────────────────────────────────
 
 export class ListQueryDto {
@@ -587,6 +664,25 @@ export class BankTransactionResponseDto {
   @ApiPropertyOptional() bankAccountIban?: string | null;
   // Код валюти рахунку-отримувача (join) — для символу валюти суми у UI (multi-bank: USD/EUR).
   @ApiPropertyOptional() bankAccountCurrencyCode?: string | null;
+  // ── PAYMENT_LINK (BR-BANK-050): рядок підтвердив наявні оплати клієнтів ──
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: 'Комісія еквайра = Σ прив’язаних оплат − сума рядка; null — без комісії',
+  })
+  feeAmount?: number | null;
+  @ApiProperty({ description: 'Скільки наявних оплат підтверджено цим рядком (PAYMENT_LINK)' })
+  settledPaymentsCount!: number;
+  @ApiPropertyOptional({
+    description:
+      'Лише у списку, для вхідного нерознесеного рядка: є наявна оплата на ту саму суму ' +
+      '(BR-BANK-051) — «Схоже, оплату вже внесено»',
+  })
+  hasPaymentCandidate?: boolean;
+  @ApiPropertyOptional({
+    description: 'Лише у відповіді скасування рознесення PAYMENT_LINK: скільки оплат відв’язано',
+  })
+  releasedPayments?: number;
 }
 
 export class PaginatedBankTransactionsDto {
@@ -630,6 +726,8 @@ interface BankTransactionRow {
   matchedAt?: Date | null;
   unmatchReason?: string | null;
   unmatchedAt?: Date | null;
+  feeAmount?: Prisma.Decimal | null;
+  _count?: { settledPayments: number } | null;
   // Опційний join рахунку-отримувача (коли list() робить include bankAccount).
   bankAccount?: { name: string; ibanUA: string; currency?: { code: string } | null } | null;
   // Опційні join-и рознесення (list() / відповіді reconcile).
@@ -703,6 +801,8 @@ export function toBankTransactionResponseDto(tx: BankTransactionRow): BankTransa
     bankAccountName: tx.bankAccount?.name ?? null,
     bankAccountIban: tx.bankAccount?.ibanUA ?? null,
     bankAccountCurrencyCode: tx.bankAccount?.currency?.code ?? null,
+    feeAmount: tx.feeAmount != null ? Number(tx.feeAmount) : null,
+    settledPaymentsCount: tx._count?.settledPayments ?? 0,
   };
 }
 

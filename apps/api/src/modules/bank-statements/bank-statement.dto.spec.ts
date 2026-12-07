@@ -105,6 +105,58 @@ describe('MatchTransactionDto / IgnoreTransactionDto', () => {
   });
 });
 
+describe('MatchTransactionDto — PAYMENT_LINK (BR-BANK-050)', () => {
+  const PAY = (i: number) => `33333333-3333-4333-8333-${String(i).padStart(12, '0')}`;
+
+  // guards: BR-BANK-050
+  it('без контрагента, з 1…200 оплатами — проходить; стаття необов’язкова', async () => {
+    expect(
+      await check(MatchTransactionDto, { type: 'PAYMENT_LINK', paymentIds: [PAY(1)] }),
+    ).toEqual([]);
+    const many = Array.from({ length: 200 }, (_, i) => PAY(i));
+    expect(
+      await check(MatchTransactionDto, {
+        type: 'PAYMENT_LINK',
+        paymentIds: many,
+        expenseCategoryId: CP_ID,
+      }),
+    ).toEqual([]);
+  });
+
+  // guards: BR-BANK-050
+  it.each([
+    ['без оплат', undefined, 'paymentIds.isArray'],
+    ['порожній список', [], 'paymentIds.arrayMinSize'],
+    ['201 оплата', Array.from({ length: 201 }, (_, i) => PAY(i)), 'paymentIds.arrayMaxSize'],
+    ['не UUID', ['pay-1'], 'paymentIds.isUuid'],
+  ])('%s → відхиляється', async (_label, paymentIds, expected) => {
+    expect(await check(MatchTransactionDto, { type: 'PAYMENT_LINK', paymentIds })).toContain(
+      expected,
+    );
+  });
+
+  // guards: BR-BANK-050
+  it('решта видів — як і раніше: без контрагента → відхиляється, оплати не потрібні', async () => {
+    expect(await check(MatchTransactionDto, { type: 'SERVICE' })).toEqual([
+      'counterpartyId.isUuid',
+    ]);
+    expect(await check(MatchTransactionDto, { type: 'SERVICE', counterpartyId: CP_ID })).toEqual(
+      [],
+    );
+  });
+
+  // guards: BR-BANK-050
+  it('стаття комісії не UUID → відхиляється', async () => {
+    expect(
+      await check(MatchTransactionDto, {
+        type: 'PAYMENT_LINK',
+        paymentIds: [PAY(1)],
+        expenseCategoryId: 'rent',
+      }),
+    ).toEqual(['expenseCategoryId.isUuid']);
+  });
+});
+
 // ─── Вихідні платежі: межі нових запитів (BR-BANK-017 / 018 / 021 / 023 / 025 / 039) ───
 // Mutation-verify: (1) повернути `@IsIn(BANK_TX_MATCH_TYPES)` у MatchTransactionDto → «вихідний вид
 // %s через match → відхиляється»; (2) додати вхідні види в BANK_TX_OUT_MATCH_TYPES → «вхідний вид
@@ -134,8 +186,8 @@ describe('MatchTransactionDto / ReconcileTransactionDto — вид рознес�
   });
 
   // guards: BR-BANK-025
-  it('переліки видів не перетинаються і разом покривають увесь enum', () => {
-    const both = [...BANK_TX_IN_MATCH_TYPES, ...BANK_TX_OUT_MATCH_TYPES];
+  it('переліки видів не перетинаються і разом покривають увесь enum (з PAYMENT_LINK)', () => {
+    const both = [...BANK_TX_IN_MATCH_TYPES, ...BANK_TX_OUT_MATCH_TYPES, 'PAYMENT_LINK'];
     expect(new Set(both).size).toBe(both.length);
     expect([...both].sort()).toEqual([...BANK_TX_MATCH_TYPES].sort());
   });
@@ -306,7 +358,10 @@ describe('CreateBankTransactionDto.allocation — рознести при вне
 
   // guards: BR-BANK-041, BR-BANK-025
   it('приймає всі види рознесення — і вхідні, і вихідні (напрям проти виду перевіряє сервіс)', async () => {
-    expect([...BANK_TX_ALLOCATION_TYPES].sort()).toEqual([...BANK_TX_MATCH_TYPES].sort());
+    // PAYMENT_LINK — лише до вже внесеного рядка (кандидати за його id, BR-BANK-050).
+    expect([...BANK_TX_ALLOCATION_TYPES].sort()).toEqual(
+      BANK_TX_MATCH_TYPES.filter(t => t !== 'PAYMENT_LINK').sort(),
+    );
     for (const type of BANK_TX_ALLOCATION_TYPES) {
       expect(await strict(manual({ type, counterpartyId: CP_ID }))).toEqual([]);
     }

@@ -88,6 +88,8 @@ function bank(over: Row & { amount: number; operationDate: Date }): Row {
     status: 'MATCHED',
     matchedType: 'EXPENSE',
     amountBase: null,
+    feeAmount: null,
+    rateUsed: null,
     expenseCategoryId: 'rent',
     ...over,
   };
@@ -340,6 +342,30 @@ describe('ReportsService.pnl — BR-RPT-030', () => {
     });
     expect(r.months).toEqual(['2026-10', '2026-11']);
     expect(line(r, 'expenses')).toEqual([100, 200]);
+  });
+
+  // Вхідний рядок пакета еквайра (BR-BANK-050): у витрати йде лише комісія — у базовій валюті
+  // за курсом рядка, за статтею рядка, у місяць дати операції; сума рядка — не витрата.
+  // guards: BR-BANK-052, BR-RPT-030
+  it('комісія прив’язки оплат (IN PAYMENT_LINK) — витрата статті рядка, × курс рядка; без комісії — нічого', async () => {
+    const link = (over: Row & { amount: number; operationDate: Date }) =>
+      bank({ direction: 'IN', matchedType: 'PAYMENT_LINK', ...over });
+    const r = await run('2026-10-01', '2026-11-30', {
+      bank: [
+        link({ amount: 970, feeAmount: 30, rateUsed: 1, operationDate: day('2026-10-31') }),
+        link({ amount: 100, feeAmount: 2.5, rateUsed: 41.2, operationDate: day('2026-11-01') }),
+        link({ amount: 50, feeAmount: 0, operationDate: day('2026-10-15') }),
+        link({ amount: 50, feeAmount: null, operationDate: day('2026-10-15') }),
+        link({ amount: 9, feeAmount: 1, operationDate: day('2026-10-15'), status: 'UNMATCHED' }),
+        link({ amount: 9, feeAmount: 1, operationDate: day('2026-10-15'), orgId: OTHER_ORG }),
+        bank({ amount: 7, feeAmount: 5, operationDate: day('2026-10-15'), direction: 'IN' }),
+      ],
+    });
+    expect(line(r, 'expenses')).toEqual([30, 103]);
+    expect(r.rows.find(x => x.key === 'expenseCategory')).toMatchObject({
+      categoryId: 'rent',
+      amounts: [30, 103],
+    });
   });
 
   // guards: BR-RPT-030

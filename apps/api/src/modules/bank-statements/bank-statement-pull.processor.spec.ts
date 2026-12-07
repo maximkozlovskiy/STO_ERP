@@ -35,6 +35,7 @@ describe('BankStatementPullProcessor', () => {
     resolveBatch: ReturnType<typeof vi.fn>;
     matchTransaction: ReturnType<typeof vi.fn>;
     reconcile: ReturnType<typeof vi.fn>;
+    hasExactCandidateOf: ReturnType<typeof vi.fn>;
   };
 
   const ORG = 'org-1';
@@ -106,6 +107,7 @@ describe('BankStatementPullProcessor', () => {
       resolveBatch: vi.fn().mockResolvedValue(new Map()),
       matchTransaction: vi.fn().mockResolvedValue(undefined),
       reconcile: vi.fn().mockResolvedValue(undefined),
+      hasExactCandidateOf: vi.fn().mockResolvedValue(false),
     };
     processor = new BankStatementPullProcessor(
       prisma as never,
@@ -215,6 +217,48 @@ describe('BankStatementPullProcessor', () => {
       'tx-fresh',
       expect.objectContaining({ counterpartyId: 'cp-1' }),
     );
+  });
+
+  // Друга оплата на ту саму суму задвоїла б погашення боргу: оплату вже внесли «Оплатити» (переказ
+  // клієнта), рядок має її підтвердити (BR-BANK-050), а не створити нову.
+  // guards: BR-BANK-051
+  it('авто-матч: наявна оплата того самого контрагента на ту саму суму → рядок не розноситься, у журнал', async () => {
+    providerImpl.fetchStatements.mockResolvedValue([rawTx('paid'), rawTx('fresh')]);
+    const sure = (cp: string) => ({
+      status: 'matched',
+      confidence: 1,
+      counterpartyId: cp,
+      matchType: 'SERVICE',
+    });
+    reconciliation.resolveBatch.mockResolvedValue(
+      inMap([
+        ['paid', sure('cp-paid')],
+        ['fresh', sure('cp-fresh')],
+      ]),
+    );
+    stageRows([
+      { id: 'tx-paid', externalId: 'paid', direction: 'IN', status: 'UNMATCHED' },
+      { id: 'tx-fresh', externalId: 'fresh', direction: 'IN', status: 'UNMATCHED' },
+    ]);
+    reconciliation.hasExactCandidateOf.mockImplementation((_org: string, txId: string) =>
+      Promise.resolve(txId === 'tx-paid'),
+    );
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    try {
+      await processor.process(makeJob({ orgId: ORG }));
+      expect(reconciliation.hasExactCandidateOf).toHaveBeenCalledWith(ORG, 'tx-paid', 'cp-paid');
+      expect(reconciliation.matchTransaction).toHaveBeenCalledTimes(1);
+      expect(reconciliation.matchTransaction).toHaveBeenCalledWith(
+        ORG,
+        'tx-fresh',
+        expect.objectContaining({ counterpartyId: 'cp-fresh' }),
+      );
+      expect(log.mock.calls.map(c => String(c[0]))).toContainEqual(
+        expect.stringMatching(/оплату вже внесено\) 1/),
+      );
+    } finally {
+      log.mockRestore();
+    }
   });
 
   // guards: BR-BANK-012

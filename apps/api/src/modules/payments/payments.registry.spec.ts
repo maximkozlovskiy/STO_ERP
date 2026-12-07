@@ -62,7 +62,10 @@ function payment(over: Row = {}): Row {
     invoice: null,
     workOrder: null,
     onlinePaymentIntent: null,
-    bankTransaction: null,
+    originBankTransactionId: null,
+    settledBankTransactionId: null,
+    originBankTransaction: null,
+    settledBankTransaction: null,
     reversedByEmployee: null,
     ...over,
   };
@@ -223,12 +226,30 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
     const fromBank = payment({
       sourceType: 'BANK_ACCOUNT',
       bankAccountId: BA,
-      bankTransaction: { id: 'bt-1', operationDate: new Date('2026-11-30'), deletedAt: null },
+      originBankTransactionId: 'bt-1',
+      originBankTransaction: {
+        id: 'bt-1',
+        operationDate: new Date('2026-11-30'),
+        deletedAt: null,
+        paymentId: null,
+        status: 'MATCHED',
+      },
     });
+    fromBank.originBankTransaction = {
+      ...(fromBank.originBankTransaction as Row),
+      paymentId: fromBank.id,
+    };
     const deletedRow = payment({
       sourceType: 'BANK_ACCOUNT',
       bankAccountId: BA,
-      bankTransaction: { id: 'bt-2', operationDate: new Date('2026-11-29'), deletedAt: new Date() },
+      originBankTransactionId: 'bt-2',
+      originBankTransaction: {
+        id: 'bt-2',
+        operationDate: new Date('2026-11-29'),
+        deletedAt: new Date(),
+        paymentId: null,
+        status: 'UNMATCHED',
+      },
     });
     const manual = payment({ sourceType: 'BANK_ACCOUNT', bankAccountId: BA });
     payments.push(fromBank, deletedRow, manual);
@@ -246,6 +267,131 @@ describe('PaymentsService.findAll — реєстр «Оплати клієнті
       fromBankTransactionId: null,
       bankOperationDate: null,
     });
+  });
+
+  /** Рядок виписки, як його вкладає include реєстру (`originBankTransaction`). */
+  const originRow = (id: string, over: Row = {}): Row => ({
+    id,
+    operationDate: new Date('2026-11-30'),
+    deletedAt: null,
+    paymentId: null,
+    status: 'UNMATCHED',
+    ...over,
+  });
+
+  // Сторно звільняє рядок виписки (`paymentId` знімається), але походження лишається: оплата
+  // далі «з виписки», і панель каже, що рядок повернувся в нерознесені або рознесений заново.
+  // guards: BR-PAY-036, BR-PAY-037
+  it('сторнована оплата зі звільненим рядком — далі «з виписки»; originBankRowReleased і статус рядка', async () => {
+    const reversed = payment({
+      sourceType: 'BANK_ACCOUNT',
+      bankAccountId: BA,
+      reversedAt: new Date('2026-12-02T10:00:00Z'),
+      originBankTransactionId: 'bt-1',
+      originBankTransaction: originRow('bt-1'),
+    });
+    const rematched = payment({
+      sourceType: 'BANK_ACCOUNT',
+      bankAccountId: BA,
+      reversedAt: new Date('2026-12-02T11:00:00Z'),
+      originBankTransactionId: 'bt-2',
+      originBankTransaction: originRow('bt-2', { status: 'MATCHED', paymentId: 'pay-other' }),
+    });
+    const live = payment({ sourceType: 'BANK_ACCOUNT', bankAccountId: BA });
+    live.originBankTransactionId = 'bt-3';
+    live.originBankTransaction = originRow('bt-3', { status: 'MATCHED', paymentId: live.id });
+    payments.push(reversed, rematched, live);
+
+    expect(ids((await service.findAll(ORG, { fromBank: true })).items)).toEqual(
+      idsOf(reversed, rematched, live),
+    );
+    const byId = new Map((await service.findAll(ORG, {})).items.map(i => [i.id, i]));
+    expect(byId.get(reversed.id as string)).toMatchObject({
+      fromBankTransactionId: 'bt-1',
+      bankOperationDate: '2026-11-30',
+      originBankRowReleased: true,
+      originBankRowStatus: 'UNMATCHED',
+    });
+    expect(byId.get(rematched.id as string)).toMatchObject({
+      originBankRowReleased: true,
+      originBankRowStatus: 'MATCHED',
+    });
+    expect(byId.get(live.id as string)).toMatchObject({
+      originBankRowReleased: false,
+      originBankRowStatus: 'MATCHED',
+    });
+  });
+
+  // guards: BR-PAY-036, BR-BANK-050
+  it('оплата, підтверджена рядком виписки: settledBankTransactionId і дата операції рядка', async () => {
+    const settled = payment({
+      sourceType: 'BANK_ACCOUNT',
+      bankAccountId: BA,
+      settledBankTransactionId: 'bt-9',
+      settledBankTransaction: { id: 'bt-9', operationDate: new Date('2026-12-04') },
+    });
+    const plain = payment({ sourceType: 'BANK_ACCOUNT', bankAccountId: BA });
+    payments.push(settled, plain);
+    const byId = new Map((await service.findAll(ORG, {})).items.map(i => [i.id, i]));
+    expect(byId.get(settled.id as string)).toMatchObject({
+      settledBankTransactionId: 'bt-9',
+      settledBankOperationDate: '2026-12-04',
+      fromBankTransactionId: null,
+      originBankRowReleased: false,
+      originBankRowStatus: null,
+    });
+    expect(byId.get(plain.id as string)).toMatchObject({
+      settledBankTransactionId: null,
+      settledBankOperationDate: null,
+    });
+  });
+
+  // «Звірено з випискою»: так — є рядок походження чи підтвердження; ні — безготівкова оплата на
+  // рахунок, що ще чекає виписки (не в касі, не сторнована, без призначення — не входить).
+  // guards: BR-PAY-036, BR-BANK-050
+  it('reconciled=true / false — звірені з випискою і ті, що чекають виписки', async () => {
+    const fromRow = payment({
+      sourceType: 'BANK_ACCOUNT',
+      bankAccountId: BA,
+      originBankTransactionId: 'bt-1',
+      originBankTransaction: originRow('bt-1', { status: 'MATCHED' }),
+    });
+    const settled = payment({
+      sourceType: 'BANK_ACCOUNT',
+      bankAccountId: BA,
+      settledBankTransactionId: 'bt-2',
+      settledBankTransaction: { id: 'bt-2', operationDate: new Date('2026-12-04') },
+    });
+    const waiting = payment({ sourceType: 'BANK_ACCOUNT', bankAccountId: BA });
+    const waitingOnline = payment({
+      sourceType: 'BANK_ACCOUNT',
+      bankAccountId: BA,
+      onlinePaymentIntentId: 'intent-1',
+      onlinePaymentIntent: { gateway: 'monobank' },
+    });
+    const deletedOrigin = payment({
+      sourceType: 'BANK_ACCOUNT',
+      bankAccountId: BA,
+      originBankTransactionId: 'bt-3',
+      originBankTransaction: originRow('bt-3', { deletedAt: new Date() }),
+    });
+    const reversed = payment({
+      sourceType: 'BANK_ACCOUNT',
+      bankAccountId: BA,
+      reversedAt: new Date('2026-12-02T10:00:00Z'),
+    });
+    const cash = payment({ sourceType: 'CASH_REGISTER', cashRegisterId: REG });
+    const none = payment();
+    const foreign = payment({ orgId: OTHER_ORG, sourceType: 'BANK_ACCOUNT', bankAccountId: BA });
+    payments.push(fromRow, settled, waiting, waitingOnline, deletedOrigin, reversed, cash, none);
+    payments.push(foreign);
+
+    expect(ids((await service.findAll(ORG, { reconciled: true })).items)).toEqual(
+      idsOf(fromRow, settled),
+    );
+    expect(ids((await service.findAll(ORG, { reconciled: false })).items)).toEqual(
+      idsOf(waiting, waitingOnline, deletedOrigin),
+    );
   });
 
   // guards: BR-PAY-036

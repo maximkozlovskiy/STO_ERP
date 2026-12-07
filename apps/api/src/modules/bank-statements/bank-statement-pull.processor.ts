@@ -186,6 +186,8 @@ export class BankStatementPullProcessor extends DeadLetterWorkerHost {
         // BR-BANK-022: лише ВХІДНІ. Вихідний рядок авто-рознесення не бачить узагалі (фільтр до
         // resolveBatch) — що з ним робити (оплата постачальнику, витрата, зарплата), вирішує людина.
         const inRows = rows.filter(r => (r.direction ?? 'IN') === 'IN');
+        // BR-BANK-051: рядки, для яких оплату вже внесено вручну, — лишаються нерознесеними.
+        let alreadyPaid = 0;
         try {
           const matches =
             inRows.length > 0
@@ -209,6 +211,12 @@ export class BankStatementPullProcessor extends DeadLetterWorkerHost {
             });
             if (!tx) continue; // вже рознесено / дубль
             try {
+              // BR-BANK-051: наявна оплата цього контрагента на ту саму суму — нова оплата задвоїла
+              // б погашення боргу; рядок підтверджує людина («Наявні оплати», BR-BANK-050).
+              if (await this.reconciliation.hasExactCandidateOf(orgId, tx.id, m.counterpartyId)) {
+                alreadyPaid += 1;
+                continue;
+              }
               await this.reconciliation.matchTransaction(orgId, tx.id, {
                 counterpartyId: m.counterpartyId,
                 type,
@@ -223,6 +231,11 @@ export class BankStatementPullProcessor extends DeadLetterWorkerHost {
         } catch (e) {
           this.logger.error(
             `Авто-матч батчу рахунку ${acc.id} впав: ${e instanceof Error ? e.message : e}`,
+          );
+        }
+        if (alreadyPaid > 0) {
+          this.logger.log(
+            `Рахунок ${acc.id}: не рознесено автоматично (оплату вже внесено) ${alreadyPaid}`,
           );
         }
 

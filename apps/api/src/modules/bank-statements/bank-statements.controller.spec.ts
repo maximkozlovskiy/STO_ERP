@@ -27,6 +27,8 @@ describe('BankStatementsController — доступ', () => {
     'supplierPaymentCandidates',
     'reconcile',
     'unreconcile',
+    // Наявні оплати клієнтів для прив'язки вхідного рядка (BR-BANK-050):
+    'paymentCandidates',
   ] as const;
 
   const rolesOf = (method: (typeof ROUTES)[number]): string[] =>
@@ -64,13 +66,14 @@ describe('BankStatementsController — доступ', () => {
   });
 
   // HTTP-методи й шляхи нових маршрутів — як у таблиці «API Endpoints» дос'є.
-  // guards: BR-BANK-038
+  // guards: BR-BANK-038, BR-BANK-050
   it.each([
     ['createManual', 1, 'transactions'], // POST
     ['removeManual', 3, 'transactions/:id'], // DELETE
     ['supplierPaymentCandidates', 0, 'transactions/:id/supplier-payment-candidates'], // GET
     ['reconcile', 1, 'transactions/:id/reconcile'], // POST
     ['unreconcile', 1, 'transactions/:id/unreconcile'], // POST
+    ['paymentCandidates', 0, 'transactions/:id/payment-candidates'], // GET, BR-BANK-050
   ] as const)('%s — HTTP-метод і шлях із дос’є', (method, httpMethod, path) => {
     const handler = BankStatementsController.prototype[method];
     expect(Reflect.getMetadata('method', handler)).toBe(httpMethod);

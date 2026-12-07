@@ -40,6 +40,16 @@ import {
   type OutgoingPlan,
   type OutgoingRow,
 } from './bank-outgoing-refs';
+import {
+  CANDIDATE_LIMIT,
+  candidateWindow,
+  isLinkable,
+  linkableWhere,
+  paymentLabel,
+  rowsWithExactCandidate,
+  sameMoney,
+  withoutCashDesk,
+} from './bank-payment-link';
 import { extractDocumentNumberCandidates, parsePurpose } from './purpose-parser';
 import {
   ApplyImportDto,
@@ -48,6 +58,7 @@ import {
   BANK_TX_IN_MATCH_TYPES,
   BankTransactionAllocationDto,
   BankTransactionResponseDto,
+  type BankTxInMatchType,
   type BankTxOutMatchType,
   CreateBankTransactionDto,
   ReconcileTransactionDto,
@@ -57,6 +68,8 @@ import {
   ListQueryDto,
   MatchTransactionDto,
   PaginatedBankTransactionsDto,
+  PaymentCandidateDto,
+  PaymentCandidatesQueryDto,
   PreviewCandidateDto,
   PreviewMatchReason,
   PreviewMatchStatus,
@@ -159,6 +172,8 @@ const BANK_TX_INCLUDE = {
   payrollPeriod: { select: { periodStart: true, periodEnd: true } },
   employee: { select: { firstName: true, lastName: true } },
   transferBankAccount: { select: { name: true } },
+  // PAYMENT_LINK (BR-BANK-050): «Оплат: N · комісія X» у рядку списку.
+  _count: { select: { settledPayments: true } },
 } satisfies Prisma.BankTransactionInclude;
 
 /** Стан рядка після скасування рознесення / відкату: без виду, посилань і позначки «хто розніс». */
@@ -167,6 +182,7 @@ const UNMATCHED_STATE = {
   matchedType: null,
   ...NO_OUTGOING_LINKS,
   cashOperationId: null,
+  feeAmount: null,
   matchedAt: null,
   matchedBy: null,
 } satisfies Prisma.BankTransactionUpdateManyMutationInput &
@@ -174,7 +190,7 @@ const UNMATCHED_STATE = {
 
 /** BR-BANK-041: що зробити з рядком, внесеним разом із рознесенням (усе вже перевірено). */
 type AllocationPlan =
-  | { kind: 'INCOMING'; match: MatchTransactionDto }
+  | { kind: 'INCOMING'; match: IncomingMatch }
   | { kind: 'OUTGOING'; type: BankTxOutMatchType; plan: OutgoingPlan };
 
 type NewSupplierPaymentPlan = Extract<OutgoingPlan, { kind: 'NEW_SUPPLIER_PAYMENT' }>;
@@ -193,9 +209,12 @@ interface PaymentSourceRow {
   bankAccountId: string;
 }
 
-/** Суми в копійках рівні (Decimal(12,2) проти Decimal(12,2); поріг гасить лише похибку Number). */
-const sameMoney = (a: Prisma.Decimal | number, b: Prisma.Decimal | number): boolean =>
-  Math.abs(Number(a) - Number(b)) < 0.005;
+/** Рознесення вхідного рядка, що СТВОРЮЄ оплату клієнта (BR-BANK-008…010): контрагент обов'язковий. */
+interface IncomingMatch {
+  type: BankTxInMatchType;
+  counterpartyId: string;
+  invoiceId?: string;
+}
 
 /** Поля ручного рядка до вставки — з них же рознесення бере суму, валюту й дату. */
 type ManualRowData = Prisma.BankTransactionUncheckedCreateInput & {
@@ -776,12 +795,62 @@ export class BankReconciliationService {
       }),
       this.prisma.bankTransaction.count({ where }),
     ]);
+    const withCandidate = await this.unmatchedWithExactCandidate(orgId, items);
     return {
-      items: items.map(toBankTransactionResponseDto),
+      items: items.map(item => {
+        const dto = toBankTransactionResponseDto(item);
+        return item.direction === 'IN' && item.status === 'UNMATCHED'
+          ? { ...dto, hasPaymentCandidate: withCandidate.has(item.id) }
+          : dto;
+      }),
       total,
       page: safePage,
       limit: safeLimit,
     };
+  }
+
+  /**
+   * BR-BANK-051: вхідні нерознесені рядки сторінки, для яких є наявна оплата на ту саму суму в
+   * типовому періоді (BR-BANK-050) — підказка «Схоже, оплату вже внесено». Один запит оплат на
+   * сторінку, а не на рядок.
+   */
+  private async unmatchedWithExactCandidate(
+    orgId: string,
+    items: ReadonlyArray<{
+      id: string;
+      direction: BankTransactionDirection;
+      status: string;
+      bankAccountId: string;
+      currencyId: string;
+      amount: Prisma.Decimal;
+      operationDate: Date;
+    }>,
+  ): Promise<Set<string>> {
+    const rows = items.filter(i => i.direction === 'IN' && i.status === 'UNMATCHED');
+    if (rows.length === 0) return new Set();
+    const base = await this.exchangeRates.getBaseCurrency(orgId);
+    return rowsWithExactCandidate(this.prisma, orgId, rows, base.id);
+  }
+
+  /**
+   * BR-BANK-051: чи є для вхідного рядка наявна оплата ЦЬОГО контрагента на ту саму суму —
+   * автоматичне отримання виписки тоді не розносить рядок (друга оплата задвоїла б борг).
+   */
+  async hasExactCandidateOf(orgId: string, txId: string, counterpartyId: string): Promise<boolean> {
+    const row = await this.prisma.bankTransaction.findFirst({
+      where: { id: txId, orgId, deletedAt: null, direction: 'IN', status: 'UNMATCHED' },
+      select: {
+        id: true,
+        bankAccountId: true,
+        currencyId: true,
+        amount: true,
+        operationDate: true,
+      },
+    });
+    if (!row) return false;
+    const base = await this.exchangeRates.getBaseCurrency(orgId);
+    const found = await rowsWithExactCandidate(this.prisma, orgId, [row], base.id, counterpartyId);
+    return found.has(row.id);
   }
 
   /**
@@ -798,7 +867,19 @@ export class BankReconciliationService {
     dto: MatchTransactionDto,
     userId?: string,
   ): Promise<BankTransactionResponseDto> {
-    await this.assertIncomingRefs(orgId, dto);
+    if (dto.type === 'PAYMENT_LINK') return this.linkPayments(orgId, txId, dto, userId);
+    // DTO вимагає контрагента для решти видів; повтор — для викликів повз ValidationPipe.
+    if (!dto.counterpartyId) {
+      throw new BadRequestException(
+        translateError('err.bankStatement.fieldRequiredForType', getLocale()),
+      );
+    }
+    const match: IncomingMatch = {
+      type: dto.type,
+      counterpartyId: dto.counterpartyId,
+      invoiceId: dto.invoiceId,
+    };
+    await this.assertIncomingRefs(orgId, match);
     const row = await this.prisma.bankTransaction.findFirst({
       where: { id: txId, orgId, deletedAt: null },
       select: { amount: true, bankAccountId: true, direction: true, status: true },
@@ -820,12 +901,12 @@ export class BankReconciliationService {
     }
     const prepared = await this.payments.prepareCreate(
       orgId,
-      this.incomingPaymentInput(dto, row),
+      this.incomingPaymentInput(match, row),
       userId,
     );
     const { created, response } = await this.prisma.$transaction(
       async tx => {
-        const payment = await this.postIncoming(tx, orgId, txId, dto, prepared, row, userId);
+        const payment = await this.postIncoming(tx, orgId, txId, match, prepared, row, userId);
         return { created: payment, response: await this.loadResponse(orgId, txId, tx) };
       },
       { timeout: TRANSACTION_TIMEOUT_MS },
@@ -838,7 +919,7 @@ export class BankReconciliationService {
    * BR-BANK-010: вхід рознесення вхідного платежу — до захоплення рядка (і до вставки рядка при
    * внесенні з рознесенням, BR-BANK-041). Нічого не пише.
    */
-  private async assertIncomingRefs(orgId: string, dto: MatchTransactionDto): Promise<void> {
+  private async assertIncomingRefs(orgId: string, dto: IncomingMatch): Promise<void> {
     if (dto.type === 'INVOICE' && !dto.invoiceId) {
       throw new BadRequestException(
         translateError('err.bankStatement.invoiceRequiredForType', getLocale()),
@@ -880,7 +961,7 @@ export class BankReconciliationService {
   }
 
   /** Оплата клієнта з вхідного рядка (BR-BANK-008): сума й рахунок — з рядка, вид — з рознесення. */
-  private incomingPaymentInput(dto: MatchTransactionDto, row: PaymentSourceRow) {
+  private incomingPaymentInput(dto: IncomingMatch, row: PaymentSourceRow) {
     const settlementType: PaymentSettlementType =
       dto.type === 'PREPAYMENT' ? 'PREPAYMENT' : dto.type === 'REFUND' ? 'REFUND' : 'PAYMENT';
     return {
@@ -903,7 +984,7 @@ export class BankReconciliationService {
     tx: Prisma.TransactionClient,
     orgId: string,
     txId: string,
-    dto: MatchTransactionDto,
+    dto: IncomingMatch,
     prepared: PreparedPayment,
     expected: PaymentSourceRow,
     userId?: string,
@@ -944,7 +1025,8 @@ export class BankReconciliationService {
       throw new ConflictException(translateError('err.bankStatement.alreadyMatched', getLocale()));
     }
 
-    const created = await this.payments.createInTx(tx, prepared);
+    // BR-PAY-037: оплата пам'ятає рядок, з якого її створено, і після сторно (рядок звільняється).
+    const created = await this.payments.createInTx(tx, prepared, { originBankTransactionId: txId });
     await this.linkIncomingPayment(tx, orgId, txId, created.payment.id);
     return created;
   }
@@ -1126,7 +1208,7 @@ export class BankReconciliationService {
           translateError('err.bankStatement.fieldRequiredForType', getLocale()),
         );
       }
-      const match: MatchTransactionDto = {
+      const match: IncomingMatch = {
         type: alloc.type,
         counterpartyId: alloc.counterpartyId,
         invoiceId: alloc.invoiceId,
@@ -1241,6 +1323,277 @@ export class BankReconciliationService {
       throw new BadRequestException(translateError('err.bankStatement.notManual', getLocale()));
     }
     throw new ConflictException(translateError('err.bankStatement.notUnmatched', getLocale()));
+  }
+
+  /**
+   * BR-BANK-050: наявні оплати клієнтів, які може підтвердити вхідний нерознесений рядок — ті самі
+   * умови, що й у прив'язці (`linkableWhere`), період за датою створення оплати (`candidateWindow`),
+   * пошук за контрагентом, номером рахунку чи наряду. Рядок не вхідний чи вже оброблений → `[]`.
+   */
+  async listPaymentCandidates(
+    orgId: string,
+    txId: string,
+    query: PaymentCandidatesQueryDto,
+  ): Promise<PaymentCandidateDto[]> {
+    const row = await this.prisma.bankTransaction.findFirst({
+      where: { id: txId, orgId, deletedAt: null },
+      select: {
+        direction: true,
+        status: true,
+        bankAccountId: true,
+        currencyId: true,
+        amount: true,
+        operationDate: true,
+      },
+    });
+    if (!row) {
+      throw new NotFoundException(translateError('err.bankStatement.txNotFound', getLocale()));
+    }
+    const createdAt = candidateWindow(row.operationDate, query.from, query.to);
+    if (row.direction !== 'IN' || row.status !== 'UNMATCHED') return [];
+    const base = await this.exchangeRates.getBaseCurrency(orgId);
+    const contains = searchContains(query.q);
+    const where: Prisma.PaymentWhereInput = {
+      ...linkableWhere(orgId, row, base.id),
+      createdAt,
+    };
+    if (contains) {
+      where.OR = [
+        {
+          counterparty: {
+            OR: [{ companyName: contains }, { lastName: contains }, { firstName: contains }],
+          },
+        },
+        { invoice: { number: contains } },
+        { workOrder: { number: contains } },
+      ];
+    }
+    const found = await this.prisma.payment.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: CANDIDATE_LIMIT,
+      select: {
+        id: true,
+        createdAt: true,
+        counterpartyId: true,
+        method: true,
+        amount: true,
+        sourceType: true,
+        cashRegisterId: true,
+        onlinePaymentIntentId: true,
+        counterparty: { select: { companyName: true, firstName: true, lastName: true } },
+        currency: { select: { code: true } },
+        invoice: { select: { number: true } },
+        workOrder: { select: { number: true } },
+      },
+    });
+    const live = await withoutCashDesk(this.prisma, orgId, found);
+    return live.map(p => ({
+      id: p.id,
+      createdAt: p.createdAt.toISOString(),
+      counterpartyId: p.counterpartyId,
+      counterpartyName: counterpartyName(p.counterparty),
+      method: p.method,
+      amount: Number(p.amount),
+      currencyCode: p.currency?.code ?? null,
+      invoiceNumber: p.invoice?.number ?? null,
+      workOrderNumber: p.workOrder?.number ?? null,
+      isOnline: p.onlinePaymentIntentId != null,
+      exactAmount: sameMoney(p.amount, row.amount),
+    }));
+  }
+
+  /**
+   * BR-BANK-050: вхідний рядок підтверджує НАЯВНІ оплати клієнтів — переказ 1:1 чи пакет еквайра
+   * з комісією. Нічого не проводиться: борг погасила сама оплата. Перевірки (рядок, оплати, сума,
+   * стаття комісії) — до транзакції; у транзакції: CAS рядка `UNMATCHED → MATCHED` першим, потім
+   * `FOR UPDATE` оплат з умовами прив'язки (порядок «рядок → оплати», як у BR-BANK-027) і посилання
+   * `settledBankTransactionId`. Будь-яка відмова відкочує все.
+   */
+  private async linkPayments(
+    orgId: string,
+    txId: string,
+    dto: MatchTransactionDto,
+    userId?: string,
+  ): Promise<BankTransactionResponseDto> {
+    const locale = getLocale();
+    const ids = dto.paymentIds ?? [];
+    if (ids.length === 0) {
+      throw new BadRequestException(
+        translateError('err.bankStatement.fieldRequiredForType', locale),
+      );
+    }
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException(
+        translateError('err.bankStatement.paymentLinkDuplicate', locale),
+      );
+    }
+    const row = await this.prisma.bankTransaction.findFirst({
+      where: { id: txId, orgId, deletedAt: null },
+      select: {
+        direction: true,
+        status: true,
+        bankAccountId: true,
+        currencyId: true,
+        amount: true,
+      },
+    });
+    if (!row) {
+      throw new NotFoundException(translateError('err.bankStatement.txNotFound', locale));
+    }
+    if (row.direction !== 'IN') {
+      throw new BadRequestException(translateError('err.bankStatement.wrongDirection', locale));
+    }
+    if (row.status !== 'UNMATCHED') {
+      throw new ConflictException(translateError('err.bankStatement.alreadyMatched', locale));
+    }
+
+    const base = await this.exchangeRates.getBaseCurrency(orgId);
+    const payments = await this.prisma.payment.findMany({
+      where: { orgId, id: { in: ids } },
+      select: {
+        id: true,
+        amount: true,
+        currencyId: true,
+        bankAccountId: true,
+        cashRegisterId: true,
+        sourceType: true,
+        reversedAt: true,
+        originBankTransactionId: true,
+        settledBankTransactionId: true,
+        counterpartyId: true,
+        createdAt: true,
+        invoice: { select: { number: true } },
+        workOrder: { select: { number: true } },
+      },
+      take: ids.length,
+    });
+    const mismatch = (label: string) =>
+      new BadRequestException(
+        translateError('err.bankStatement.paymentLinkMismatch', locale, { payment: label }),
+      );
+    if (payments.length !== ids.length) {
+      throw mismatch(ids.find(id => !payments.some(p => p.id === id)) ?? '');
+    }
+    // Не в касі — і стара оплата без призначення з рядком каси (`paymentsInCashDesk`).
+    const liveIds = new Set((await withoutCashDesk(this.prisma, orgId, payments)).map(p => p.id));
+    for (const p of payments) {
+      if (!liveIds.has(p.id) || !isLinkable(p, row, base.id)) throw mismatch(paymentLabel(p));
+    }
+
+    // Комісія = Σ оплат − сума рядка; рахує сервер. Копійки — цілими, щоб 0,1 + 0,2 не дало хвоста.
+    const totalCents = payments.reduce((acc, p) => acc + Math.round(Number(p.amount) * 100), 0);
+    const rowCents = Math.round(Number(row.amount) * 100);
+    const feeCents = totalCents - rowCents;
+    if (feeCents < 0) {
+      throw new BadRequestException(
+        translateError('err.bankStatement.paymentLinkShort', locale, {
+          selected: (totalCents / 100).toFixed(2),
+          row: (rowCents / 100).toFixed(2),
+        }),
+      );
+    }
+    const feeAmount = feeCents > 0 ? feeCents / 100 : null;
+    let expenseCategoryId: string | null = null;
+    if (feeAmount != null) {
+      if (!dto.expenseCategoryId) {
+        throw new BadRequestException(
+          translateError('err.bankStatement.paymentLinkFeeCategory', locale, {
+            fee: feeAmount.toFixed(2),
+          }),
+        );
+      }
+      const category = await this.prisma.expenseCategory.findFirst({
+        where: { id: dto.expenseCategoryId, orgId, deletedAt: null },
+        select: { type: true, isActive: true },
+      });
+      if (!category || !category.isActive || category.type !== 'EXPENSE') {
+        throw new BadRequestException(
+          translateError('err.bankStatement.expenseCategoryInvalid', locale),
+        );
+      }
+      expenseCategoryId = dto.expenseCategoryId;
+    }
+    const counterparties = new Set(payments.map(p => p.counterpartyId));
+    const counterpartyId = counterparties.size === 1 ? [...counterparties][0] : null;
+    const sortedIds = [...ids].sort();
+
+    const response = await this.prisma.$transaction(
+      async tx => {
+        const captured = await tx.bankTransaction.updateMany({
+          where: {
+            id: txId,
+            orgId,
+            deletedAt: null,
+            direction: 'IN',
+            status: 'UNMATCHED',
+            paymentId: null,
+          },
+          data: {
+            status: 'MATCHED',
+            matchedType: 'PAYMENT_LINK',
+            counterpartyId,
+            expenseCategoryId,
+            feeAmount,
+            matchedAt: new Date(),
+            matchedBy: userId ?? null,
+          },
+        });
+        if (captured.count === 0) throw await this.incomingCaptureFailure(tx, orgId, txId);
+
+        // Паралельне сторно (`reverse` — CAS з `settledBankTransactionId: null`) чи прив'язка іншим
+        // рядком: хто перший заблокував оплату, той і виграв; програвший тут отримує менше рядків.
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM payments
+          WHERE "orgId" = ${orgId}::uuid
+            AND id = ANY(${sortedIds}::uuid[])
+            AND "reversedAt" IS NULL
+            AND "originBankTransactionId" IS NULL
+            AND "settledBankTransactionId" IS NULL
+            AND "cashRegisterId" IS NULL
+            AND "sourceType" IS DISTINCT FROM 'CASH_REGISTER'
+            AND ("bankAccountId" IS NULL OR "bankAccountId" = ${row.bankAccountId}::uuid)
+          ORDER BY id
+          FOR UPDATE
+        `;
+        if (locked.length !== ids.length) {
+          const lockedIds = new Set(locked.map(l => l.id));
+          const lost = payments.find(p => !lockedIds.has(p.id));
+          throw mismatch(lost ? paymentLabel(lost) : '');
+        }
+        const settled = await tx.payment.updateMany({
+          where: { orgId, id: { in: ids }, reversedAt: null, settledBankTransactionId: null },
+          data: { settledBankTransactionId: txId },
+        });
+        if (settled.count !== ids.length) throw mismatch('');
+        return this.loadResponse(orgId, txId, tx);
+      },
+      { timeout: TRANSACTION_TIMEOUT_MS },
+    );
+
+    if (!userId) return response;
+    await this.audit
+      .record(
+        orgId,
+        'BankTransaction',
+        txId,
+        'UPDATE',
+        userId,
+        { status: 'UNMATCHED' },
+        {
+          status: 'MATCHED',
+          matchedType: 'PAYMENT_LINK',
+          paymentIds: sortedIds,
+          feeAmount,
+          expenseCategoryId,
+        },
+      )
+      .catch(e =>
+        this.logger.warn(
+          `Аудит прив'язки оплат до рядка ${txId} не записано: ${e instanceof Error ? e.message : e}`,
+        ),
+      );
+    return response;
   }
 
   /**
@@ -1621,8 +1974,9 @@ export class BankReconciliationService {
   }
 
   /**
-   * BR-BANK-039 / 040: скасування рознесення з обов'язковою причиною. Лише для рядка, рознесеного
-   * через `reconcile`: вхідний, рознесений через `match` (створено Payment), → 400 — його знімає лише
+   * BR-BANK-039 / 040: скасування рознесення з обов'язковою причиною. Для рядка, рознесеного через
+   * `reconcile`, і для `PAYMENT_LINK` (BR-BANK-050: відв'язуються підтверджені оплати, знімається
+   * комісія): вхідний, рознесений через `match` зі створенням Payment, → 400 — його знімає лише
    * сторно оплати (`POST /payments/:id/reverse`, BR-PAY-024, «Сторнувати оплату»); не `MATCHED` → 409.
    *
    * Одна транзакція БД: CAS зі статусу `MATCHED` (програний → 409 без другого зворотного запису),
@@ -1651,6 +2005,7 @@ export class BankReconciliationService {
         employeeId: true,
         transferBankAccountId: true,
         cashOperationId: true,
+        feeAmount: true,
         matchedAt: true,
         // BR-BANK-039: оплату, створену з цього рядка, скасування сторнує; прив'язану — лише відв'язує.
         supplierPayment: { select: { originBankTransactionId: true } },
@@ -1675,6 +2030,8 @@ export class BankReconciliationService {
     const notMatched = () =>
       new ConflictException(translateError('err.bankStatement.notMatched', getLocale()));
 
+    // BR-BANK-050: скільки підтверджених оплат відв'язано (лише PAYMENT_LINK).
+    let releasedPayments: number | undefined;
     await this.prisma.$transaction(
       async tx => {
         const released = await tx.bankTransaction.updateMany({
@@ -1703,6 +2060,16 @@ export class BankReconciliationService {
         });
         if (released.count === 0) {
           throw notMatched();
+        }
+
+        if (matchedType === 'PAYMENT_LINK') {
+          // BR-BANK-050: оплати лишаються як є (борг погасили вони самі) — знімається лише
+          // підтвердження; комісія зникає з P&L разом із рознесенням рядка (BR-BANK-052).
+          const unlinked = await tx.payment.updateMany({
+            where: { orgId, settledBankTransactionId: txId },
+            data: { settledBankTransactionId: null },
+          });
+          releasedPayments = unlinked.count;
         }
 
         if (matchedType === 'CLIENT_REFUND' || matchedType === 'SUPPLIER_REFUND_IN') {
@@ -1825,6 +2192,7 @@ export class BankReconciliationService {
           employeeId: row.employeeId,
           transferBankAccountId: row.transferBankAccountId,
           cashOperationId: row.cashOperationId,
+          feeAmount: row.feeAmount != null ? Number(row.feeAmount) : null,
           unmatchReason: null,
         },
         {
@@ -1832,7 +2200,9 @@ export class BankReconciliationService {
           matchedType: null,
           ...NO_OUTGOING_LINKS,
           cashOperationId: null,
+          feeAmount: null,
           unmatchReason: reason,
+          ...(releasedPayments !== undefined ? { releasedPayments } : {}),
         },
       )
       .catch(e =>
@@ -1841,7 +2211,8 @@ export class BankReconciliationService {
         ),
       );
 
-    return this.loadResponse(orgId, txId);
+    const response = await this.loadResponse(orgId, txId);
+    return releasedPayments !== undefined ? { ...response, releasedPayments } : response;
   }
 
   /** Позначити транзакцію IGNORED (CAS UNMATCHED→IGNORED + причина). Payment НЕ створюється. */

@@ -1,4 +1,4 @@
-import { PaymentSourceType, type Prisma } from '@prisma/client';
+import { PaymentSourceType, type BankTransactionStatus, type Prisma } from '@prisma/client';
 import { formatPersonName } from '@sto/shared';
 import {
   PAYMENT_SETTLEMENT_TYPES,
@@ -49,14 +49,41 @@ export function paymentSourceWhere(source: PaymentRegistrySource): Prisma.Paymen
   }
 }
 
-/** Рядок виписки, з якого створено оплату: живий (не видалений) — інакше оплата «не з виписки». */
+/**
+ * Рядок виписки, з якого створено оплату (BR-PAY-037 — походження, а не живий зв'язок `paymentId`,
+ * який сторно знімає): живий (не видалений) — інакше оплата «не з виписки».
+ */
 const LIVE_BANK_ROW: Prisma.BankTransactionWhereInput = { deletedAt: null };
 
-/** Умова `where` для `?fromBank=`. */
+/** Умова `where` для `?fromBank=` — за походженням, тож і сторновані (BR-PAY-036, доповнення). */
 export function paymentFromBankWhere(fromBank: boolean): Prisma.PaymentWhereInput {
   return fromBank
-    ? { bankTransaction: { is: LIVE_BANK_ROW } }
-    : { NOT: { bankTransaction: { is: LIVE_BANK_ROW } } };
+    ? { originBankTransaction: { is: LIVE_BANK_ROW } }
+    : { NOT: { originBankTransaction: { is: LIVE_BANK_ROW } } };
+}
+
+/**
+ * Умова `where` для `?reconciled=` (BR-PAY-036, доповнення 2026-12-07): `true` — є рядок походження
+ * чи підтвердження (BR-BANK-050); `false` — безготівкова оплата на банківський рахунок (не в касі,
+ * зокрема онлайн), не сторнована, без жодного з двох рядків — та, що ще чекає виписки.
+ * Оплати без призначення (до BR-PAY-023) у `false` не входять: серед них є готівкові з рядком
+ * каси, яких `where` не відрізнить (`paymentsInCashDesk`).
+ */
+export function paymentReconciledWhere(reconciled: boolean): Prisma.PaymentWhereInput {
+  return reconciled
+    ? {
+        OR: [
+          { originBankTransaction: { is: LIVE_BANK_ROW } },
+          { settledBankTransactionId: { not: null } },
+        ],
+      }
+    : {
+        reversedAt: null,
+        cashRegisterId: null,
+        sourceType: PaymentSourceType.BANK_ACCOUNT,
+        settledBankTransactionId: null,
+        NOT: { originBankTransaction: { is: LIVE_BANK_ROW } },
+      };
 }
 
 /** Що список читає понад поля самої оплати (номери документів, шлюз, рядок виписки, автор сторно). */
@@ -64,7 +91,13 @@ export const PAYMENT_REGISTRY_INCLUDE = {
   invoice: { select: { number: true } },
   workOrder: { select: { number: true } },
   onlinePaymentIntent: { select: { gateway: true } },
-  bankTransaction: { select: { id: true, operationDate: true, deletedAt: true } },
+  // BR-PAY-037: рядок походження (лишається й після сторно); його `paymentId` і статус кажуть,
+  // чи рядок звільнено сторно і чи рознесено заново.
+  originBankTransaction: {
+    select: { id: true, operationDate: true, deletedAt: true, paymentId: true, status: true },
+  },
+  // BR-BANK-050: рядок, що підтвердив наявну оплату.
+  settledBankTransaction: { select: { id: true, operationDate: true } },
   reversedByEmployee: { select: { firstName: true, lastName: true } },
 } satisfies Prisma.PaymentInclude;
 
@@ -74,7 +107,14 @@ export interface PaymentRegistrySourceRow extends PaymentCashDeskFields {
   invoice?: { number: string } | null;
   workOrder?: { number: string } | null;
   onlinePaymentIntent?: { gateway: string } | null;
-  bankTransaction?: { id: string; operationDate: Date; deletedAt: Date | null } | null;
+  originBankTransaction?: {
+    id: string;
+    operationDate: Date;
+    deletedAt: Date | null;
+    paymentId: string | null;
+    status: BankTransactionStatus;
+  } | null;
+  settledBankTransaction?: { id: string; operationDate: Date } | null;
   reversedByEmployee?: { firstName: string | null; lastName: string | null } | null;
 }
 
@@ -90,11 +130,18 @@ export interface PaymentRegistryFields {
   cashOperationRegisterId: string | null;
   fromBankTransactionId: string | null;
   bankOperationDate: string | null;
+  originBankRowReleased: boolean;
+  originBankRowStatus: BankTransactionStatus | null;
+  settledBankTransactionId: string | null;
+  settledBankOperationDate: string | null;
   settlementKind: PaymentSettlementType | null;
   reversedByName: string | null;
 }
 
 const SETTLEMENT_KINDS = new Set<string>(PAYMENT_SETTLEMENT_TYPES);
+
+/** `@db.Date`: дата без часу — північ UTC, тож ISO-дата і є календарна дата рядка виписки. */
+const ymdOf = (d: Date): string => d.toISOString().slice(0, 10);
 
 type RegistryDb = Pick<Prisma.TransactionClient, 'cashOperation' | 'settlementTransaction'>;
 
@@ -153,7 +200,11 @@ export async function paymentRegistryFields(
       kindByPayment.set(r.documentId, r.type as PaymentSettlementType);
   }
   for (const p of payments) {
-    const bankRow = p.bankTransaction && !p.bankTransaction.deletedAt ? p.bankTransaction : null;
+    const origin =
+      p.originBankTransaction && !p.originBankTransaction.deletedAt
+        ? p.originBankTransaction
+        : null;
+    const settled = p.settledBankTransaction ?? null;
     const reverser = p.reversedByEmployee;
     out.set(p.id, {
       source: paymentRegistrySource(p),
@@ -165,9 +216,13 @@ export async function paymentRegistryFields(
       cashOperationId: cashOpByPayment.get(p.id)?.id ?? null,
       // Каса рядка, а не оплати: стара готівкова оплата (до BR-PAY-023) каси в собі не має.
       cashOperationRegisterId: cashOpByPayment.get(p.id)?.cashRegisterId ?? null,
-      fromBankTransactionId: bankRow?.id ?? null,
-      // @db.Date: дата без часу — північ UTC, тож ISO-дата і є календарна дата рядка виписки.
-      bankOperationDate: bankRow ? bankRow.operationDate.toISOString().slice(0, 10) : null,
+      fromBankTransactionId: origin?.id ?? null,
+      bankOperationDate: origin ? ymdOf(origin.operationDate) : null,
+      // Сторно звільнило рядок (BR-BANK-040): він більше не вказує на цю оплату.
+      originBankRowReleased: origin != null && origin.paymentId !== p.id,
+      originBankRowStatus: origin?.status ?? null,
+      settledBankTransactionId: settled?.id ?? null,
+      settledBankOperationDate: settled ? ymdOf(settled.operationDate) : null,
       settlementKind: kindByPayment.get(p.id) ?? null,
       reversedByName: reverser
         ? formatPersonName(reverser.lastName, reverser.firstName) || null

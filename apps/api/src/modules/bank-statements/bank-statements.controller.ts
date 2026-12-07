@@ -53,6 +53,8 @@ import {
   ReconcileTransactionDto,
   UnreconcileTransactionDto,
   SupplierPaymentCandidateDto,
+  PaymentCandidateDto,
+  PaymentCandidatesQueryDto,
 } from './bank-statement.dto';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -204,10 +206,27 @@ export class BankStatementsController {
 
   // ─── Match / Ignore ─────────────────────────────────────────────────────────
 
+  @Get('transactions/:id/payment-candidates')
+  @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
+  @ApiOperation({
+    summary: 'Наявні оплати клієнтів, які може підтвердити вхідний платіж (BR-BANK-050)',
+  })
+  @ApiOkResponse({ type: [PaymentCandidateDto] })
+  async paymentCandidates(
+    @OrgContext() orgId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PaymentCandidatesQueryDto,
+  ) {
+    return this.reconciliation.listPaymentCandidates(orgId, id, query);
+  }
+
   @Post('transactions/:id/match')
   @HttpCode(HttpStatus.OK)
   @Roles('OWNER', 'ADMIN', 'ACCOUNTANT')
-  @ApiOperation({ summary: 'Рознести транзакцію на контрагента (створити платіж)' })
+  @ApiOperation({
+    summary:
+      'Рознести вхідну транзакцію: створити оплату клієнта або (PAYMENT_LINK) підтвердити наявні',
+  })
   @ApiOkResponse({ type: BankTransactionResponseDto })
   async match(
     @OrgContext() orgId: string,

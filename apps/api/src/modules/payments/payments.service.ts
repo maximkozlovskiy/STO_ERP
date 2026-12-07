@@ -61,6 +61,7 @@ import { paymentsInCashDesk } from './payment-cash-desk';
 import {
   PAYMENT_REGISTRY_INCLUDE,
   paymentFromBankWhere,
+  paymentReconciledWhere,
   paymentRegistryFields,
   paymentSourceWhere,
 } from './payment-registry';
@@ -90,6 +91,20 @@ const WORK_ORDER_PAYMENT_SELECT = {
 
 // Примітка фіскального статусу оплати, чий чек зняли з черги сторно (BR-CASH-024).
 const REVERSED_FISCAL_NOTE = 'Оплату сторновано';
+
+/**
+ * BR-PAY-024 / BR-BANK-050: оплату підтверджено рядком виписки — сторно лише після розрознесення
+ * рядка. Дата рядка — `@db.Date` (північ UTC), тож ISO-дата і є календарна дата.
+ */
+function linkedBankRowError(
+  operationDate: Date,
+  locale: ReturnType<typeof getLocale>,
+): BadRequestException {
+  const [y, m, d] = operationDate.toISOString().slice(0, 10).split('-');
+  return new BadRequestException(
+    translateError('err.payment.reversalLinkedBankRow', locale, { date: `${d}.${m}.${y}` }),
+  );
+}
 
 /**
  * Звідки прийшла оплата: `fromRequest` — `POST /payments` (спосіб обрала людина, BR-PAY-027).
@@ -200,6 +215,7 @@ export class PaymentsService {
       bankAccountId?: string;
       reversed?: boolean;
       fromBank?: boolean;
+      reconciled?: boolean;
     } = {},
   ): Promise<PaginatedPaymentsDto> {
     // DoS hardening: cap user-controlled pagination params.
@@ -267,6 +283,7 @@ export class PaymentsService {
     if (opts.bankAccountId) and.push({ bankAccountId: opts.bankAccountId });
     if (opts.reversed !== undefined) and.push({ reversedAt: opts.reversed ? { not: null } : null });
     if (opts.fromBank !== undefined) and.push(paymentFromBankWhere(opts.fromBank));
+    if (opts.reconciled !== undefined) and.push(paymentReconciledWhere(opts.reconciled));
     if (and.length > 0) where.AND = and;
 
     const skip = (safePage - 1) * safeLimit;
@@ -655,6 +672,9 @@ export class PaymentsService {
   async createInTx(
     tx: Prisma.TransactionClient,
     prepared: PreparedPayment,
+    // BR-PAY-037: рядок виписки, з якого оплату створено рознесенням; id рядка при внесенні з
+    // рознесенням (BR-BANK-041) з'являється лише в транзакції, тож не в `prepared`.
+    origin: { originBankTransactionId?: string } = {},
   ): Promise<CreatedPayment> {
     const {
       orgId,
@@ -832,6 +852,7 @@ export class PaymentsService {
         // Idempotency-лінк на онлайн-намір (Bug #688): @unique у БД відкидає повторний create
         // того ж наміру (P2002) під час реконсиляції → жодного тихого double-charge.
         onlinePaymentIntentId: dto.onlinePaymentIntentId ?? null,
+        originBankTransactionId: origin.originBankTransactionId ?? null,
         // QUEUED коли ставимо в чергу; null коли фіскалізація не застосовна до методу.
         fiscalStatus: willFiscalize ? 'QUEUED' : null,
       },
@@ -1043,11 +1064,17 @@ export class PaymentsService {
         fiscalStatus: true,
         fiscalReceiptId: true,
         reversedAt: true,
+        settledBankTransaction: { select: { operationDate: true } },
       },
     });
     if (!payment) throw new NotFoundException(translateError('err.payment.notFound', locale));
     if (payment.reversedAt) {
       throw new BadRequestException(translateError(alreadyReversedKey, locale));
+    }
+    // BR-PAY-024 / BR-BANK-050: підтверджену рядком виписки оплату не сторнують — рядок пакета
+    // покриває й інші оплати й комісію; спершу розрознесення рядка.
+    if (payment.settledBankTransaction) {
+      throw linkedBankRowError(payment.settledBankTransaction.operationDate, locale);
     }
     // Чека повернення в системі немає: пробитий чек лишився б за оплатою, якої вже немає.
     if (payment.fiscalStatus === FiscalReceiptStatus.DONE || payment.fiscalReceiptId) {
@@ -1129,6 +1156,9 @@ export class PaymentsService {
         id: payment.id,
         orgId,
         reversedAt: null,
+        // Паралельна прив'язка рядком виписки (BR-BANK-050 блокує оплату `FOR UPDATE`) і сторно
+        // не проходять обидва.
+        settledBankTransactionId: null,
         fiscalReceiptId: null,
         fiscalStatus: payment.fiscalStatus,
       },
@@ -1148,8 +1178,16 @@ export class PaymentsService {
       // Програв CAS: або оплату вже сторновано, або змінився її чек (його щойно пробито).
       const now = await tx.payment.findFirst({
         where: { id: payment.id, orgId },
-        select: { reversedAt: true, fiscalStatus: true, fiscalReceiptId: true },
+        select: {
+          reversedAt: true,
+          fiscalStatus: true,
+          fiscalReceiptId: true,
+          settledBankTransaction: { select: { operationDate: true } },
+        },
       });
+      if (!now?.reversedAt && now?.settledBankTransaction) {
+        throw linkedBankRowError(now.settledBankTransaction.operationDate, locale);
+      }
       if (
         !now?.reversedAt &&
         (now?.fiscalStatus === FiscalReceiptStatus.DONE || now?.fiscalReceiptId)

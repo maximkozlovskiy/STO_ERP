@@ -178,6 +178,16 @@ export class PaymentsListQueryDto {
   @IsOptional()
   @IsIn(BOOLEAN_QUERY_VALUES)
   fromBank?: 'true' | 'false';
+
+  @ApiPropertyOptional({
+    enum: BOOLEAN_QUERY_VALUES,
+    description:
+      '`true` — є рядок виписки походження чи підтвердження; `false` — безготівкова на рахунок, ' +
+      'не сторнована, ще без рядка виписки (BR-PAY-036, BR-BANK-050)',
+  })
+  @IsOptional()
+  @IsIn(BOOLEAN_QUERY_VALUES)
+  reconciled?: 'true' | 'false';
 }
 
 export class PaymentResponseDto {
@@ -249,15 +259,38 @@ export class PaymentResponseDto {
   @ApiPropertyOptional({
     type: String,
     nullable: true,
-    description: 'Рядок виписки, з якого створено оплату',
+    description: 'Рядок виписки, з якого створено оплату (походження, і після сторно — BR-PAY-037)',
   })
   fromBankTransactionId?: string | null;
   @ApiPropertyOptional({
     type: String,
     nullable: true,
-    description: 'Дата операції рядка виписки (YYYY-MM-DD)',
+    description: 'Дата операції рядка походження (YYYY-MM-DD)',
   })
   bankOperationDate?: string | null;
+  @ApiPropertyOptional({
+    description:
+      'Рядок походження звільнено сторно оплати (BR-BANK-040) — він уже не на цій оплаті',
+  })
+  originBankRowReleased?: boolean;
+  @ApiPropertyOptional({
+    enum: ['UNMATCHED', 'MATCHED', 'IGNORED'],
+    nullable: true,
+    description: 'Статус рядка походження: звільнений — «Не рознесено» чи рознесено заново',
+  })
+  originBankRowStatus?: 'UNMATCHED' | 'MATCHED' | 'IGNORED' | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'Рядок виписки, що ПІДТВЕРДИВ наявну оплату (BR-BANK-050)',
+  })
+  settledBankTransactionId?: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'Дата операції рядка підтвердження (YYYY-MM-DD)',
+  })
+  settledBankOperationDate?: string | null;
   @ApiPropertyOptional({
     enum: PAYMENT_SETTLEMENT_TYPES,
     nullable: true,

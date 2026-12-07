@@ -521,17 +521,28 @@ export class ReportsService {
             createdAt: true,
           },
         }),
-        // п. 5 — банк: рознесені вихідні витрати за статтею, за датою операції (@db.Date).
+        // п. 5 — банк: рознесені вихідні витрати за статтею і комісія еквайра вхідного рядка, що
+        // підтвердив наявні оплати (BR-BANK-052), — за датою операції (@db.Date).
         this.prisma.bankTransaction.findMany({
           where: {
             orgId,
             deletedAt: null,
-            direction: 'OUT',
             status: 'MATCHED',
-            matchedType: 'EXPENSE',
             operationDate: dateOnlyRangeFilter(from, to),
+            OR: [
+              { direction: 'OUT', matchedType: 'EXPENSE' },
+              { direction: 'IN', matchedType: 'PAYMENT_LINK', feeAmount: { gt: 0 } },
+            ],
           },
-          select: { amount: true, amountBase: true, expenseCategoryId: true, operationDate: true },
+          select: {
+            matchedType: true,
+            amount: true,
+            amountBase: true,
+            feeAmount: true,
+            rateUsed: true,
+            expenseCategoryId: true,
+            operationDate: true,
+          },
         }),
         // п. 7 — курсові різниці. І клієнтська, і постачальницька сторона пишуть FX_GAIN, коли
         // різниця на користь СТО (payments.service / supplier-payments.service) — знак один.
@@ -608,7 +619,12 @@ export class ReportsService {
     }
     for (const tx of bankTxs) {
       const i = dateMonthOf(tx.operationDate);
-      addToMonth(expenseOwn, tx.expenseCategoryId, i, n, base(tx.amountBase, tx.amount));
+      // BR-BANK-052: комісія — у валюті рядка; у базову — за курсом рядка, до копійки.
+      const amount =
+        tx.matchedType === 'PAYMENT_LINK'
+          ? money(moneyFromDecimal(tx.feeAmount ?? 0) * Number(tx.rateUsed ?? 1))
+          : base(tx.amountBase, tx.amount);
+      addToMonth(expenseOwn, tx.expenseCategoryId, i, n, amount);
     }
     const fx = Array<number>(n).fill(0);
     for (const tx of fxTxs) {

@@ -66,6 +66,7 @@ export class PaymentsController {
       bankAccountId: query.bankAccountId,
       reversed: query.reversed === undefined ? undefined : query.reversed === 'true',
       fromBank: query.fromBank === undefined ? undefined : query.fromBank === 'true',
+      reconciled: query.reconciled === undefined ? undefined : query.reconciled === 'true',
     });
   }
 

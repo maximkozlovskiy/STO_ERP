@@ -116,6 +116,11 @@ const REVERSE: Record<string, Record<string, [string, string, boolean]>> = {
   counterparty: { bankTransactions: ['bankTransaction', 'counterpartyId', true] },
   expenseCategory: { bankTransactions: ['bankTransaction', 'expenseCategoryId', true] },
   employee: { bankTransactions: ['bankTransaction', 'employeeId', true] },
+  // BR-PAY-037 / BR-BANK-050: оплати, створені з рядка, і наявні оплати, підтверджені ним.
+  bankTransaction: {
+    originPayments: ['payment', 'originBankTransactionId', true],
+    settledPayments: ['payment', 'settledBankTransactionId', true],
+  },
 };
 
 const SCALAR_OPS = new Set([
@@ -476,6 +481,35 @@ export type FakeClient = Record<string, FakeModel> & {
   $executeRaw: ReturnType<typeof vi.fn>;
 };
 
+/**
+ * Сире блокування оплат клієнтів прив'язкою рядка (BR-BANK-050: `SELECT id FROM payments WHERE
+ * "orgId" = ? AND id = ANY(?) AND … FOR UPDATE`, параметри orgId, ids, рахунок рядка) — над
+ * даними: кожна умова з тексту запиту застосовується, лише якщо вона в запиті є (прибрана з
+ * запиту умова — і підробка її не застосує, тест побачить).
+ */
+function lockPayments(db: FakeDb, sql: string, values: unknown[]): Array<{ id: string }> {
+  const [orgId, ids, bankAccountId] = values as [string, string[], string];
+  const has = (re: RegExp) => re.test(sql);
+  return db
+    .rows('payment')
+    .filter(
+      r =>
+        r.orgId === orgId &&
+        ids.includes(r.id as string) &&
+        (!has(/"reversedAt" IS NULL/) || r.reversedAt == null) &&
+        (!has(/"originBankTransactionId" IS NULL/) || r.originBankTransactionId == null) &&
+        (!has(/"settledBankTransactionId" IS NULL/) || r.settledBankTransactionId == null) &&
+        (!has(/"cashRegisterId" IS NULL/) || r.cashRegisterId == null) &&
+        (!has(/"sourceType" IS DISTINCT FROM 'CASH_REGISTER'/) ||
+          r.sourceType !== 'CASH_REGISTER') &&
+        (!has(/"bankAccountId" IS NULL OR "bankAccountId" = /) ||
+          r.bankAccountId == null ||
+          r.bankAccountId === bankAccountId),
+    )
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+    .map(r => ({ id: r.id as string }));
+}
+
 /** Клієнт над сховищем: модель створюється при першому зверненні (будь-яке ім'я). */
 function makeClient(db: FakeDb, journaled: boolean, tx: () => FakeClient): FakeClient {
   const target: Record<string, unknown> = {
@@ -484,6 +518,7 @@ function makeClient(db: FakeDb, journaled: boolean, tx: () => FakeClient): FakeC
     // запиту — як у Postgres. Решта сирих запитів — порожній результат.
     $queryRaw: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => {
       const sql = strings.join('?');
+      if (/FROM payments/.test(sql)) return Promise.resolve(lockPayments(db, sql, values));
       if (!/FROM supplier_payments/.test(sql)) return Promise.resolve([]);
       const [orgId, id] = values;
       const status = /status = '(\w+)'/.exec(sql)?.[1];
@@ -553,6 +588,7 @@ export const FREE_ROW = {
   employeeId: null,
   transferBankAccountId: null,
   cashOperationId: null,
+  feeAmount: null,
 } as const;
 
 /** Повний рядок BankTransaction (усі колонки схеми, що читає сервіс і mapper). */
@@ -586,6 +622,7 @@ export function bankRow(over: Rec = {}): Rec {
     employeeId: null,
     transferBankAccountId: null,
     cashOperationId: null,
+    feeAmount: null,
     createdBy: null,
     matchedAt: null,
     matchedBy: null,
@@ -595,6 +632,35 @@ export function bankRow(over: Rec = {}): Rec {
     createdAt: new Date('2026-09-28T09:00:00.000Z'),
     updatedAt: new Date('2026-09-28T09:00:00.000Z'),
     deletedAt: null,
+    ...over,
+  };
+}
+
+/**
+ * Наявна оплата клієнта (BR-BANK-050): на рахунок рядка `bankRow()`, у гривні, не сторнована, не в
+ * касі, не з виписки й не підтверджена — тобто кандидат для вхідного рядка.
+ */
+export function clientPaymentRow(over: Rec = {}): Rec {
+  return {
+    id: uuid(980),
+    orgId: ORG,
+    counterpartyId: ID.client,
+    workOrderId: null,
+    invoiceId: null,
+    amount: dec(ROW_AMOUNT),
+    currencyId: null,
+    amountBase: dec(ROW_AMOUNT),
+    rateUsed: dec(1),
+    method: 'card',
+    notes: null,
+    sourceType: 'BANK_ACCOUNT',
+    bankAccountId: ID.account,
+    cashRegisterId: null,
+    onlinePaymentIntentId: null,
+    reversedAt: null,
+    originBankTransactionId: null,
+    settledBankTransactionId: null,
+    createdAt: new Date('2026-09-27T10:00:00.000Z'),
     ...over,
   };
 }
@@ -918,21 +984,28 @@ function makeDeps(db: FakeDb, root: FakeClient) {
       dto,
       userId,
     })),
-    createInTx: asyncMock((client: FakeClient, prepared: { orgId: string; dto: Rec }) => {
-      const taken = db.rows('payment').some(r => r.id === ID.payment);
-      const rec = db.insert(
-        'payment',
-        {
-          id: taken ? db.nextId() : ID.payment,
-          orgId: prepared.orgId,
-          counterpartyId: prepared.dto.counterpartyId,
-          amount: dec(Number(prepared.dto.amount)),
-          bankAccountId: prepared.dto.bankAccountId ?? null,
-        },
-        journaled(client),
-      );
-      return { payment: rec, statusSteps: [], cashOperation: null };
-    }),
+    createInTx: asyncMock(
+      (
+        client: FakeClient,
+        prepared: { orgId: string; dto: Rec },
+        origin?: { originBankTransactionId?: string },
+      ) => {
+        const taken = db.rows('payment').some(r => r.id === ID.payment);
+        const rec = db.insert(
+          'payment',
+          {
+            id: taken ? db.nextId() : ID.payment,
+            orgId: prepared.orgId,
+            counterpartyId: prepared.dto.counterpartyId,
+            amount: dec(Number(prepared.dto.amount)),
+            bankAccountId: prepared.dto.bankAccountId ?? null,
+            originBankTransactionId: origin?.originBankTransactionId ?? null,
+          },
+          journaled(client),
+        );
+        return { payment: rec, statusSteps: [], cashOperation: null };
+      },
+    ),
     afterCreate: vi.fn().mockResolvedValue(undefined),
   };
 
