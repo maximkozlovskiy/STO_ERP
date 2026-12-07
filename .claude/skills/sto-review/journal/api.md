@@ -585,3 +585,15 @@ update, що встановлює X, — ставить і Y. **Severity:** IMPO
 зменшення суми до сплаченого робить рахунок PAID, наступні запити → 400 «лише чернетка».
 **Grep:** `grep -rn "toBe('DRAFT')" apps/web/e2e` · **Фікс:** очікування → PAID, тести події DRAFT→PAID і
 сторно PAID→SENT. **Severity:** IMPORTANT
+
+### 2026-12-07 — Блокування каси для приходу: deadlock зі сторно і застаріле перечитування в Serializable — §5
+
+**Сигнал:** BR-CASH-035 змусив `CashService.createOperation` брати `pg_advisory_xact_lock('cash-register:<id>')` і для IN, а
+після нього перечитувати касу `findFirst({ deletedAt: null })`. (1) Оплата клієнта бере блокування каси ПІСЛЯ наряду /
+рахунку розрахунків, `CashDeskService.reverse` — ДО них: прихід за нарядом ‖ сторно оплати того наряду = `deadlock detected`
+(відтворено двома psql-сесіями). (2) Власна транзакція `createOperation` — Serializable: знімок береться першим запитом (самим
+`SELECT pg_advisory_xact_lock`), тож перечитування після очікування бачило касу живою, і прихід лягав у щойно видалену касу.
+**Grep:** `grep -rn "pg_advisory_xact_lock" apps/api/src --include="*.ts" | grep -v spec` — для кожного нового місця знайти
+викликачів і що вони блокують до нього. **Фікс:** прихід черги видач не бере; «каса жива» — `SELECT … FOR SHARE` рядка каси
+(обидва напрями), позначка на видалення — `FOR UPDATE` рядка до читання залишку. RC → 0 рядків (404), Serializable → 40001 (400).
+**Severity:** IMPORTANT
