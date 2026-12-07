@@ -403,7 +403,7 @@ cd apps/api && npx vitest run src/modules/cash/<файл>.spec.ts
 | каса з грошима: не позначити на видалення, порядок «FOR UPDATE рядка каси → залишок → позначка» (BR-CASH-035)                                                           | `../cash-registers/cash-registers.balance-guard.spec.ts`                         | 6      |
 | каса з відкритою зміною: не видалити й не зняти «фіскальна» (BR-CASH-028)                                                                                               | `../cash-registers/cash-registers.open-shift-guard.spec.ts`                      | 5      |
 
-Разом: **706** кейсів (цифри з `vitest --reporter=json`, не з grep). Спільний harness спеків `CashService` — `cash.spec-fixture.ts` (у ньому ж таблиця в пам'яті `memoryTable` для спеків, написаних до коду); harness каси-диригента — `../cash-registers/cash-desk.spec-fixture.ts`.
+Разом: **707** кейсів (цифри з `vitest --reporter=json`, не з grep). Спільний harness спеків `CashService` — `cash.spec-fixture.ts` (у ньому ж таблиця в пам'яті `memoryTable` для спеків, написаних до коду); harness каси-диригента — `../cash-registers/cash-desk.spec-fixture.ts`.
 
 **Межі сторожів.** Мітка `// guards:` означає «порушення правила в коді валить цей тест» (кожну перевірено мутацією 2026-10-08), але не «правило стережеться повністю»:
 
