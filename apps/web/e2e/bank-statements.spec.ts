@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { API } from './api-url';
 import { apiRequest } from './api-helpers';
+import { clickRowMenuItem } from './row-click';
 
 test.use({ storageState: 'e2e/.auth/admin.json' });
 test.describe.configure({ mode: 'serial' });
@@ -245,9 +246,8 @@ test.describe('Банківські платежі', () => {
     await expect(row).toHaveCount(1, { timeout: 15_000 });
     await expect(row).toBeVisible({ timeout: 15_000 });
 
-    // Клік кнопки «Ігнорувати» (icon-button з aria-label).
-    await row.hover();
-    await row.getByRole('button', { name: 'Ігнорувати' }).click();
+    // «Ігнорувати» — пункт меню «⋯» рядка (стандарт списку з панеллю, TECH-DEBT №25).
+    await clickRowMenuItem(page, row, 'Ігнорувати');
 
     await expect(page.getByText('Ігнорувати платіж')).toBeVisible({ timeout: 10_000 });
     // Ввести причину (trim-guard: порожня причина блокує submit) → відправити.

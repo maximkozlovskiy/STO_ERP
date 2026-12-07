@@ -4,6 +4,10 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { vi, it, expect, describe, beforeEach } from 'vitest';
 
+// Панель рядка читає `?open=<id>` (`useUrlCard`) — адреса для тестів.
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/bank-statements'),
+);
 vi.mock('@/lib/format', () => ({
   fmtMoney: (v: number) => String(v),
   fmtDate: (v: string) => v,
@@ -181,19 +185,19 @@ describe('BankTransactionsTab — валюта суми (multi-bank)', () => {
     },
   );
 
-  it('порожньо через фільтр статусу → «Нічого не знайдено», а не заклик імпортувати виписку', async () => {
+  it('порожньо через фільтр статусу → «За фільтрами нічого не знайдено», а не заклик імпортувати виписку', async () => {
     useBankTransactionsMock.mockReturnValue({ data: { items: [], total: 0 }, isLoading: false });
     render(<BankTransactionsTab />);
     fireEvent.click(screen.getByRole('button', { name: 'Рознесено' }));
-    expect(await screen.findByText('Нічого не знайдено')).toBeInTheDocument();
+    expect(await screen.findByText('За фільтрами нічого не знайдено')).toBeInTheDocument();
     expect(screen.queryByText(/Імпортуйте банківську виписку/)).not.toBeInTheDocument();
   });
 
-  it('порожні «Вихідні» з фільтром статусу теж показують «Нічого не знайдено»', async () => {
+  it('порожні «Вихідні» з фільтром статусу теж показують «За фільтрами нічого не знайдено»', async () => {
     useBankTransactionsMock.mockReturnValue({ data: { items: [], total: 0 }, isLoading: false });
     render(<BankTransactionsTab direction="OUT" />);
     fireEvent.click(screen.getByRole('button', { name: 'Рознесено' }));
-    expect(await screen.findByText('Нічого не знайдено')).toBeInTheDocument();
+    expect(await screen.findByText('За фільтрами нічого не знайдено')).toBeInTheDocument();
     expect(screen.queryByText('Немає вихідних платежів')).not.toBeInTheDocument();
   });
 });

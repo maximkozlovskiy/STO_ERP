@@ -13,6 +13,10 @@
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { vi, it, expect, describe, beforeEach, afterEach } from 'vitest';
 
+// Панель рядка читає `?open=<id>` (`useUrlCard`) — адреса для тестів.
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/bank-statements'),
+);
 vi.mock('@/lib/format', () => ({
   fmtMoney: (v: number) => String(v),
   fmtDate: (v: string) => v,

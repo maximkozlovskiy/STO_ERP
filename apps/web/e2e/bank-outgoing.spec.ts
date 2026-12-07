@@ -136,7 +136,7 @@ test.describe('Банківські платежі — вихідні', () => {
     await expect(row).toContainText('Рознесення скасовано: E2E: не та стаття');
 
     // ── Видалення ручного нерознесеного платежу ──
-    await row.getByRole('button', { name: 'Видалити платіж' }).click();
+    await clickRowMenuItem(page, row, 'Видалити платіж');
     await page.getByRole('button', { name: 'Видалити', exact: true }).click();
     await expect(row).toHaveCount(0, { timeout: 10_000 });
   });

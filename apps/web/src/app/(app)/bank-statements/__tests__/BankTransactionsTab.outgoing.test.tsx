@@ -2,7 +2,8 @@
 //   - колонка «Контрагент» (для вихідного payerName — це отримувач, BR-BANK-020);
 //   - сума зі знаком і кольором за напрямом;
 //   - колонка «Рознесено як»: вид + з чим пов'язано; у нерознесеного — причина скасування;
-//   - дії рядка залежать від напряму, статусу й джерела;
+//   - дії рядка залежать від напряму, статусу й джерела («Рознести» — кнопкою в рядку, решта —
+//     у меню «⋯», TECH-DEBT №25);
 //   - «Новий платіж» відкриває форму з напрямом вкладки.
 //
 // Mutation-verify (кожен кейс перевірено тимчасовою правкою компонента):
@@ -14,8 +15,12 @@
 
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { vi, it, expect, describe, beforeEach } from 'vitest';
-import { rowMenuItem } from '@/__tests__/row-menu';
+import { rowMenuItem, rowMenuItemNames } from '@/__tests__/row-menu';
 
+// Панель рядка читає `?open=<id>` (`useUrlCard`) — адреса для тестів.
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/bank-statements'),
+);
 vi.mock('@/lib/format', () => ({
   fmtMoney: (v: number) => String(v),
   fmtDate: (v: string) => `d:${v}`,
@@ -258,6 +263,7 @@ describe('BankTransactionsTab — дії рядка за напрямом і с�
   it('UNMATCHED + OUT: пункту «Переказ між рахунками» окремо немає — він серед видів', () => {
     show(tx({ direction: 'OUT' }));
     render(<BankTransactionsTab />);
+    expect(rowMenuItem(dataRow(), 'Переказ між рахунками')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Переказ між рахунками' })).not.toBeInTheDocument();
   });
 
@@ -272,7 +278,7 @@ describe('BankTransactionsTab — дії рядка за напрямом і с�
   it('UNMATCHED + IN: «Переказ між рахунками» відкриває нову модалку лише з видом TRANSFER', () => {
     show(tx({ id: 'in-1', direction: 'IN' }));
     render(<BankTransactionsTab />);
-    fireEvent.click(screen.getByRole('button', { name: 'Переказ між рахунками' }));
+    fireEvent.click(rowMenuItem(dataRow(), 'Переказ між рахунками')!);
     const modal = screen.getByTestId('match-out');
     expect(modal).toHaveTextContent('in-1');
     expect(modal).toHaveAttribute('data-allowed', 'TRANSFER');
@@ -282,7 +288,7 @@ describe('BankTransactionsTab — дії рядка за напрямом і с�
   it.each(['IN', 'OUT'] as const)('UNMATCHED + %s: «Ігнорувати» лишається', direction => {
     show(tx({ direction }));
     render(<BankTransactionsTab />);
-    expect(screen.getByRole('button', { name: 'Ігнорувати' })).toBeInTheDocument();
+    expect(rowMenuItem(dataRow(), 'Ігнорувати')).toBeInTheDocument();
   });
 
   it.each(['SUPPLIER_PAYMENT', 'CLIENT_REFUND', 'EXPENSE', 'PAYROLL', 'CASH_WITHDRAWAL'] as const)(
@@ -295,6 +301,7 @@ describe('BankTransactionsTab — дії рядка за напрямом і с�
       // Рознесений рядок не розносять і не ігнорують повторно.
       expect(screen.queryByRole('button', { name: 'Рознести' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Ігнорувати' })).not.toBeInTheDocument();
+      expect(rowMenuItemNames(dataRow())).toEqual(['Зняти рознесення']);
     },
   );
 
@@ -335,7 +342,7 @@ describe('BankTransactionsTab — дії рядка за напрямом і с�
     show(tx({ id: 'man-1', source: 'MANUAL', operationDate: '2026-10-02' }));
     render(<BankTransactionsTab />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Видалити платіж' }));
+    fireEvent.click(rowMenuItem(dataRow(), 'Видалити платіж')!);
     expect(deleteMutateMock).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog', { name: 'Видалити платіж?' });
     expect(within(dialog).getByText(/d:2026-10-02/)).toBeInTheDocument();
@@ -349,7 +356,7 @@ describe('BankTransactionsTab — дії рядка за напрямом і с�
   it('скасування підтвердження нічого не видаляє', () => {
     show(tx({ source: 'MANUAL' }));
     render(<BankTransactionsTab />);
-    fireEvent.click(screen.getByRole('button', { name: 'Видалити платіж' }));
+    fireEvent.click(rowMenuItem(dataRow(), 'Видалити платіж')!);
     const dialog = screen.getByRole('dialog', { name: 'Видалити платіж?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Скасувати' }));
     expect(deleteMutateMock).not.toHaveBeenCalled();
@@ -359,7 +366,7 @@ describe('BankTransactionsTab — дії рядка за напрямом і с�
     deleteMutateMock.mockRejectedValue(new Error('Платіж уже рознесено'));
     show(tx({ source: 'MANUAL' }));
     render(<BankTransactionsTab />);
-    fireEvent.click(screen.getByRole('button', { name: 'Видалити платіж' }));
+    fireEvent.click(rowMenuItem(dataRow(), 'Видалити платіж')!);
     fireEvent.click(
       within(screen.getByRole('dialog', { name: 'Видалити платіж?' })).getByRole('button', {
         name: 'Видалити',
@@ -374,14 +381,14 @@ describe('BankTransactionsTab — дії рядка за напрямом і с�
     source => {
       show(tx({ source }));
       render(<BankTransactionsTab />);
-      expect(screen.queryByRole('button', { name: 'Видалити платіж' })).not.toBeInTheDocument();
+      expect(rowMenuItem(dataRow(), 'Видалити платіж')).toBeNull();
     },
   );
 
   it('ручний, але вже рознесений рядок не видаляється', () => {
     show(tx({ source: 'MANUAL', status: 'MATCHED', matchedType: 'EXPENSE' }));
     render(<BankTransactionsTab />);
-    expect(screen.queryByRole('button', { name: 'Видалити платіж' })).not.toBeInTheDocument();
+    expect(rowMenuItem(dataRow(), 'Видалити платіж')).toBeNull();
   });
 });
 

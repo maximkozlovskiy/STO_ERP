@@ -1,29 +1,26 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Landmark, Plus, Ban, ArrowLeftRight, Trash2 } from 'lucide-react';
-import { BANK_TX_OUT_MATCH_TYPE_VALUES, type BankTxOutMatchTypeValue } from '@sto/shared';
-import { fmtMoney, fmtDate, fmtBankCurrencySuffix } from '@/lib/format';
+import { Landmark, Plus } from 'lucide-react';
+import { type BankTxOutMatchTypeValue } from '@sto/shared';
+import { fmtDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
+import { useUrlCard } from '@/lib/url-card';
 import { Button } from '@/components/ui/button';
-import { RowActionsMenu } from '@/components/ui/row-actions-menu';
-import { Badge, type BadgeVariant } from '@/components/ui/badge';
+import { RowActionsMenu, type RowMenuAction } from '@/components/ui/row-actions-menu';
+import { Badge } from '@/components/ui/badge';
 import { Pagination } from '@/components/ui/pagination';
-import { Spinner } from '@/components/ui/spinner';
-import { EmptyState } from '@/components/ui/empty-state';
+import { ListEmptyState } from '@/components/ui/empty-state';
 import { ListLoadError } from '@/components/ui/list-load-error';
 import { StatusPill } from '@/components/ui/status-pill';
 import { ListFiltersRow, ListStatusRow } from '@/components/ui/list-toolbar';
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableRow,
-  TableHead,
-  TableCell,
-} from '@/components/ui/table';
+import { TableRow, TableHead, TableCell, MoneyCell } from '@/components/ui/table';
+import { TableColumnsDropdown } from '@/components/ui/columns-dropdown';
+import { DetailPanelToggle } from '@/components/ui/detail-panel-toggle';
+import { PanelListTable } from '@/components/ui/panel-list-table';
+import { PanelActionsSection, SchemaDetailPanel } from '@/components/ui/schema-detail-panel';
 import { bankTxStatusLabel, bankTxMatchTypeLabel, bankTxSourceLabel } from '@/i18n/enumLabel';
 import { EMPTY_ITEMS } from '@/hooks/api/usePaginatedList';
 import {
@@ -34,6 +31,13 @@ import {
   type BankTxDirection,
   type BankTxStatus,
 } from '@/hooks/api/useBankStatements';
+import { useDebounce } from '@/hooks/useDebounce';
+import { useListFilters } from '@/hooks/useListFilters';
+import { useListPageNoBulk } from '@/hooks/useListPageNoBulk';
+import { useSelectedRowId } from '@/hooks/useSelectedRowId';
+import { useSortState } from '@/hooks/useSortState';
+import { useTranslatedColumns, type TranslatableColumnDef } from '@/hooks/useTranslatedColumns';
+import { BANK_TRANSACTION_PANEL_SCHEMA } from '@/lib/panel-schemas/bank-transaction';
 import { MatchBankTransactionModal } from '@/components/ui/MatchBankTransactionModal';
 import { BankStatementImportModal } from '@/components/ui/BankStatementImportModal';
 import { MatchOutgoingBankTransactionModal } from '@/components/ui/MatchOutgoingBankTransactionModal';
@@ -48,57 +52,64 @@ import { Modal } from '@/components/ui/modal';
 import { Input } from '@/components/ui/input';
 import { DateRangeFilter } from '@/components/ui/date-range-filter';
 import { ListSearchInput } from '@/components/ui/list-search-input';
-import { useDebounce } from '@/hooks/useDebounce';
+import {
+  BANK_TX_STATUS_BADGE,
+  BankTransactionPanelFields,
+  amountWithCurrency,
+  canReversePayment,
+  canUnreconcile,
+  matchedDetail,
+  shortIban,
+  signedAmount,
+} from './BankTransactionPanelFields';
 
 const STATUS_OPTIONS: BankTxStatus[] = ['UNMATCHED', 'MATCHED', 'IGNORED'];
 
-const STATUS_BADGE: Record<string, BadgeVariant> = {
-  UNMATCHED: 'warning',
-  MATCHED: 'success',
-  IGNORED: 'secondary',
-};
+const TRANSFER_ONLY: readonly BankTxOutMatchTypeValue[] = ['TRANSFER'];
 
-/** Скорочений IBAN для колонки «Рахунок» коли немає назви рахунку (останні 4 символи). */
-function shortIban(iban: string): string {
-  return iban.length > 8 ? `…${iban.slice(-4)}` : iban;
+const COLUMN_DEFS: readonly TranslatableColumnDef[] = [
+  { key: 'date', labelKey: 'page.columns.date' },
+  { key: 'counterparty', labelKey: 'page.columns.counterparty' },
+  { key: 'account', labelKey: 'page.columns.account' },
+  { key: 'purpose', labelKey: 'page.columns.purpose' },
+  { key: 'amount', labelKey: 'page.columns.amount' },
+  { key: 'status', labelKey: 'page.columns.status' },
+  { key: 'matchedAs', labelKey: 'page.columns.matchedAs' },
+];
+const COLUMNS_DEFAULT_KEYS_JSON = JSON.stringify(COLUMN_DEFS.map(c => c.key));
+const RIGHT_ALIGNED = ['amount'] as const;
+
+interface BankTxFilters extends Record<string, unknown> {
+  status: string;
+  search: string;
+  dateFrom: string;
+  dateTo: string;
 }
 
-const TRANSFER_ONLY: readonly BankTxOutMatchTypeValue[] = ['TRANSFER'];
-const COLUMN_COUNT = 8;
+const EMPTY_FILTERS: BankTxFilters = { status: '', search: '', dateFrom: '', dateTo: '' };
 
 /**
- * Зняти рознесення можна з рядка, рознесеного через `reconcile` (BR-BANK-039): вид — із
- * «вихідних» і немає `paymentId`, — і з рядка, що підтвердив наявні оплати (`PAYMENT_LINK`,
- * BR-BANK-050: оплати лишаються, лише відв'язуються). Вхідний, рознесений через `match` на нову
- * оплату клієнта, знімає лише сторно оплати (BR-BANK-040, `canReversePayment`).
+ * Банківські платежі за стандартом списку з боковою панеллю (TECH-DEBT №25):
+ *   · клік / Enter по рядку — панель рядка виписки (повторний клік ховає); окремої картки рядка
+ *     немає, тож із вимкненою панеллю рядок не клікабельний;
+ *   · `?open=<id>` показує рядок у панелі, якщо він є на поточній сторінці списку (фільтра за id
+ *     у `GET /bank-statements/transactions` немає);
+ *   · дії рядка — однакові в меню «⋯» і в секції «Дії» панелі; «Рознести» нерознесеного рядка
+ *     лишається ще й кнопкою в рядку (найчастіша дія).
  */
-function canUnreconcile(tx: BankTransaction): boolean {
-  return (
-    tx.status === 'MATCHED' &&
-    !tx.paymentId &&
-    !!tx.matchedType &&
-    (tx.matchedType === 'PAYMENT_LINK' ||
-      (BANK_TX_OUT_MATCH_TYPE_VALUES as readonly string[]).includes(tx.matchedType))
-  );
-}
-
-/** BR-PAY-024 / BR-BANK-040: вхідний рядок, рознесений на оплату клієнта, — «Сторнувати оплату». */
-function canReversePayment(tx: BankTransaction): boolean {
-  return tx.direction === 'IN' && tx.status === 'MATCHED' && !!tx.paymentId;
-}
-
-/** Сума зі знаком і валютою рахунку: «+» надходження, «−» списання (у базі сума завжди > 0). */
-function signedAmount(tx: BankTransaction): string {
-  const sign = tx.direction === 'OUT' ? '−' : '+';
-  return `${sign}${fmtMoney(tx.amount)} ${fmtBankCurrencySuffix(tx.bankAccountCurrencyCode)}`;
-}
-
 export default function BankTransactionsTab({ direction }: { direction?: BankTxDirection }) {
   const { t } = useTranslation('bankStatements');
 
-  const [status, setStatus] = useState('');
-  const [page, setPage] = useState(1);
-  const limit = 20;
+  const columns = useTranslatedColumns(COLUMN_DEFS, t);
+  // Масових дій немає; порядок задає сервер (за датою операції), сортованих колонок немає.
+  const listPage = useListPageNoBulk<BankTxFilters>('bank-transactions', columns, {
+    defaultLimit: 20,
+  });
+  const { list, page, setPage, limit, visibleColumns, detailPanel, panelConfig } = listPage;
+  const sorting = useSortState('operationDate', 'desc');
+  const { filters, setField, resetFilters } = useListFilters(listPage, EMPTY_FILTERS);
+  const debouncedSearch = useDebounce(filters.search);
+
   const [importOpen, setImportOpen] = useState(false);
   const [matchTx, setMatchTx] = useState<BankTransaction | null>(null);
   // Ігнорування з причиною — власна модалка (не window.prompt: стилізована, тестована, offline-safe).
@@ -117,32 +128,60 @@ export default function BankTransactionsTab({ direction }: { direction?: BankTxD
   const [deleteTx, setDeleteTx] = useState<BankTransaction | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
-  const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-
   const { data, isLoading, error, refetch } = useBankTransactions({
-    status: status || undefined,
+    status: filters.status || undefined,
     direction,
     q: debouncedSearch.trim() || undefined,
-    dateFrom: dateFrom || undefined,
-    dateTo: dateTo || undefined,
+    dateFrom: filters.dateFrom || undefined,
+    dateTo: filters.dateTo || undefined,
     page,
     limit,
   });
   const ignoreMut = useIgnoreBankTransaction();
   const deleteMut = useDeleteBankTransaction();
-  const isFiltered = !!(debouncedSearch.trim() || dateFrom || dateTo || status);
-  const emptyKind = isFiltered ? 'emptyFiltered' : direction === 'OUT' ? 'emptyOutgoing' : 'empty';
+  const isFiltered = !!(
+    debouncedSearch.trim() ||
+    filters.dateFrom ||
+    filters.dateTo ||
+    filters.status
+  );
+  // Діє пошук, період чи статус → «За фільтрами нічого не знайдено» (ListEmptyState): заклик
+  // імпортувати виписку тут брехав би, коли рядки є, але поза відбором.
+  const emptyKind = direction === 'OUT' ? 'emptyOutgoing' : 'empty';
 
   const items = data?.items ?? (EMPTY_ITEMS as unknown as BankTransaction[]);
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
-  const resetPageAnd = (fn: () => void) => {
-    fn();
-    setPage(1);
+  // ── Бокова панель: вибір за id — панель показує свіжий рядок (після рознесення — «Рознесено») ──
+  const { selectedId, setSelectedId, selected, deselect, activate } = useSelectedRowId(items, {
+    panelEnabled: detailPanel.enabled,
+    loading: isLoading,
+  });
+
+  // `?open=<id>`: рядок за посиланням — у панелі, щойно він є серед завантажених. Один раз на id:
+  // фонове оновлення списку не повертає закритий користувачем рядок у панель.
+  const card = useUrlCard();
+  const { id: openId, close: closeUrlCard } = card;
+  const appliedOpenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openId || !detailPanel.enabled || isLoading || appliedOpenRef.current === openId) return;
+    if (items.some(r => r.id === openId)) {
+      appliedOpenRef.current = openId;
+      setSelectedId(openId);
+    }
+  }, [openId, items, detailPanel.enabled, isLoading, setSelectedId]);
+  // Вибір змінили чи зняли вручну — посилання вже не описує екран, прибираємо його з адреси.
+  const dropDeepLink = () => {
+    if (openId) closeUrlCard();
+  };
+  const toggleRow = (id: string) => {
+    dropDeepLink();
+    activate(id);
+  };
+  const closePanel = () => {
+    dropDeepLink();
+    deselect();
   };
 
   const openIgnore = (tx: BankTransaction) => {
@@ -184,8 +223,7 @@ export default function BankTransactionsTab({ direction }: { direction?: BankTxD
       open: true,
       target: {
         id: tx.paymentId,
-        amountText:
-          `${fmtMoney(tx.amount)} ${fmtBankCurrencySuffix(tx.bankAccountCurrencyCode)}`.trim(),
+        amountText: amountWithCurrency(tx),
         dateText: fmtDate(tx.operationDate),
         partyName: tx.counterpartyName ?? tx.payerName,
         fromBankStatement: true,
@@ -194,35 +232,175 @@ export default function BankTransactionsTab({ direction }: { direction?: BankTxD
     });
   };
 
-  /** Деталь рознесення: з чим саме пов'язано рядок (поля приходять лише для свого виду). */
-  const matchedDetail = (tx: BankTransaction): string =>
-    [
-      tx.counterpartyName,
-      // BR-BANK-050: скільки оплат підтвердив рядок і комісія еквайра (стаття — нижче в переліку).
-      tx.matchedType === 'PAYMENT_LINK'
-        ? tx.feeAmount
-          ? t('page.row.settledPaymentsFee', {
-              count: tx.settledPaymentsCount,
-              fee: `${fmtMoney(tx.feeAmount)} ${fmtBankCurrencySuffix(tx.bankAccountCurrencyCode)}`,
-            })
-          : t('page.row.settledPayments', { count: tx.settledPaymentsCount })
-        : null,
-      tx.supplierPaymentNumber
-        ? t('page.row.supplierPayment', { number: tx.supplierPaymentNumber })
-        : null,
-      tx.expenseCategoryName,
-      tx.payrollPeriodStart && tx.payrollPeriodEnd
-        ? `${fmtDate(tx.payrollPeriodStart)} – ${fmtDate(tx.payrollPeriodEnd)}`
-        : null,
-      tx.employeeName,
-      tx.transferBankAccountName,
-    ]
-      .filter(Boolean)
-      .join(' · ');
+  const openMatch = (tx: BankTransaction) =>
+    tx.direction === 'OUT' ? setReconcile({ tx }) : setMatchTx(tx);
+
+  /**
+   * Дії рядка — однакові в меню «⋯» і в панелі. Нерознесений: рознести, переказ (лише вхідний),
+   * ігнорувати, видалити (лише внесений вручну, BR-BANK-024). Рознесений: зняти рознесення
+   * (BR-BANK-039/050) або сторнувати оплату (BR-PAY-024 / BR-BANK-040). Проігнорований — без дій.
+   */
+  const actionsFor = (tx: BankTransaction): RowMenuAction[] => {
+    if (tx.status === 'UNMATCHED')
+      return [
+        { key: 'match', label: t('page.row.match'), onSelect: () => openMatch(tx) },
+        ...(tx.direction === 'IN'
+          ? [
+              {
+                key: 'transfer',
+                label: t('page.row.transfer'),
+                onSelect: () => setReconcile({ tx, allowedTypes: TRANSFER_ONLY }),
+              },
+            ]
+          : []),
+        { key: 'ignore', label: t('page.row.ignore'), onSelect: () => openIgnore(tx) },
+        ...(tx.source === 'MANUAL'
+          ? [
+              {
+                key: 'delete',
+                label: t('page.row.delete'),
+                destructive: true,
+                onSelect: () => setDeleteTx(tx),
+              },
+            ]
+          : []),
+      ];
+    return [
+      ...(canUnreconcile(tx)
+        ? [
+            {
+              key: 'unreconcile',
+              label: t('page.row.unreconcile'),
+              onSelect: () => setUnreconcileTx(tx),
+            },
+          ]
+        : []),
+      ...(canReversePayment(tx)
+        ? [
+            {
+              key: 'reversePayment',
+              label: t('page.row.reversePayment'),
+              destructive: true,
+              onSelect: () => openReversal(tx),
+            },
+          ]
+        : []),
+    ];
+  };
+
+  const panelTabs = (tx: BankTransaction) => [
+    {
+      key: 'info',
+      label: t('page.panel.tabInfo'),
+      content: (
+        <div className="space-y-3">
+          <BankTransactionPanelFields tx={tx} config={panelConfig.config} t={t} />
+          <PanelActionsSection title={t('page.panel.sectionActions')} actions={actionsFor(tx)} />
+        </div>
+      ),
+    },
+  ];
+
+  const renderCell = (tx: BankTransaction, key: string) => {
+    switch (key) {
+      case 'date':
+        return (
+          <TableCell
+            key="date"
+            className="tabular-nums text-[13px] text-muted-foreground whitespace-nowrap"
+          >
+            {fmtDate(tx.operationDate)}
+          </TableCell>
+        );
+      // payerName — контрагент операції: платник для вхідного, отримувач для вихідного (BR-BANK-020).
+      case 'counterparty':
+        return (
+          <TableCell key="counterparty" className="text-[13px] max-w-44">
+            <div className="truncate">{tx.payerName ?? '—'}</div>
+            {tx.source === 'MANUAL' && (
+              <div className="text-[11px] text-muted-foreground">
+                {bankTxSourceLabel(tx.source)}
+              </div>
+            )}
+          </TableCell>
+        );
+      case 'account':
+        return (
+          <TableCell key="account" className="text-[13px] text-muted-foreground whitespace-nowrap">
+            {tx.bankAccountName ?? (tx.bankAccountIban ? shortIban(tx.bankAccountIban) : '—')}
+          </TableCell>
+        );
+      case 'purpose':
+        return (
+          <TableCell key="purpose" className="text-[13px] text-muted-foreground max-w-56 truncate">
+            {tx.purpose ?? '—'}
+          </TableCell>
+        );
+      case 'amount':
+        return (
+          <MoneyCell
+            key="amount"
+            className={cn(
+              'font-semibold text-[13px]',
+              tx.direction === 'OUT' ? 'text-destructive' : 'text-success',
+            )}
+          >
+            {signedAmount(tx)}
+          </MoneyCell>
+        );
+      case 'status':
+        return (
+          <TableCell key="status">
+            <Badge variant={BANK_TX_STATUS_BADGE[tx.status] ?? 'secondary'}>
+              {bankTxStatusLabel(tx.status)}
+            </Badge>
+          </TableCell>
+        );
+      case 'matchedAs': {
+        const detail = tx.status === 'MATCHED' && tx.matchedType ? matchedDetail(tx, t) : '';
+        return (
+          <TableCell key="matchedAs" className="text-[13px] max-w-52">
+            {tx.status === 'MATCHED' && tx.matchedType && (
+              <>
+                <div className="truncate">{bankTxMatchTypeLabel(tx.matchedType)}</div>
+                {detail && (
+                  <div className="text-[12px] text-muted-foreground truncate" title={detail}>
+                    {detail}
+                  </div>
+                )}
+              </>
+            )}
+            {/* BR-BANK-051: є наявна оплата на ту саму суму — не створювати другу. */}
+            {tx.status === 'UNMATCHED' && tx.hasPaymentCandidate && (
+              <div
+                className="text-[12px] text-warning truncate"
+                title={t('page.row.paymentHintTitle')}
+              >
+                {t('page.row.paymentHint')}
+              </div>
+            )}
+            {tx.status === 'UNMATCHED' && tx.unmatchReason && (
+              <div
+                className="text-[12px] text-muted-foreground truncate"
+                title={
+                  tx.unmatchedAt
+                    ? t('page.row.unmatchCancelledAt', { date: fmtDate(tx.unmatchedAt) })
+                    : undefined
+                }
+              >
+                {t('page.row.unmatchCancelled', { reason: tx.unmatchReason })}
+              </div>
+            )}
+          </TableCell>
+        );
+      }
+      default:
+        return null;
+    }
+  };
 
   // Фрагмент, а не власний контейнер: рядки стають прямими дітьми `.page-fill` сторінки й
-  // отримують її рівний відступ 8px — як на «Купівлі». Раніше вкладений `.page-fill` із
-  // окремою смугою під одну кнопку давав порожнє місце між вкладками й фільтрами.
+  // отримують її рівний відступ 8px — як на «Купівлі».
   return (
     <>
       <ListLoadError error={error} onRetry={() => void refetch()} />
@@ -232,25 +410,30 @@ export default function BankTransactionsTab({ direction }: { direction?: BankTxD
         <StatusPill
           value=""
           label={t('page.pills.all')}
-          active={status === ''}
-          onSelect={() => resetPageAnd(() => setStatus(''))}
+          active={filters.status === ''}
+          onSelect={() => setField('status')('')}
         />
         {STATUS_OPTIONS.map(s => (
           <StatusPill
             key={s}
             value={s}
             label={bankTxStatusLabel(s)}
-            active={status === s}
-            onSelect={v => resetPageAnd(() => setStatus(v))}
+            active={filters.status === s}
+            onSelect={v => setField('status')(v)}
           />
         ))}
       </ListStatusRow>
 
-      {/* Пошук · З · По + дія сторінки праворуч. Дати за замовчуванням порожні: виписку
+      {/* Пошук · З · По + дії сторінки праворуч. Дати за замовчуванням порожні: виписку
           імпортують за минулі дні, і нерознесені рядки мають бути на виду без вибору періоду. */}
       <ListFiltersRow
         actions={
           <>
+            <TableColumnsDropdown
+              table={listPage.tableColumns}
+              defaultKeysJson={COLUMNS_DEFAULT_KEYS_JSON}
+            />
+            <DetailPanelToggle enabled={detailPanel.enabled} onToggle={detailPanel.toggle} />
             <Button
               variant="outline"
               onClick={() => setCreateOpen(true)}
@@ -265,222 +448,90 @@ export default function BankTransactionsTab({ direction }: { direction?: BankTxD
         }
       >
         <ListSearchInput
-          value={search}
-          onChange={v => resetPageAnd(() => setSearch(v))}
+          value={filters.search}
+          onChange={setField('search')}
           label={t('page.filters.searchPlaceholder')}
         />
         <DateRangeFilter
-          from={dateFrom}
-          to={dateTo}
-          onFromChange={v => resetPageAnd(() => setDateFrom(v))}
-          onToChange={v => resetPageAnd(() => setDateTo(v))}
+          from={filters.dateFrom}
+          to={filters.dateTo}
+          onFromChange={setField('dateFrom')}
+          onToChange={setField('dateTo')}
           fromLabel={t('page.filters.dateFrom')}
           toLabel={t('page.filters.dateTo')}
         />
       </ListFiltersRow>
 
-      {/* Table */}
-      <div className="flex flex-1 min-h-0">
-        <div className="table-scroll-container flex-1 min-h-0 min-w-0 overflow-auto bg-surface border border-border rounded-xl">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('page.columns.date')}</TableHead>
-                <TableHead>{t('page.columns.counterparty')}</TableHead>
-                <TableHead>{t('page.columns.account')}</TableHead>
-                <TableHead>{t('page.columns.purpose')}</TableHead>
-                <TableHead className="text-right">{t('page.columns.amount')}</TableHead>
-                <TableHead>{t('page.columns.status')}</TableHead>
-                <TableHead>{t('page.columns.matchedAs')}</TableHead>
-                {/* Sticky: at 1280 the table is wider than its container, and the row actions
-                    («Рознести», «Зняти рознесення») would sit off-screen behind a sideways scroll. */}
-                <TableHead className="sticky right-0 bg-secondary">
-                  <span className="sr-only">{t('page.columns.actions')}</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {isLoading && (
-                <TableRow>
-                  <TableCell colSpan={COLUMN_COUNT} className="py-12 text-center">
-                    <div className="flex justify-center">
-                      <Spinner size="md" />
-                    </div>
-                  </TableCell>
-                </TableRow>
+      <PanelListTable
+        list={list}
+        sorting={sorting}
+        rightAligned={RIGHT_ALIGNED}
+        // Sticky: на 1280 таблиця ширша за контейнер, і дії рядка («Рознести», «⋯») опинилися б
+        // за горизонтальною прокруткою.
+        actionsHead={
+          <TableHead className="sticky right-0 bg-secondary">
+            <span className="sr-only">{t('page.columns.actions')}</span>
+          </TableHead>
+        }
+        loading={isLoading}
+        empty={
+          !error &&
+          items.length === 0 && (
+            <ListEmptyState
+              icon={Landmark}
+              title={t(`page.${emptyKind}.title`)}
+              description={t(`page.${emptyKind}.description`)}
+              filtered={isFiltered}
+              onResetFilters={resetFilters}
+            />
+          )
+        }
+        panel={
+          <SchemaDetailPanel
+            open={!!selected && detailPanel.enabled}
+            onClose={closePanel}
+            title={selected ? t('page.panel.title', { date: fmtDate(selected.operationDate) }) : ''}
+            subtitle={
+              selected ? (selected.payerName ?? selected.counterpartyName ?? undefined) : undefined
+            }
+            tabs={selected ? panelTabs(selected) : undefined}
+            schema={BANK_TRANSACTION_PANEL_SCHEMA}
+            panelConfig={panelConfig}
+          />
+        }
+      >
+        {items.map(tx => {
+          const isSelected = selectedId === tx.id;
+          return (
+            <TableRow
+              key={tx.id}
+              // Стандарт списку: панель увімкнена — показати / сховати панель рядка. Окремої
+              // картки рядка виписки немає, тож із вимкненою панеллю рядок не клікабельний.
+              onClick={detailPanel.enabled ? () => toggleRow(tx.id) : undefined}
+              className={cn(
+                'group transition-colors',
+                detailPanel.enabled && 'cursor-pointer',
+                isSelected && detailPanel.enabled && 'bg-primary/5',
               )}
-
-              {!isLoading && !error && items.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={COLUMN_COUNT} className="p-0">
-                    <EmptyState
-                      icon={Landmark}
-                      // Діє пошук, період чи статус → «нічого не знайдено»: заклик імпортувати
-                      // виписку тут брехав би, коли рядки є, але поза відбором.
-                      title={t(`page.${emptyKind}.title`)}
-                      description={t(`page.${emptyKind}.description`)}
-                    />
-                  </TableCell>
-                </TableRow>
-              )}
-
-              {!isLoading &&
-                items.map(tx => (
-                  <TableRow key={tx.id} className="group transition-colors">
-                    <TableCell className="tabular-nums text-[13px] text-muted-foreground whitespace-nowrap">
-                      {fmtDate(tx.operationDate)}
-                    </TableCell>
-                    {/* payerName — контрагент операції: платник для вхідного, отримувач для
-                        вихідного (BR-BANK-020). */}
-                    <TableCell className="text-[13px] max-w-44">
-                      <div className="truncate">{tx.payerName ?? '—'}</div>
-                      {tx.source === 'MANUAL' && (
-                        <div className="text-[11px] text-muted-foreground">
-                          {bankTxSourceLabel(tx.source)}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-[13px] text-muted-foreground whitespace-nowrap">
-                      {tx.bankAccountName ??
-                        (tx.bankAccountIban ? shortIban(tx.bankAccountIban) : '—')}
-                    </TableCell>
-                    <TableCell className="text-[13px] text-muted-foreground max-w-56 truncate">
-                      {tx.purpose ?? '—'}
-                    </TableCell>
-                    <TableCell
-                      className={cn(
-                        'text-right tabular-nums font-semibold text-[13px] whitespace-nowrap',
-                        tx.direction === 'OUT' ? 'text-destructive' : 'text-success',
-                      )}
-                    >
-                      {signedAmount(tx)}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={STATUS_BADGE[tx.status] ?? 'secondary'}>
-                        {bankTxStatusLabel(tx.status)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-[13px] max-w-52">
-                      {tx.status === 'MATCHED' && tx.matchedType && (
-                        <>
-                          <div className="truncate">{bankTxMatchTypeLabel(tx.matchedType)}</div>
-                          {matchedDetail(tx) && (
-                            <div
-                              className="text-[12px] text-muted-foreground truncate"
-                              title={matchedDetail(tx)}
-                            >
-                              {matchedDetail(tx)}
-                            </div>
-                          )}
-                        </>
-                      )}
-                      {/* BR-BANK-051: є наявна оплата на ту саму суму — не створювати другу. */}
-                      {tx.status === 'UNMATCHED' && tx.hasPaymentCandidate && (
-                        <div
-                          className="text-[12px] text-warning truncate"
-                          title={t('page.row.paymentHintTitle')}
-                        >
-                          {t('page.row.paymentHint')}
-                        </div>
-                      )}
-                      {tx.status === 'UNMATCHED' && tx.unmatchReason && (
-                        <div
-                          className="text-[12px] text-muted-foreground truncate"
-                          title={
-                            tx.unmatchedAt
-                              ? t('page.row.unmatchCancelledAt', { date: fmtDate(tx.unmatchedAt) })
-                              : undefined
-                          }
-                        >
-                          {t('page.row.unmatchCancelled', { reason: tx.unmatchReason })}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="sticky right-0 bg-surface group-hover:bg-secondary text-right whitespace-nowrap">
-                      {/* Зняти рознесення й сторно оплати — рідкісні незворотні дії: у меню «⋯» рядка,
-                          підтвердження — вікно самої дії (UX-огляд 2026-10-29). */}
-                      <RowActionsMenu
-                        actions={[
-                          ...(canUnreconcile(tx)
-                            ? [
-                                {
-                                  key: 'unreconcile',
-                                  label: t('page.row.unreconcile'),
-                                  onSelect: () => setUnreconcileTx(tx),
-                                },
-                              ]
-                            : []),
-                          ...(canReversePayment(tx)
-                            ? [
-                                {
-                                  key: 'reversePayment',
-                                  label: t('page.row.reversePayment'),
-                                  destructive: true,
-                                  onSelect: () => openReversal(tx),
-                                },
-                              ]
-                            : []),
-                        ]}
-                      />
-                      {tx.status === 'UNMATCHED' && (
-                        <div className="flex items-center justify-end gap-1">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              tx.direction === 'OUT' ? setReconcile({ tx }) : setMatchTx(tx)
-                            }
-                          >
-                            {t('page.row.match')}
-                          </Button>
-                          {tx.direction === 'IN' && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              title={t('page.row.transfer')}
-                              aria-label={t('page.row.transfer')}
-                              className="text-muted-foreground hover:text-foreground"
-                              onClick={() => setReconcile({ tx, allowedTypes: TRANSFER_ONLY })}
-                            >
-                              <ArrowLeftRight className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            title={t('page.row.ignore')}
-                            aria-label={t('page.row.ignore')}
-                            className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                            onClick={() => openIgnore(tx)}
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                          </Button>
-                          {/* Видалити можна лише внесений вручну нерознесений рядок (BR-BANK-024). */}
-                          {tx.source === 'MANUAL' && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              title={t('page.row.delete')}
-                              aria-label={t('page.row.delete')}
-                              className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                              onClick={() => setDeleteTx(tx)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-            </TableBody>
-          </Table>
-        </div>
-      </div>
+            >
+              {visibleColumns.map(col => renderCell(tx, col.key))}
+              <TableCell
+                className="sticky right-0 bg-surface group-hover:bg-secondary text-right whitespace-nowrap"
+                onClick={e => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-end gap-1">
+                  {tx.status === 'UNMATCHED' && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => openMatch(tx)}>
+                      {t('page.row.match')}
+                    </Button>
+                  )}
+                  <RowActionsMenu actions={actionsFor(tx)} />
+                </div>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </PanelListTable>
 
       <Pagination page={page} totalPages={totalPages} onChange={setPage} />
 
