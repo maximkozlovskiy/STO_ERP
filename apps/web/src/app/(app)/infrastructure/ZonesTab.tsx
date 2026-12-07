@@ -1,30 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LayoutGrid } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Modal } from '@/components/ui/modal';
 import { Select } from '@/components/ui/select';
 import { TableCell } from '@/components/ui/table';
 import type { BranchRow } from '@/lib/panel-schemas/branch';
 import { ZONE_PANEL_SCHEMA, type ZoneRow } from '@/lib/panel-schemas/zone';
+import { ZONE_TYPE_KEYS, isKnownKey, useInfraList } from './infra-data';
 import {
-  ZONE_TYPE_KEYS,
-  errorText,
-  isKnownKey,
-  useInfraList,
-  useInvalidateInfra,
-} from './infra-data';
-import {
-  InfraDeletedBanner,
-  InfraFormError,
-  InfraListTab,
-  type InfraColumn,
-  type InfraEditorProps,
-} from './InfraListTab';
+  InfraFormModal,
+  InfraParentSelect,
+  useInfraBranchField,
+  useInfraSubmit,
+} from './infra-form';
+import { InfraListTab, type InfraColumn, type InfraEditorProps } from './InfraListTab';
 
 const COLUMNS: readonly InfraColumn[] = [
   { key: 'name', labelKey: 'zones.colName' },
@@ -100,124 +92,73 @@ function ZoneModal({
   branches,
 }: InfraEditorProps<ZoneRow> & { branches: BranchRow[] }) {
   const { t } = useTranslation('infrastructure');
-  const invalidate = useInvalidateInfra();
-  const [branchId, setBranchId] = useState('');
   const [name, setName] = useState('');
   const [type, setType] = useState<ZoneRow['type']>('MECHANICAL');
-  const [saving, setSaving] = useState(false);
-  // Подвійний клік / Ctrl+Enter до перемальовки — один запит (стан `saving` ще старий).
-  const inFlightRef = useRef(false);
-  const [error, setError] = useState('');
-
-  // Нова зона — лише в активній філії; у відкритій — її філія, навіть позначена на видалення.
-  const branchOptions = useMemo(
-    () => branches.filter(b => !b.deletedAt || b.id === item?.branchId),
-    [branches, item?.branchId],
-  );
-  const firstActiveBranchId = branches.find(b => !b.deletedAt)?.id ?? '';
+  const { branchId, setBranchId, branchOptions } = useInfraBranchField(open, item, branches);
+  const { saving, error, submit } = useInfraSubmit({ open, item, onDone: onClose });
 
   const itemId = item?.id ?? null;
   useEffect(() => {
     if (!open) return;
-    setBranchId(item?.branchId ?? firstActiveBranchId);
     setName(item?.name ?? '');
     setType(item?.type ?? 'MECHANICAL');
-    setError('');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- лише відкриття / інший рядок
   }, [open, itemId]);
-  // Філії довантажились уже після відкриття нової зони — підставити першу.
-  useEffect(() => {
-    if (open && !item && !branchId && firstActiveBranchId) setBranchId(firstActiveBranchId);
-  }, [open, item, branchId, firstActiveBranchId]);
 
   const canSave = !readOnly && !!name.trim() && !!branchId;
-  const save = async () => {
-    if (!canSave || inFlightRef.current) return;
-    inFlightRef.current = true;
-    setSaving(true);
-    setError('');
-    try {
-      // UpdateZoneDto не дозволяє branchId — філія зони незмінна після створення.
-      const body = item ? { name, type } : { branchId, name, type };
-      await apiFetch<ZoneRow>(item ? `/zones/${item.id}` : '/zones', {
+  const save = () => {
+    if (!canSave) return;
+    // UpdateZoneDto не дозволяє branchId — філія зони незмінна після створення.
+    const body = item ? { name, type } : { branchId, name, type };
+    void submit(() =>
+      apiFetch<ZoneRow>(item ? `/zones/${item.id}` : '/zones', {
         method: item ? 'PATCH' : 'POST',
         body: JSON.stringify(body),
-      });
-      invalidate();
-      onClose();
-    } catch (e: unknown) {
-      setError(errorText(e, t('common.saveError')));
-    } finally {
-      inFlightRef.current = false;
-      setSaving(false);
-    }
+      }),
+    );
   };
 
   return (
-    <Modal
+    <InfraFormModal
+      kind="zones"
       open={open}
       onClose={onClose}
-      title={
-        readOnly
-          ? t('zones.modalTitleView')
-          : item
-            ? t('zones.modalTitleEdit')
-            : t('zones.modalTitleNew')
-      }
-      onSubmit={() => void save()}
-      footer={
-        readOnly ? undefined : (
-          <Button
-            onClick={() => void save()}
-            loading={saving}
-            disabled={!canSave}
-            className="w-full"
-          >
-            {t('common.save')}
-          </Button>
-        )
-      }
+      readOnly={readOnly}
+      isEdit={!!item}
+      saving={saving}
+      canSave={canSave}
+      onSave={save}
+      error={error}
     >
-      {readOnly && <InfraDeletedBanner className="mb-4" />}
-      <InfraFormError message={error} />
-      <fieldset disabled={readOnly} className="space-y-4">
-        <Select
-          label={t('zones.fieldBranch')}
-          required
-          // Філія зони незмінна після створення (UpdateZoneDto без branchId).
-          disabled={readOnly || !!item}
-          value={branchId}
-          onChange={e => setBranchId(e.target.value)}
-          className="h-8 text-[13px] py-0.5 px-2 pr-7"
-        >
-          {branchOptions.map(b => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </Select>
-        <Input
-          label={t('zones.fieldName')}
-          required
-          value={name}
-          onChange={e => setName(e.target.value)}
-          placeholder={t('zones.namePlaceholder')}
-          className="h-8 text-[13px]"
-        />
-        <Select
-          label={t('zones.fieldType')}
-          required
-          value={type}
-          onChange={e => setType(e.target.value as ZoneRow['type'])}
-          className="h-8 text-[13px] py-0.5 px-2 pr-7"
-        >
-          {ZONE_TYPE_KEYS.map(k => (
-            <option key={k} value={k}>
-              {t(`zoneType.${k}`)}
-            </option>
-          ))}
-        </Select>
-      </fieldset>
-    </Modal>
+      <InfraParentSelect
+        label={t('zones.fieldBranch')}
+        // Філія зони незмінна після створення (UpdateZoneDto без branchId).
+        disabled={readOnly || !!item}
+        value={branchId}
+        onChange={setBranchId}
+        options={branchOptions}
+      />
+      <Input
+        label={t('zones.fieldName')}
+        required
+        value={name}
+        onChange={e => setName(e.target.value)}
+        placeholder={t('zones.namePlaceholder')}
+        className="h-8 text-[13px]"
+      />
+      <Select
+        label={t('zones.fieldType')}
+        required
+        value={type}
+        onChange={e => setType(e.target.value as ZoneRow['type'])}
+        className="h-8 text-[13px] py-0.5 px-2 pr-7"
+      >
+        {ZONE_TYPE_KEYS.map(k => (
+          <option key={k} value={k}>
+            {t(`zoneType.${k}`)}
+          </option>
+        ))}
+      </Select>
+    </InfraFormModal>
   );
 }

@@ -5,41 +5,40 @@ import { useTranslation } from 'react-i18next';
 import { Eye, Pencil, Plus, RotateCcw, Ruler, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { getCached, setCache } from '@/lib/ref-cache';
-import { useListPage } from '@/hooks/useListPage';
+import { useListFilters } from '@/hooks/useListFilters';
+import { useListPageNoBulk } from '@/hooks/useListPageNoBulk';
+import { useSelectedRowId } from '@/hooks/useSelectedRowId';
 import { useSortState } from '@/hooks/useSortState';
+import { useTranslatedColumns } from '@/hooks/useTranslatedColumns';
 import { useConfirm } from '@/hooks/useConfirm';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { DetailPanel, PanelField, PanelSection } from '@/components/ui/detail-panel';
+import { PanelField, PanelSection } from '@/components/ui/detail-panel';
 import { ListEmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { ListLoadError } from '@/components/ui/list-load-error';
 import { ListSearchInput } from '@/components/ui/list-search-input';
-import { ListTableLayout } from '@/components/ui/list-table-layout';
+import { PanelListTable } from '@/components/ui/panel-list-table';
+import { SchemaDetailPanel } from '@/components/ui/schema-detail-panel';
 import { ListFiltersRow } from '@/components/ui/list-toolbar';
 import { ListViewActions } from '@/components/ui/list-view-actions';
 import { Modal } from '@/components/ui/modal';
 import { RowDeleteButton } from '@/components/ui/row-delete-button';
 import { SavedFiltersBar } from '@/components/ui/saved-filters-bar';
-import {
-  ListTableHeader,
-  TableBody,
-  TableCell,
-  TableLoadingRow,
-  TableRow,
-} from '@/components/ui/table';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { TemplatePickerModal, type SystemTemplate } from '@/components/ui/template-picker-modal';
 import { XlsxImportButton } from '@/components/ui/xlsx-import-button';
-import { buildPanelFields, schemaToPanelConfigFields } from '@/lib/panel-schema';
+import { buildPanelFields } from '@/lib/panel-schema';
 import { UNIT_PANEL_SCHEMA, type UnitRow } from '@/lib/panel-schemas/unit';
-import { activateRow } from '@/lib/row-activation';
 import { useUrlCard } from '@/lib/url-card';
 import { cn } from '@/lib/utils';
 
 interface UnitFilters extends Record<string, unknown> {
   search: string;
 }
+
+const EMPTY_FILTERS: UnitFilters = { search: '' };
 
 const COLUMNS = [
   { key: 'shortName', labelKey: 'units.colShortName' },
@@ -48,17 +47,6 @@ const COLUMNS = [
 ] as const;
 const RIGHT_ALIGNED = ['coefficient'] as const;
 const DEFAULT_KEYS_JSON = JSON.stringify(COLUMNS.map(c => c.key));
-
-/** Сортування — порядок сервера; масових дій у довіднику немає. */
-const NO_SORT_KEYS: Partial<Record<string, string>> = {};
-const NO_BULK = {
-  count: 0,
-  selected: new Set<string>() as ReadonlySet<string>,
-  clear: () => undefined,
-  allSelected: false,
-  someSelected: false,
-  toggleAll: () => undefined,
-};
 
 /** Системну й позначену на видалення одиницю не редагують — картка й панель лише на перегляд. */
 const isEditable = (u: UnitRow) => !u.deletedAt && !u.isSystem;
@@ -80,22 +68,16 @@ export default function UnitsTab() {
   const { t } = useTranslation('catalog');
   const { t: tc } = useTranslation('common');
 
-  const columnDefs = useMemo(
-    () => COLUMNS.map(c => ({ key: c.key, label: t(c.labelKey), defaultVisible: true })),
-    [t],
-  );
-  const listPage = useListPage<UnitFilters>('catalog-units', columnDefs);
-  const { showDeleted, changeFilter, visibleColumns, detailPanel, panelConfig, features } =
-    listPage;
-  const list = useMemo(
-    () => ({ ...listPage, features: { ...features, bulkActionsEnabled: false } }),
-    [listPage, features],
-  );
-  const colSpan = visibleColumns.length + 1;
+  const columnDefs = useTranslatedColumns(COLUMNS, t);
+  const listPage = useListPageNoBulk<UnitFilters>('catalog-units', columnDefs);
+  const { list, showDeleted, visibleColumns, detailPanel, panelConfig, features } = listPage;
   const sorting = useSortState('shortName', 'asc');
 
-  const [search, setSearch] = useState('');
-  const q = search.trim().toLowerCase();
+  const { filters, setField, applyFilter, saveFilter, resetFilters } = useListFilters(
+    listPage,
+    EMPTY_FILTERS,
+  );
+  const q = filters.search.trim().toLowerCase();
 
   // ── Завантаження. Кеш `cache:units` (вибір одиниці в картці товару) — лише активні ──
   const [units, setUnits] = useState<UnitRow[]>([]);
@@ -141,15 +123,11 @@ export default function UnitsTab() {
   );
 
   // ── Бокова панель: вибір за id — панель завжди показує свіжий рядок списку ──
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = selectedId ? (filtered.find(u => u.id === selectedId) ?? null) : null;
-  useEffect(() => {
-    if (!detailPanel.enabled) setSelectedId(null);
-  }, [detailPanel.enabled]);
   // Рядок пішов зі списку (пошук, видалення без «видалених») — вибір забуваємо.
-  useEffect(() => {
-    if (selectedId && !loading && !filtered.some(u => u.id === selectedId)) setSelectedId(null);
-  }, [selectedId, filtered, loading]);
+  const { selectedId, selected, deselect, activate } = useSelectedRowId(filtered, {
+    panelEnabled: detailPanel.enabled,
+    loading,
+  });
 
   // ── Картка: `?open=<id>` в адресі; створення — локальний стан ──
   const card = useUrlCard();
@@ -216,14 +194,8 @@ export default function UnitsTab() {
   };
 
   // ── Збережені подання (лише пошук) ──
-  const { saved: savedFilters, save: saveFilter, remove: removeFilter } = listPage.savedFilters;
-  const { activeSavedFilterId, setActiveSavedFilterId } = listPage;
-  const applyFilter = (preset: { id: string; filters: UnitFilters }) => {
-    changeFilter(() => setSearch(preset.filters.search ?? ''));
-    setActiveSavedFilterId(preset.id);
-  };
-  const handleSaveFilter = (name: string) =>
-    setActiveSavedFilterId(saveFilter(name, { search }).id);
+  const { saved: savedFilters, remove: removeFilter } = listPage.savedFilters;
+  const { activeSavedFilterId } = listPage;
 
   const [templatePicker, setTemplatePicker] = useState(false);
 
@@ -329,7 +301,7 @@ export default function UnitsTab() {
           saved={savedFilters}
           activeId={activeSavedFilterId}
           onApply={applyFilter}
-          onSave={handleSaveFilter}
+          onSave={saveFilter}
           onRemove={removeFilter}
           hideSaveButton
         />
@@ -341,7 +313,7 @@ export default function UnitsTab() {
             <ListViewActions
               list={list}
               defaultKeysJson={DEFAULT_KEYS_JSON}
-              onSaveFilter={handleSaveFilter}
+              onSaveFilter={saveFilter}
               addLabel=""
             />
             <Button variant="outline" onClick={() => setTemplatePicker(true)}>
@@ -359,8 +331,8 @@ export default function UnitsTab() {
         }
       >
         <ListSearchInput
-          value={search}
-          onChange={listPage.filterSetter(setSearch)}
+          value={filters.search}
+          onChange={setField('search')}
           label={tc('searchPlaceholder')}
         />
       </ListFiltersRow>
@@ -384,114 +356,92 @@ export default function UnitsTab() {
         </div>
       )}
 
-      <ListTableLayout
+      <PanelListTable
         list={list}
-        bulk={NO_BULK}
-        bulkActions={[]}
+        sorting={sorting}
+        rightAligned={RIGHT_ALIGNED}
+        loading={loading}
+        empty={
+          !loadError &&
+          filtered.length === 0 && (
+            <ListEmptyState
+              icon={Ruler}
+              title={t('units.empty')}
+              filtered={!!q}
+              onResetFilters={resetFilters}
+            />
+          )
+        }
         panel={
-          <DetailPanel
+          <SchemaDetailPanel
             open={!!selected && detailPanel.enabled}
-            onClose={() => setSelectedId(null)}
+            onClose={deselect}
             title={selected?.name ?? ''}
             subtitle={selected?.shortName}
             tabs={selected ? panelTabs(selected) : undefined}
-            configFields={schemaToPanelConfigFields(UNIT_PANEL_SCHEMA, panelConfig.config)}
-            onToggleField={panelConfig.toggleField}
-            onReorderFields={panelConfig.reorderFields}
-            onReset={panelConfig.reset}
+            schema={UNIT_PANEL_SCHEMA}
+            panelConfig={panelConfig}
           />
         }
       >
-        <ListTableHeader
-          list={list}
-          sorting={sorting}
-          sortKeys={NO_SORT_KEYS}
-          rightAligned={RIGHT_ALIGNED}
-          bulk={NO_BULK}
-          selectAllLabel=""
-        />
-        <TableBody>
-          {loading && <TableLoadingRow colSpan={colSpan} className="py-10" />}
-          {!loading && !loadError && filtered.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={colSpan} className="p-0">
-                <ListEmptyState
-                  icon={Ruler}
-                  title={t('units.empty')}
-                  filtered={!!q}
-                  onResetFilters={() => changeFilter(() => setSearch(''))}
-                />
+        {filtered.map(u => {
+          const isSelected = selectedId === u.id;
+          const editable = isEditable(u);
+          const openLabel = editable ? t('units.editTitle') : tc('openCard');
+          return (
+            <TableRow
+              key={u.id}
+              onClick={() => activate(u.id, () => openCard(u.id))}
+              className={cn(
+                'group',
+                u.deletedAt && 'opacity-60',
+                isSelected && detailPanel.enabled && 'bg-primary/5',
+              )}
+            >
+              {visibleColumns.map(col => renderCell(u, col.key))}
+              <TableCell className="text-right" onClick={e => e.stopPropagation()}>
+                <div className="flex items-center justify-end gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title={openLabel}
+                    aria-label={openLabel}
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground"
+                    onClick={() => openCard(u.id)}
+                  >
+                    {editable ? (
+                      <Pencil className="h-3.5 w-3.5" />
+                    ) : (
+                      <Eye className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
+                  {u.deletedAt ? (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      title={t('common.restore')}
+                      aria-label={t('common.restore')}
+                      loading={restoringIds.has(u.id)}
+                      disabled={restoringIds.has(u.id)}
+                      className="text-success/70 hover:text-success hover:bg-success/10"
+                      onClick={() => void restore(u)}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : (
+                    editable && (
+                      <RowDeleteButton
+                        title={t('units.markForDeletion')}
+                        onClick={() => void remove(u)}
+                      />
+                    )
+                  )}
+                </div>
               </TableCell>
             </TableRow>
-          )}
-          {!loading &&
-            filtered.map(u => {
-              const isSelected = selectedId === u.id;
-              const editable = isEditable(u);
-              const openLabel = editable ? t('units.editTitle') : tc('openCard');
-              return (
-                <TableRow
-                  key={u.id}
-                  onClick={() =>
-                    activateRow({
-                      panelEnabled: detailPanel.enabled,
-                      isSelected,
-                      select: () => setSelectedId(u.id),
-                      deselect: () => setSelectedId(null),
-                      open: () => openCard(u.id),
-                    })
-                  }
-                  className={cn(
-                    'group',
-                    u.deletedAt && 'opacity-60',
-                    isSelected && detailPanel.enabled && 'bg-primary/5',
-                  )}
-                >
-                  {visibleColumns.map(col => renderCell(u, col.key))}
-                  <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        title={openLabel}
-                        aria-label={openLabel}
-                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground"
-                        onClick={() => openCard(u.id)}
-                      >
-                        {editable ? (
-                          <Pencil className="h-3.5 w-3.5" />
-                        ) : (
-                          <Eye className="h-3.5 w-3.5" />
-                        )}
-                      </Button>
-                      {u.deletedAt ? (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          title={t('common.restore')}
-                          aria-label={t('common.restore')}
-                          loading={restoringIds.has(u.id)}
-                          disabled={restoringIds.has(u.id)}
-                          className="text-success/70 hover:text-success hover:bg-success/10"
-                          onClick={() => void restore(u)}
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        </Button>
-                      ) : (
-                        editable && (
-                          <RowDeleteButton
-                            title={t('units.markForDeletion')}
-                            onClick={() => void remove(u)}
-                          />
-                        )
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-        </TableBody>
-      </ListTableLayout>
+          );
+        })}
+      </PanelListTable>
 
       <TemplatePickerModal
         open={templatePicker}

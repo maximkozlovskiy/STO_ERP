@@ -25,23 +25,19 @@ import { ListSearchInput } from '@/components/ui/list-search-input';
 import { ListLoadError } from '@/components/ui/list-load-error';
 import { TableColumnsDropdown } from '@/components/ui/columns-dropdown';
 import { DetailPanelToggle } from '@/components/ui/detail-panel-toggle';
-import { DetailPanel, PanelField } from '@/components/ui/detail-panel';
-import { ListTableLayout } from '@/components/ui/list-table-layout';
+import { PanelField } from '@/components/ui/detail-panel';
+import { PanelListTable } from '@/components/ui/panel-list-table';
+import { SchemaDetailPanel } from '@/components/ui/schema-detail-panel';
 import type { RowMenuAction } from '@/components/ui/row-actions-menu';
-import {
-  TableBody,
-  TableRow,
-  TableCell,
-  TableLoadingRow,
-  ListTableHeader,
-} from '@/components/ui/table';
+import { TableRow, TableCell } from '@/components/ui/table';
 import { useConfirm } from '@/hooks/useConfirm';
-import { useListPage } from '@/hooks/useListPage';
+import { useListPageNoBulk } from '@/hooks/useListPageNoBulk';
 import { useSortState } from '@/hooks/useSortState';
+import { useTranslatedColumns } from '@/hooks/useTranslatedColumns';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { buildPanelFields, schemaToPanelConfigFields } from '@/lib/panel-schema';
+import { buildPanelFields } from '@/lib/panel-schema';
 import { EXPENSE_CATEGORY_PANEL_SCHEMA } from '@/lib/panel-schemas/expense-category';
 import { activateRow } from '@/lib/row-activation';
 import { useUrlCard } from '@/lib/url-card';
@@ -132,17 +128,6 @@ const COLUMN_DEFS: ReadonlyArray<{ key: string; labelKey: string }> = [
   { key: 'state', labelKey: 'expenses.colState' },
 ];
 const COLUMNS_DEFAULT_KEYS_JSON = JSON.stringify(COLUMN_DEFS.map(c => c.key));
-/** Порядок дерева задає сервер; сортованих колонок немає. */
-const NO_SORT_KEYS: Partial<Record<string, string>> = {};
-/** Масових дій у довіднику статей немає. */
-const NO_BULK = {
-  count: 0,
-  selected: new Set<string>() as ReadonlySet<string>,
-  clear: () => undefined,
-  allSelected: false,
-  someSelected: false,
-  toggleAll: () => undefined,
-};
 const SECTIONS: ReadonlyArray<{ type: ExpenseCategoryType; titleKey: string }> = [
   { type: 'EXPENSE', titleKey: 'expenses.sectionExpense' },
   { type: 'INCOME', titleKey: 'expenses.sectionIncome' },
@@ -169,18 +154,18 @@ export default function ExpenseCategoriesTab({ canManage = false }: { canManage?
   const { t: tc } = useTranslation('common');
   const { confirm, dialogProps } = useConfirm();
 
-  const columns = useMemo(
-    () => COLUMN_DEFS.map(c => ({ key: c.key, label: t(c.labelKey), defaultVisible: true })),
-    [t],
-  );
-  const listPage = useListPage('cash-expense-categories', columns);
-  const { visibleColumns, detailPanel, panelConfig, features, showDeleted, toggleShowDeleted } =
-    listPage;
-  const list = useMemo(
-    () => ({ ...listPage, features: { ...features, bulkActionsEnabled: false } }),
-    [listPage, features],
-  );
-  const colSpan = visibleColumns.length + 1;
+  const columns = useTranslatedColumns(COLUMN_DEFS, t);
+  // Масових дій у довіднику статей немає; порядок дерева задає сервер, сортованих колонок немає.
+  const listPage = useListPageNoBulk('cash-expense-categories', columns);
+  const {
+    list,
+    colSpan,
+    visibleColumns,
+    detailPanel,
+    panelConfig,
+    showDeleted,
+    toggleShowDeleted,
+  } = listPage;
   const sorting = useSortState('name', 'asc');
 
   const {
@@ -644,81 +629,62 @@ export default function ExpenseCategoriesTab({ canManage = false }: { canManage?
           description={t('expenses.emptyDescription')}
         />
       ) : (
-        <ListTableLayout
+        <PanelListTable
           list={list}
-          bulk={NO_BULK}
-          bulkActions={[]}
+          sorting={sorting}
+          loading={isLoading}
           panel={
-            <DetailPanel
+            <SchemaDetailPanel
               open={!!selected && detailPanel.enabled}
               onClose={() => setSelectedId(null)}
               title={selected?.node.name ?? ''}
               subtitle={selected ? t(`categoryType.${selected.node.type}`) : undefined}
               tabs={selected ? panelTabs(selected) : undefined}
-              configFields={schemaToPanelConfigFields(
-                EXPENSE_CATEGORY_PANEL_SCHEMA,
-                panelConfig.config,
-              )}
-              onToggleField={panelConfig.toggleField}
-              onReorderFields={panelConfig.reorderFields}
-              onReset={panelConfig.reset}
+              schema={EXPENSE_CATEGORY_PANEL_SCHEMA}
+              panelConfig={panelConfig}
             />
           }
         >
-          <ListTableHeader
-            list={list}
-            sorting={sorting}
-            sortKeys={NO_SORT_KEYS}
-            bulk={NO_BULK}
-            selectAllLabel=""
-          />
-          <TableBody>
-            {isLoading && <TableLoadingRow colSpan={colSpan} className="py-10" />}
-            {!isLoading &&
-              !listError &&
-              sections.map(sec => (
-                <Fragment key={sec.type}>
-                  {/* Заголовок розділу — не рядок статті: без кліку й без панелі. */}
-                  <TableRow className="bg-secondary/30 hover:bg-secondary/30">
-                    <TableCell colSpan={colSpan} className="py-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Badge variant={sec.type === 'EXPENSE' ? 'warning' : 'success'}>
-                            {t(sec.titleKey)}
-                          </Badge>
-                          <span className="text-[12px] text-muted-foreground">
-                            {t('expenses.sectionRootCount', { n: sec.rootCount })}
-                          </span>
-                        </div>
-                        {canManage && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            leftIcon={<Plus className="h-3.5 w-3.5" />}
-                            onClick={() => openCreateRoot(sec.type)}
-                          >
-                            {t('expenses.addButton')}
-                          </Button>
-                        )}
+          {!listError &&
+            sections.map(sec => (
+              <Fragment key={sec.type}>
+                {/* Заголовок розділу — не рядок статті: без кліку й без панелі. */}
+                <TableRow className="bg-secondary/30 hover:bg-secondary/30">
+                  <TableCell colSpan={colSpan} className="py-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Badge variant={sec.type === 'EXPENSE' ? 'warning' : 'success'}>
+                          {t(sec.titleKey)}
+                        </Badge>
+                        <span className="text-[12px] text-muted-foreground">
+                          {t('expenses.sectionRootCount', { n: sec.rootCount })}
+                        </span>
                       </div>
+                      {canManage && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          leftIcon={<Plus className="h-3.5 w-3.5" />}
+                          onClick={() => openCreateRoot(sec.type)}
+                        >
+                          {t('expenses.addButton')}
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+                {sec.rows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={colSpan} className="py-3 text-[12px] text-muted-foreground">
+                      {q ? t('expenses.notFound') : t('expenses.sectionEmpty')}
                     </TableCell>
                   </TableRow>
-                  {sec.rows.length === 0 ? (
-                    <TableRow>
-                      <TableCell
-                        colSpan={colSpan}
-                        className="py-3 text-[12px] text-muted-foreground"
-                      >
-                        {q ? t('expenses.notFound') : t('expenses.sectionEmpty')}
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    sec.rows.map(renderRow)
-                  )}
-                </Fragment>
-              ))}
-          </TableBody>
-        </ListTableLayout>
+                ) : (
+                  sec.rows.map(renderRow)
+                )}
+              </Fragment>
+            ))}
+        </PanelListTable>
       )}
 
       <Modal

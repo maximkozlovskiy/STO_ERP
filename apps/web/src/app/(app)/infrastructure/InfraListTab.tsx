@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { useTranslation } from 'react-i18next';
 import { Pencil, X, type LucideIcon } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
-import { useListPage } from '@/hooks/useListPage';
+import { useListPageNoBulk } from '@/hooks/useListPageNoBulk';
+import { useSelectedRowId } from '@/hooks/useSelectedRowId';
 import { useSortState } from '@/hooks/useSortState';
+import { useTranslatedColumns } from '@/hooks/useTranslatedColumns';
 import { useConfirm } from '@/hooks/useConfirm';
 import { EMPTY_ITEMS } from '@/hooks/api/usePaginatedList';
 import { Badge } from '@/components/ui/badge';
@@ -14,23 +16,13 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { ListEmptyState } from '@/components/ui/empty-state';
 import { ListLoadError } from '@/components/ui/list-load-error';
 import { ListToolbar } from '@/components/ui/list-view-actions';
-import { ListTableLayout } from '@/components/ui/list-table-layout';
+import { PanelListTable } from '@/components/ui/panel-list-table';
 import { RowDeleteButton } from '@/components/ui/row-delete-button';
 import { SavedFiltersBar } from '@/components/ui/saved-filters-bar';
-import {
-  TableBody,
-  TableRow,
-  TableCell,
-  TableLoadingRow,
-  ListTableHeader,
-} from '@/components/ui/table';
-import { DetailPanel, PanelField, PanelSection } from '@/components/ui/detail-panel';
-import {
-  buildPanelFields,
-  schemaToPanelConfigFields,
-  type PanelFieldDef,
-} from '@/lib/panel-schema';
-import { activateRow } from '@/lib/row-activation';
+import { TableRow, TableCell } from '@/components/ui/table';
+import { PanelField, PanelSection } from '@/components/ui/detail-panel';
+import { SchemaDetailPanel } from '@/components/ui/schema-detail-panel';
+import { buildPanelFields, type PanelFieldDef } from '@/lib/panel-schema';
 import { useUrlCard } from '@/lib/url-card';
 import { cn } from '@/lib/utils';
 import {
@@ -85,19 +77,6 @@ interface InfraFilters extends Record<string, unknown> {
   search: string;
 }
 
-/** Сортування — порядок сервера; сортованих колонок немає. */
-const NO_SORT_KEYS: Partial<Record<string, string>> = {};
-
-/** Масових дій у довідниках немає. */
-const NO_BULK = {
-  count: 0,
-  selected: new Set<string>() as ReadonlySet<string>,
-  clear: () => undefined,
-  allSelected: false,
-  someSelected: false,
-  toggleAll: () => undefined,
-};
-
 /**
  * Вкладка довідника «Інфраструктура» за стандартом списку з боковою панеллю (TECH-DEBT №25,
  * PATTERNS «Стандарт списку з боковою панеллю»):
@@ -126,13 +105,12 @@ export function InfraListTab<T extends InfraRow>({
   const { t } = useTranslation('infrastructure');
   const { t: tc } = useTranslation('common');
 
-  const columnDefs = useMemo(
-    () => columns.map(c => ({ key: c.key, label: t(c.labelKey), defaultVisible: true })),
-    [columns, t],
-  );
+  const columnDefs = useTranslatedColumns(columns, t);
   const columnsDefaultKeysJson = useMemo(() => JSON.stringify(columns.map(c => c.key)), [columns]);
-  const listPage = useListPage<InfraFilters>(`infrastructure-${kind}`, columnDefs);
+  // Масових дій у довідниках немає; сортування — порядок сервера.
+  const listPage = useListPageNoBulk<InfraFilters>(`infrastructure-${kind}`, columnDefs);
   const {
+    list,
     showDeleted,
     changeFilter,
     visibleColumns,
@@ -143,12 +121,6 @@ export function InfraListTab<T extends InfraRow>({
     activeSavedFilterId,
     setActiveSavedFilterId,
   } = listPage;
-  // Масових дій немає — прапорців вибору теж (шапка й ширина рядка без них).
-  const list = useMemo(
-    () => ({ ...listPage, features: { ...features, bulkActionsEnabled: false } }),
-    [listPage, features],
-  );
-  const colSpan = visibleColumns.length + 1;
   const sorting = useSortState('name', 'asc');
 
   const [search, setSearch] = useState('');
@@ -159,16 +131,11 @@ export function InfraListTab<T extends InfraRow>({
   const filtered = useMemo(() => (q ? rows.filter(r => matches(r, q)) : rows), [rows, q, matches]);
 
   // ── Бокова панель: вибір за id, тож панель завжди показує свіжий рядок списку ──
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = selectedId ? (filtered.find(r => r.id === selectedId) ?? null) : null;
-  useEffect(() => {
-    if (!detailPanel.enabled) setSelectedId(null);
-  }, [detailPanel.enabled]);
-  // Рядок пішов зі списку (пошук, видалення без «видалених») — вибір забуваємо, щоб панель не
-  // відкрилась сама, коли рядок повернеться.
-  useEffect(() => {
-    if (selectedId && !loading && !filtered.some(r => r.id === selectedId)) setSelectedId(null);
-  }, [selectedId, filtered, loading]);
+  // Рядок пішов зі списку (пошук, видалення без «видалених») — вибір забуваємо.
+  const { selectedId, selected, deselect, activate } = useSelectedRowId(filtered, {
+    panelEnabled: detailPanel.enabled,
+    loading,
+  });
 
   // ── Картка (вікно редагування): `?open=<id>` в адресі; створення — локальний стан ──
   const card = useUrlCard();
@@ -320,107 +287,85 @@ export function InfraListTab<T extends InfraRow>({
         </div>
       )}
 
-      <ListTableLayout
+      <PanelListTable
         list={list}
-        bulk={NO_BULK}
-        bulkActions={[]}
+        sorting={sorting}
+        {...(rightAligned ? { rightAligned } : {})}
+        loading={loading}
+        empty={
+          !error &&
+          filtered.length === 0 && (
+            <ListEmptyState
+              icon={emptyIcon}
+              title={t(`empty.${kind}`)}
+              filtered={!!q}
+              onResetFilters={resetFilters}
+            />
+          )
+        }
         panel={
-          <DetailPanel
+          <SchemaDetailPanel
             open={!!selected && detailPanel.enabled}
-            onClose={() => setSelectedId(null)}
+            onClose={deselect}
             title={selected?.name ?? ''}
             subtitle={selected ? panelSubtitle?.(selected) : undefined}
             tabs={selected ? panelTabs(selected) : undefined}
-            configFields={schemaToPanelConfigFields(schema, panelConfig.config)}
-            onToggleField={panelConfig.toggleField}
-            onReorderFields={panelConfig.reorderFields}
-            onReset={panelConfig.reset}
+            schema={schema}
+            panelConfig={panelConfig}
           />
         }
       >
-        <ListTableHeader
-          list={list}
-          sorting={sorting}
-          sortKeys={NO_SORT_KEYS}
-          rightAligned={rightAligned}
-          bulk={NO_BULK}
-          selectAllLabel=""
-        />
-        <TableBody>
-          {loading && <TableLoadingRow colSpan={colSpan} className="py-10" />}
-          {!loading && !error && filtered.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={colSpan} className="p-0">
-                <ListEmptyState
-                  icon={emptyIcon}
-                  title={t(`empty.${kind}`)}
-                  filtered={!!q}
-                  onResetFilters={resetFilters}
-                />
+        {filtered.map(row => {
+          const isDeleted = !!row.deletedAt;
+          const isSelected = selectedId === row.id;
+          return (
+            <TableRow
+              key={row.id}
+              onClick={() => activate(row.id, () => openCard(row.id))}
+              className={cn(
+                'group',
+                isDeleted && 'opacity-60',
+                isSelected && detailPanel.enabled && 'bg-primary/5',
+              )}
+            >
+              {visibleColumns.map(col =>
+                col.key === 'name' ? (
+                  <TableCell key="name" className="text-[13px] font-medium text-foreground">
+                    {row.name}
+                    {isDeleted && (
+                      <Badge variant="secondary" className="ml-2 text-xs">
+                        {t('badge.deleted')}
+                      </Badge>
+                    )}
+                  </TableCell>
+                ) : (
+                  renderCell(row, col.key)
+                ),
+              )}
+              <TableCell className="text-right" onClick={e => e.stopPropagation()}>
+                <div className="flex items-center justify-end gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title={isDeleted ? tc('openCard') : tc('edit')}
+                    aria-label={isDeleted ? tc('openCard') : tc('edit')}
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground"
+                    onClick={() => openCard(row.id)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  {!isDeleted && (
+                    <RowDeleteButton
+                      title={t('actions.markForDeletion')}
+                      onClick={() => void remove(row)}
+                    />
+                  )}
+                </div>
               </TableCell>
             </TableRow>
-          )}
-          {!loading &&
-            filtered.map(row => {
-              const isDeleted = !!row.deletedAt;
-              const isSelected = selectedId === row.id;
-              return (
-                <TableRow
-                  key={row.id}
-                  onClick={() =>
-                    activateRow({
-                      panelEnabled: detailPanel.enabled,
-                      isSelected,
-                      select: () => setSelectedId(row.id),
-                      deselect: () => setSelectedId(null),
-                      open: () => openCard(row.id),
-                    })
-                  }
-                  className={cn(
-                    'group',
-                    isDeleted && 'opacity-60',
-                    isSelected && detailPanel.enabled && 'bg-primary/5',
-                  )}
-                >
-                  {visibleColumns.map(col =>
-                    col.key === 'name' ? (
-                      <TableCell key="name" className="text-[13px] font-medium text-foreground">
-                        {row.name}
-                        {isDeleted && (
-                          <Badge variant="secondary" className="ml-2 text-xs">
-                            {t('badge.deleted')}
-                          </Badge>
-                        )}
-                      </TableCell>
-                    ) : (
-                      renderCell(row, col.key)
-                    ),
-                  )}
-                  <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        title={isDeleted ? tc('openCard') : tc('edit')}
-                        aria-label={isDeleted ? tc('openCard') : tc('edit')}
-                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground"
-                        onClick={() => openCard(row.id)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      {!isDeleted && (
-                        <RowDeleteButton
-                          title={t('actions.markForDeletion')}
-                          onClick={() => void remove(row)}
-                        />
-                      )}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-        </TableBody>
-      </ListTableLayout>
+          );
+        })}
+      </PanelListTable>
 
       {renderEditor({
         open: creating || !!cardItem,

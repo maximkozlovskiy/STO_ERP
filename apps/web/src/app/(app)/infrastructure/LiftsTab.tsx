@@ -1,15 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Wrench } from 'lucide-react';
 import { LIFT_STATUS_DESCRIPTIONS } from '@sto/shared';
 import { apiFetch } from '@/lib/api-client';
 import { Badge, type BadgeVariant } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { DatePickerInput } from '@/components/ui/date-picker-input';
 import { Input } from '@/components/ui/input';
-import { Modal } from '@/components/ui/modal';
 import { Select } from '@/components/ui/select';
 import { TableCell } from '@/components/ui/table';
 import { fmtDate } from '@/lib/format';
@@ -20,18 +18,12 @@ import { cn, daysUntil } from '@/lib/utils';
 import {
   LIFT_STATUS_KEYS,
   LIFT_TYPE_KEYS,
-  errorText,
   isKnownKey,
   useInfraList,
   useInvalidateInfra,
 } from './infra-data';
-import {
-  InfraDeletedBanner,
-  InfraFormError,
-  InfraListTab,
-  type InfraColumn,
-  type InfraEditorProps,
-} from './InfraListTab';
+import { InfraFormModal, InfraParentSelect, useInfraSubmit } from './infra-form';
+import { InfraListTab, type InfraColumn, type InfraEditorProps } from './InfraListTab';
 
 const COLUMNS: readonly InfraColumn[] = [
   { key: 'name', labelKey: 'lifts.colName' },
@@ -201,13 +193,10 @@ function LiftModal({
   zones,
 }: InfraEditorProps<LiftRow> & { zones: ZoneRow[] }) {
   const { t } = useTranslation('infrastructure');
+  const { saving, error, submit } = useInfraSubmit({ open, item, onDone: onClose });
   const invalidate = useInvalidateInfra();
   const firstActiveZoneId = zones.find(z => !z.deletedAt)?.id ?? '';
   const [form, setForm] = useState<LiftForm>(() => formFrom(null, ''));
-  const [saving, setSaving] = useState(false);
-  // Подвійний клік / Ctrl+Enter до перемальовки — один запит (стан `saving` ще старий).
-  const inFlightRef = useRef(false);
-  const [error, setError] = useState('');
   const [createdId, setCreatedId] = useState<string | null>(null);
   const set = <K extends keyof LiftForm>(key: K, value: LiftForm[K]) =>
     setForm(f => ({ ...f, [key]: value }));
@@ -222,7 +211,6 @@ function LiftModal({
   useEffect(() => {
     if (!open) return;
     setForm(formFrom(item, firstActiveZoneId));
-    setError('');
     setCreatedId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- лише відкриття / інший рядок
   }, [open, itemId]);
@@ -233,19 +221,12 @@ function LiftModal({
   }, [open, item, form.zoneId, firstActiveZoneId]);
 
   const canSave = !readOnly && !!form.name.trim() && !!form.zoneId;
-  const save = async () => {
-    if (!canSave || inFlightRef.current) return;
+  const save = () => {
+    if (!canSave) return;
     const weight = form.maxWeightKg ? Number(form.maxWeightKg) : undefined;
-    if (weight !== undefined && (!Number.isFinite(weight) || weight <= 0)) {
-      setError(t('lifts.maxWeightPositive'));
-      return;
-    }
     const interval = form.maintenanceIntervalDays
       ? Number(form.maintenanceIntervalDays)
       : undefined;
-    inFlightRef.current = true;
-    setSaving(true);
-    setError('');
     // Паспорт поста й статус — лише в UpdateLiftDto (CreateLiftDto їх не приймає).
     const passport = {
       status: form.status,
@@ -257,7 +238,7 @@ function LiftModal({
     };
     // Пост уже створено цим вікном, а впав лише паспорт — повторне збереження його правка, не дубль.
     const editId = item?.id ?? createdId;
-    try {
+    const request = async () => {
       if (editId) {
         // UpdateLiftDto не дозволяє zoneId — зона поста незмінна після створення.
         await apiFetch<LiftRow>(`/lifts/${editId}`, {
@@ -269,165 +250,140 @@ function LiftModal({
             ...passport,
           }),
         });
-      } else {
-        const created = await apiFetch<LiftRow>('/lifts', {
-          method: 'POST',
-          body: JSON.stringify({
-            zoneId: form.zoneId,
-            name: form.name,
-            type: form.type,
-            maxWeightKg: weight,
-          }),
-        });
-        setCreatedId(created.id);
-        // Паспорт, заповнений одразу при створенні, — другим запитом (раніше POST з ним давав 400).
-        const hasPassport =
-          form.status !== 'ACTIVE' ||
-          Object.entries(passport).some(([k, v]) => k !== 'status' && v !== undefined);
-        if (hasPassport) {
-          await apiFetch<LiftRow>(`/lifts/${created.id}`, {
-            method: 'PATCH',
-            body: JSON.stringify(passport),
-          });
-        }
+        return;
       }
-      invalidate();
-      onClose();
-    } catch (e: unknown) {
+      const created = await apiFetch<LiftRow>('/lifts', {
+        method: 'POST',
+        body: JSON.stringify({
+          zoneId: form.zoneId,
+          name: form.name,
+          type: form.type,
+          maxWeightKg: weight,
+        }),
+      });
+      setCreatedId(created.id);
+      // Паспорт, заповнений одразу при створенні, — другим запитом (раніше POST з ним давав 400).
+      const hasPassport =
+        form.status !== 'ACTIVE' ||
+        Object.entries(passport).some(([k, v]) => k !== 'status' && v !== undefined);
+      if (hasPassport) {
+        await apiFetch<LiftRow>(`/lifts/${created.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(passport),
+        });
+      }
+    };
+    void submit(request, {
+      validate: () =>
+        weight !== undefined && (!Number.isFinite(weight) || weight <= 0)
+          ? t('lifts.maxWeightPositive')
+          : '',
       // Пост міг уже створитись (впав лише паспорт) — список однаково оновлюємо.
-      invalidate();
-      setError(errorText(e, t('common.saveError')));
-    } finally {
-      inFlightRef.current = false;
-      setSaving(false);
-    }
+      onFail: invalidate,
+    });
   };
 
   return (
-    <Modal
+    <InfraFormModal
+      kind="lifts"
       open={open}
       onClose={onClose}
-      title={
-        readOnly
-          ? t('lifts.modalTitleView')
-          : item
-            ? t('lifts.modalTitleEdit')
-            : t('lifts.modalTitleNew')
-      }
-      onSubmit={() => void save()}
-      footer={
-        readOnly ? undefined : (
-          <Button
-            onClick={() => void save()}
-            loading={saving}
-            disabled={!canSave}
-            className="w-full"
-          >
-            {t('common.save')}
-          </Button>
-        )
-      }
+      readOnly={readOnly}
+      isEdit={!!item}
+      saving={saving}
+      canSave={canSave}
+      onSave={save}
+      error={error}
     >
-      {readOnly && <InfraDeletedBanner className="mb-4" />}
-      <InfraFormError message={error} />
-      <fieldset disabled={readOnly} className="space-y-4">
-        <Select
-          label={t('lifts.fieldZone')}
-          required
-          // Зона поста незмінна після створення (UpdateLiftDto без zoneId).
-          disabled={readOnly || !!item || !!createdId}
-          value={form.zoneId}
-          onChange={e => set('zoneId', e.target.value)}
-          className="h-8 text-[13px] py-0.5 px-2 pr-7"
-        >
-          {zoneOptions.map(z => (
-            <option key={z.id} value={z.id}>
-              {z.name}
-            </option>
-          ))}
-        </Select>
-        <Input
-          label={t('lifts.fieldName')}
-          required
-          value={form.name}
-          onChange={e => set('name', e.target.value)}
-          placeholder={t('lifts.namePlaceholder')}
-          className="h-8 text-[13px]"
+      <InfraParentSelect
+        label={t('lifts.fieldZone')}
+        // Зона поста незмінна після створення (UpdateLiftDto без zoneId).
+        disabled={readOnly || !!item || !!createdId}
+        value={form.zoneId}
+        onChange={v => set('zoneId', v)}
+        options={zoneOptions}
+      />
+      <Input
+        label={t('lifts.fieldName')}
+        required
+        value={form.name}
+        onChange={e => set('name', e.target.value)}
+        placeholder={t('lifts.namePlaceholder')}
+        className="h-8 text-[13px]"
+      />
+      <Select
+        label={t('lifts.fieldType')}
+        required
+        value={form.type}
+        onChange={e => set('type', e.target.value as LiftRow['type'])}
+        className="h-8 text-[13px] py-0.5 px-2 pr-7"
+      >
+        {LIFT_TYPE_KEYS.map(k => (
+          <option key={k} value={k}>
+            {t(`liftType.${k}`)}
+          </option>
+        ))}
+      </Select>
+      <Select
+        label={t('lifts.fieldStatus')}
+        required
+        value={form.status}
+        onChange={e => set('status', e.target.value as LiftRow['status'])}
+        className="h-8 text-[13px] py-0.5 px-2 pr-7"
+      >
+        {LIFT_STATUS_KEYS.map(k => (
+          <option key={k} value={k}>
+            {t(`liftStatus.${k}`)}
+          </option>
+        ))}
+      </Select>
+      <Input
+        label={t('lifts.fieldMaxWeight')}
+        type="number"
+        min="0"
+        value={form.maxWeightKg}
+        onChange={e => set('maxWeightKg', e.target.value)}
+        placeholder={t('lifts.maxWeightPlaceholder')}
+        className="h-8 text-[13px]"
+      />
+      <Input
+        label={t('lifts.fieldSerialNumber')}
+        value={form.serialNumber}
+        onChange={e => set('serialNumber', e.target.value)}
+        placeholder={t('lifts.serialNumberPlaceholder')}
+        className="h-8 text-[13px]"
+      />
+      <div className="grid grid-cols-2 gap-3">
+        <DatePickerInput
+          label={t('lifts.fieldPurchaseDate')}
+          value={form.purchaseDate}
+          onChange={v => set('purchaseDate', v)}
+          disabled={readOnly}
         />
-        <Select
-          label={t('lifts.fieldType')}
-          required
-          value={form.type}
-          onChange={e => set('type', e.target.value as LiftRow['type'])}
-          className="h-8 text-[13px] py-0.5 px-2 pr-7"
-        >
-          {LIFT_TYPE_KEYS.map(k => (
-            <option key={k} value={k}>
-              {t(`liftType.${k}`)}
-            </option>
-          ))}
-        </Select>
-        <Select
-          label={t('lifts.fieldStatus')}
-          required
-          value={form.status}
-          onChange={e => set('status', e.target.value as LiftRow['status'])}
-          className="h-8 text-[13px] py-0.5 px-2 pr-7"
-        >
-          {LIFT_STATUS_KEYS.map(k => (
-            <option key={k} value={k}>
-              {t(`liftStatus.${k}`)}
-            </option>
-          ))}
-        </Select>
+        <DatePickerInput
+          label={t('lifts.fieldWarrantyUntil')}
+          value={form.warrantyUntil}
+          onChange={v => set('warrantyUntil', v)}
+          disabled={readOnly}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
         <Input
-          label={t('lifts.fieldMaxWeight')}
+          label={t('lifts.fieldMaintenanceInterval')}
           type="number"
           min="0"
-          value={form.maxWeightKg}
-          onChange={e => set('maxWeightKg', e.target.value)}
-          placeholder={t('lifts.maxWeightPlaceholder')}
+          value={form.maintenanceIntervalDays}
+          onChange={e => set('maintenanceIntervalDays', e.target.value)}
+          placeholder={t('lifts.maintenanceIntervalPlaceholder')}
           className="h-8 text-[13px]"
         />
-        <Input
-          label={t('lifts.fieldSerialNumber')}
-          value={form.serialNumber}
-          onChange={e => set('serialNumber', e.target.value)}
-          placeholder={t('lifts.serialNumberPlaceholder')}
-          className="h-8 text-[13px]"
+        <DatePickerInput
+          label={t('lifts.fieldLastMaintenance')}
+          value={form.lastMaintenanceDate}
+          onChange={v => set('lastMaintenanceDate', v)}
+          disabled={readOnly}
         />
-        <div className="grid grid-cols-2 gap-3">
-          <DatePickerInput
-            label={t('lifts.fieldPurchaseDate')}
-            value={form.purchaseDate}
-            onChange={v => set('purchaseDate', v)}
-            disabled={readOnly}
-          />
-          <DatePickerInput
-            label={t('lifts.fieldWarrantyUntil')}
-            value={form.warrantyUntil}
-            onChange={v => set('warrantyUntil', v)}
-            disabled={readOnly}
-          />
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Input
-            label={t('lifts.fieldMaintenanceInterval')}
-            type="number"
-            min="0"
-            value={form.maintenanceIntervalDays}
-            onChange={e => set('maintenanceIntervalDays', e.target.value)}
-            placeholder={t('lifts.maintenanceIntervalPlaceholder')}
-            className="h-8 text-[13px]"
-          />
-          <DatePickerInput
-            label={t('lifts.fieldLastMaintenance')}
-            value={form.lastMaintenanceDate}
-            onChange={v => set('lastMaintenanceDate', v)}
-            disabled={readOnly}
-          />
-        </div>
-      </fieldset>
-    </Modal>
+      </div>
+    </InfraFormModal>
   );
 }

@@ -1,40 +1,36 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye, Pencil, Plus, RotateCcw, Tag, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
-import { useListPage } from '@/hooks/useListPage';
+import { useListFilters } from '@/hooks/useListFilters';
+import { useListPageNoBulk } from '@/hooks/useListPageNoBulk';
+import { useSelectedRowId } from '@/hooks/useSelectedRowId';
 import { useSortState } from '@/hooks/useSortState';
+import { useTranslatedColumns } from '@/hooks/useTranslatedColumns';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useDeletableRefList } from '@/hooks/useDeletableRefList';
 import { useRemoveRestore } from '@/hooks/useRemoveRestore';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { DetailPanel, PanelField, PanelSection } from '@/components/ui/detail-panel';
+import { PanelField, PanelSection } from '@/components/ui/detail-panel';
 import { ListEmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { ListLoadError } from '@/components/ui/list-load-error';
 import { ListSearchInput } from '@/components/ui/list-search-input';
-import { ListTableLayout } from '@/components/ui/list-table-layout';
 import { ListFiltersRow } from '@/components/ui/list-toolbar';
 import { ListViewActions } from '@/components/ui/list-view-actions';
 import { Modal } from '@/components/ui/modal';
+import { PanelListTable } from '@/components/ui/panel-list-table';
 import { RowDeleteButton } from '@/components/ui/row-delete-button';
 import { SavedFiltersBar } from '@/components/ui/saved-filters-bar';
-import {
-  ListTableHeader,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableLoadingRow,
-  TableRow,
-} from '@/components/ui/table';
+import { SchemaDetailPanel } from '@/components/ui/schema-detail-panel';
+import { TableCell, TableHead, TableRow } from '@/components/ui/table';
 import { XlsxImportButton } from '@/components/ui/xlsx-import-button';
-import { buildPanelFields, schemaToPanelConfigFields } from '@/lib/panel-schema';
+import { buildPanelFields } from '@/lib/panel-schema';
 import { BRAND_PANEL_SCHEMA, type BrandRow } from '@/lib/panel-schemas/brand';
-import { activateRow } from '@/lib/row-activation';
 import { useUrlCard } from '@/lib/url-card';
 import { cn } from '@/lib/utils';
 
@@ -53,22 +49,13 @@ interface BrandFilters extends Record<string, unknown> {
   search: string;
 }
 
+const EMPTY_FILTERS: BrandFilters = { search: '' };
+
 const COLUMNS = [
   { key: 'name', labelKey: 'brands.colName' },
   { key: 'synonyms', labelKey: 'brands.colSynonyms' },
 ] as const;
 const DEFAULT_KEYS_JSON = JSON.stringify(COLUMNS.map(c => c.key));
-
-/** Сортування — порядок сервера; масових дій у довіднику немає. */
-const NO_SORT_KEYS: Partial<Record<string, string>> = {};
-const NO_SELECTION = {
-  count: 0,
-  selected: new Set<string>() as ReadonlySet<string>,
-  clear: () => undefined,
-  allSelected: false,
-  someSelected: false,
-  toggleAll: () => undefined,
-};
 
 /** Бренд — за назвою чи будь-яким синонімом (`q` уже в нижньому регістрі). */
 const brandMatches = (b: BrandRow, q: string) =>
@@ -85,21 +72,16 @@ export default function BrandsTab() {
   const { t } = useTranslation('catalog');
   const { t: tc } = useTranslation('common');
 
-  const columnDefs = useMemo(
-    () => COLUMNS.map(c => ({ key: c.key, label: t(c.labelKey), defaultVisible: true })),
-    [t],
-  );
-  const listPage = useListPage<BrandFilters>('catalog-brands', columnDefs);
-  const { showDeleted, changeFilter, visibleColumns, detailPanel, panelConfig, features } =
-    listPage;
-  const list = useMemo(
-    () => ({ ...listPage, features: { ...features, bulkActionsEnabled: false } }),
-    [listPage, features],
-  );
+  const columnDefs = useTranslatedColumns(COLUMNS, t);
+  const listPage = useListPageNoBulk<BrandFilters>('catalog-brands', columnDefs);
+  const { list, showDeleted, visibleColumns, detailPanel, panelConfig, features } = listPage;
   const sorting = useSortState('name', 'asc');
 
-  const [search, setSearch] = useState('');
-  const q = search.trim().toLowerCase();
+  const { filters, setField, applyFilter, saveFilter, resetFilters } = useListFilters(
+    listPage,
+    EMPTY_FILTERS,
+  );
+  const q = filters.search.trim().toLowerCase();
 
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -128,15 +110,11 @@ export default function BrandsTab() {
   );
 
   // ── Бокова панель: вибір за id — панель завжди показує свіжий рядок списку ──
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = selectedId ? (filtered.find(b => b.id === selectedId) ?? null) : null;
-  useEffect(() => {
-    if (!detailPanel.enabled) setSelectedId(null);
-  }, [detailPanel.enabled]);
   // Рядок пішов зі списку (пошук, видалення без «видалених») — вибір забуваємо.
-  useEffect(() => {
-    if (selectedId && !loading && !filtered.some(b => b.id === selectedId)) setSelectedId(null);
-  }, [selectedId, filtered, loading]);
+  const { selectedId, selected, deselect, activate } = useSelectedRowId(filtered, {
+    panelEnabled: detailPanel.enabled,
+    loading,
+  });
 
   // ── Картка: `?open=<id>` в адресі; створення — локальний стан ──
   const card = useUrlCard();
@@ -184,16 +162,11 @@ export default function BrandsTab() {
     restoreItem<BrandRow>(b.id, { successToast: t('brands.restored'), onRestored: noteSkipped });
 
   // ── Збережені подання (лише пошук) ──
-  const { saved: savedFilters, save: saveFilter, remove: removeFilter } = listPage.savedFilters;
-  const { activeSavedFilterId, setActiveSavedFilterId } = listPage;
-  const onSaveFilter = useCallback(
-    (name: string) => setActiveSavedFilterId(saveFilter(name, { search }).id),
-    [saveFilter, search, setActiveSavedFilterId],
-  );
+  const { saved: savedFilters, remove: removeFilter } = listPage.savedFilters;
+  const { activeSavedFilterId } = listPage;
 
   const activeCount = brands.filter(b => !b.deletedAt).length;
   const deletedCount = brands.length - activeCount;
-  const colSpan = visibleColumns.length + 1;
 
   const brandPanel = (b: BrandRow) => (
     <div className="space-y-3">
@@ -248,11 +221,8 @@ export default function BrandsTab() {
         <SavedFiltersBar<BrandFilters>
           saved={savedFilters}
           activeId={activeSavedFilterId}
-          onApply={preset => {
-            changeFilter(() => setSearch(preset.filters.search ?? ''));
-            setActiveSavedFilterId(preset.id);
-          }}
-          onSave={onSaveFilter}
+          onApply={applyFilter}
+          onSave={saveFilter}
           onRemove={removeFilter}
           hideSaveButton
         />
@@ -264,7 +234,7 @@ export default function BrandsTab() {
             <ListViewActions
               list={list}
               defaultKeysJson={DEFAULT_KEYS_JSON}
-              onSaveFilter={onSaveFilter}
+              onSaveFilter={saveFilter}
               addLabel=""
             />
             <XlsxImportButton
@@ -285,8 +255,8 @@ export default function BrandsTab() {
         }
       >
         <ListSearchInput
-          value={search}
-          onChange={listPage.filterSetter(setSearch)}
+          value={filters.search}
+          onChange={setField('search')}
           label={tc('searchPlaceholder')}
         />
       </ListFiltersRow>
@@ -303,161 +273,134 @@ export default function BrandsTab() {
         </DismissibleBanner>
       )}
 
-      <ListTableLayout
+      <PanelListTable
         list={list}
-        bulk={NO_SELECTION}
-        bulkActions={[]}
+        sorting={sorting}
+        actionsHead={
+          <TableHead className="text-right">
+            {activeCount > 0 && (
+              <span className="text-[12px] text-muted-foreground font-normal normal-case tracking-normal">
+                {t('brands.active', { count: activeCount })}
+                {deletedCount > 0 && !showDeleted && t('brands.archived', { count: deletedCount })}
+              </span>
+            )}
+          </TableHead>
+        }
+        loading={loading}
+        empty={
+          !loadError &&
+          filtered.length === 0 && (
+            <ListEmptyState
+              icon={Tag}
+              title={t('brands.emptyTitle')}
+              description={t('brands.emptyDescription')}
+              filtered={!!q}
+              onResetFilters={resetFilters}
+            />
+          )
+        }
         panel={
-          <DetailPanel
+          <SchemaDetailPanel
             open={!!selected && detailPanel.enabled}
-            onClose={() => setSelectedId(null)}
+            onClose={deselect}
             title={selected?.name ?? ''}
             tabs={
               selected
                 ? [{ key: 'info', label: tc('refList.tabInfo'), content: brandPanel(selected) }]
                 : undefined
             }
-            configFields={schemaToPanelConfigFields(BRAND_PANEL_SCHEMA, panelConfig.config)}
-            onToggleField={panelConfig.toggleField}
-            onReorderFields={panelConfig.reorderFields}
-            onReset={panelConfig.reset}
+            schema={BRAND_PANEL_SCHEMA}
+            panelConfig={panelConfig}
           />
         }
       >
-        <ListTableHeader
-          list={list}
-          sorting={sorting}
-          sortKeys={NO_SORT_KEYS}
-          bulk={NO_SELECTION}
-          selectAllLabel=""
-          actionsHead={
-            <TableHead className="text-right">
-              {activeCount > 0 && (
-                <span className="text-[12px] text-muted-foreground font-normal normal-case tracking-normal">
-                  {t('brands.active', { count: activeCount })}
-                  {deletedCount > 0 &&
-                    !showDeleted &&
-                    t('brands.archived', { count: deletedCount })}
-                </span>
+        {filtered.map(b => {
+          const isDeleted = !!b.deletedAt;
+          const isSelected = selectedId === b.id;
+          const synonyms = b.synonyms ?? [];
+          const extraCount = synonyms.length - 3;
+          const openLabel = isDeleted ? tc('openCard') : tc('edit');
+          return (
+            <TableRow
+              key={b.id}
+              onClick={() => activate(b.id, () => card.open(b.id))}
+              className={cn(
+                'group',
+                isDeleted && 'opacity-60',
+                isSelected && detailPanel.enabled && 'bg-primary/5',
               )}
-            </TableHead>
-          }
-        />
-        <TableBody>
-          {loading && <TableLoadingRow colSpan={colSpan} className="py-10" />}
-          {!loading && !loadError && filtered.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={colSpan} className="p-0">
-                <ListEmptyState
-                  icon={Tag}
-                  title={t('brands.emptyTitle')}
-                  description={t('brands.emptyDescription')}
-                  filtered={!!q}
-                  onResetFilters={() => changeFilter(() => setSearch(''))}
-                />
-              </TableCell>
-            </TableRow>
-          )}
-          {!loading &&
-            filtered.map(b => {
-              const isDeleted = !!b.deletedAt;
-              const isSelected = selectedId === b.id;
-              const synonyms = b.synonyms ?? [];
-              const extraCount = synonyms.length - 3;
-              const openLabel = isDeleted ? tc('openCard') : tc('edit');
-              return (
-                <TableRow
-                  key={b.id}
-                  onClick={() =>
-                    activateRow({
-                      panelEnabled: detailPanel.enabled,
-                      isSelected,
-                      select: () => setSelectedId(b.id),
-                      deselect: () => setSelectedId(null),
-                      open: () => card.open(b.id),
-                    })
-                  }
-                  className={cn(
-                    'group',
-                    isDeleted && 'opacity-60',
-                    isSelected && detailPanel.enabled && 'bg-primary/5',
-                  )}
-                >
-                  {visibleColumns.map(col =>
-                    col.key === 'name' ? (
-                      <TableCell key="name" className="text-[13px] font-medium text-foreground">
-                        <span>{b.name}</span>
-                        {isDeleted && (
-                          <Badge variant="secondary" className="ml-2 text-xs">
-                            {t('common.deleted')}
-                          </Badge>
-                        )}
-                      </TableCell>
-                    ) : (
-                      <TableCell key="synonyms">
-                        <div className="flex flex-wrap gap-1">
-                          {synonyms.slice(0, 3).map(s => (
-                            <Badge key={s} variant="secondary" className="text-[11px]">
-                              {s}
-                            </Badge>
-                          ))}
-                          {extraCount > 0 && (
-                            <Badge
-                              variant="secondary"
-                              className="text-[11px] text-muted-foreground"
-                            >
-                              +{extraCount}
-                            </Badge>
-                          )}
-                          {synonyms.length === 0 && (
-                            <span className="text-[12px] text-muted-foreground">—</span>
-                          )}
-                        </div>
-                      </TableCell>
-                    ),
-                  )}
-                  <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        title={openLabel}
-                        aria-label={openLabel}
-                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground"
-                        onClick={() => card.open(b.id)}
-                      >
-                        {isDeleted ? (
-                          <Eye className="h-3.5 w-3.5" />
-                        ) : (
-                          <Pencil className="h-3.5 w-3.5" />
-                        )}
-                      </Button>
-                      {isDeleted ? (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          loading={restoringIds.has(b.id)}
-                          disabled={restoringIds.has(b.id)}
-                          onClick={() => void restore(b)}
-                          className="text-success/70 hover:text-success hover:bg-success/10"
-                          title={t('common.restore')}
-                          aria-label={t('common.restore')}
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        </Button>
-                      ) : (
-                        <RowDeleteButton
-                          title={t('common.markForDeletion')}
-                          onClick={() => void remove(b)}
-                        />
+            >
+              {visibleColumns.map(col =>
+                col.key === 'name' ? (
+                  <TableCell key="name" className="text-[13px] font-medium text-foreground">
+                    <span>{b.name}</span>
+                    {isDeleted && (
+                      <Badge variant="secondary" className="ml-2 text-xs">
+                        {t('common.deleted')}
+                      </Badge>
+                    )}
+                  </TableCell>
+                ) : (
+                  <TableCell key="synonyms">
+                    <div className="flex flex-wrap gap-1">
+                      {synonyms.slice(0, 3).map(s => (
+                        <Badge key={s} variant="secondary" className="text-[11px]">
+                          {s}
+                        </Badge>
+                      ))}
+                      {extraCount > 0 && (
+                        <Badge variant="secondary" className="text-[11px] text-muted-foreground">
+                          +{extraCount}
+                        </Badge>
+                      )}
+                      {synonyms.length === 0 && (
+                        <span className="text-[12px] text-muted-foreground">—</span>
                       )}
                     </div>
                   </TableCell>
-                </TableRow>
-              );
-            })}
-        </TableBody>
-      </ListTableLayout>
+                ),
+              )}
+              <TableCell className="text-right" onClick={e => e.stopPropagation()}>
+                <div className="flex items-center justify-end gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title={openLabel}
+                    aria-label={openLabel}
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground"
+                    onClick={() => card.open(b.id)}
+                  >
+                    {isDeleted ? (
+                      <Eye className="h-3.5 w-3.5" />
+                    ) : (
+                      <Pencil className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
+                  {isDeleted ? (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      loading={restoringIds.has(b.id)}
+                      disabled={restoringIds.has(b.id)}
+                      onClick={() => void restore(b)}
+                      className="text-success/70 hover:text-success hover:bg-success/10"
+                      title={t('common.restore')}
+                      aria-label={t('common.restore')}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : (
+                    <RowDeleteButton
+                      title={t('common.markForDeletion')}
+                      onClick={() => void remove(b)}
+                    />
+                  )}
+                </div>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </PanelListTable>
 
       <BrandModal
         open={creating || !!cardBrand}

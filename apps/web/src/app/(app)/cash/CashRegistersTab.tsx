@@ -16,28 +16,23 @@ import { ListFiltersRow } from '@/components/ui/list-toolbar';
 import { ListSearchInput } from '@/components/ui/list-search-input';
 import { TableColumnsDropdown } from '@/components/ui/columns-dropdown';
 import { DetailPanelToggle } from '@/components/ui/detail-panel-toggle';
-import { DetailPanel, PanelField } from '@/components/ui/detail-panel';
-import { ListTableLayout } from '@/components/ui/list-table-layout';
+import { PanelField } from '@/components/ui/detail-panel';
+import { PanelListTable } from '@/components/ui/panel-list-table';
+import { SchemaDetailPanel } from '@/components/ui/schema-detail-panel';
 import type { RowMenuAction } from '@/components/ui/row-actions-menu';
-import { useListPage } from '@/hooks/useListPage';
+import { useListPageNoBulk } from '@/hooks/useListPageNoBulk';
+import { useSelectedRowId } from '@/hooks/useSelectedRowId';
 import { useSortState } from '@/hooks/useSortState';
-import { buildPanelFields, schemaToPanelConfigFields } from '@/lib/panel-schema';
+import { useTranslatedColumns } from '@/hooks/useTranslatedColumns';
+import { buildPanelFields } from '@/lib/panel-schema';
 import { CASH_REGISTER_PANEL_SCHEMA } from '@/lib/panel-schemas/cash-register';
-import { activateRow } from '@/lib/row-activation';
 import { useUrlCard } from '@/lib/url-card';
 import { cn } from '@/lib/utils';
 import { useConfirm } from '@/hooks/useConfirm';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { toast } from '@/lib/toast';
 import { fmtMoney } from '@/lib/format';
-import {
-  TableBody,
-  TableRow,
-  TableCell,
-  MoneyCell,
-  TableLoadingRow,
-  ListTableHeader,
-} from '@/components/ui/table';
+import { TableRow, TableCell, MoneyCell } from '@/components/ui/table';
 import {
   useCashRegisters,
   useCreateCashRegister,
@@ -76,17 +71,6 @@ const COLUMN_DEFS: ReadonlyArray<{ key: string; labelKey: string }> = [
 ];
 const COLUMNS_DEFAULT_KEYS_JSON = JSON.stringify(COLUMN_DEFS.map(c => c.key));
 const RIGHT_ALIGNED = ['balance'] as const;
-/** Порядок сервера (за назвою); сортованих колонок немає. */
-const NO_SORT_KEYS: Partial<Record<string, string>> = {};
-/** Масових дій у довіднику кас немає. */
-const NO_BULK = {
-  count: 0,
-  selected: new Set<string>() as ReadonlySet<string>,
-  clear: () => undefined,
-  allSelected: false,
-  someSelected: false,
-  toggleAll: () => undefined,
-};
 
 /** BR-CASH-035: залишок ≠ 0 (з урахуванням недостачі) — позначати на видалення не можна. */
 const hasMoney = (r: CashRegister) => Math.abs(Number(r.balance) || 0) >= 0.005;
@@ -119,17 +103,10 @@ export default function CashRegistersTab({ canManage = false }: { canManage?: bo
   const updateMut = useUpdateCashRegister();
   const deleteMut = useDeleteCashRegister();
 
-  const columns = useMemo(
-    () => COLUMN_DEFS.map(c => ({ key: c.key, label: t(c.labelKey), defaultVisible: true })),
-    [t],
-  );
-  const listPage = useListPage('cash-registers', columns);
-  const { visibleColumns, detailPanel, panelConfig, features } = listPage;
-  const list = useMemo(
-    () => ({ ...listPage, features: { ...features, bulkActionsEnabled: false } }),
-    [listPage, features],
-  );
-  const colSpan = visibleColumns.length + 1;
+  const columns = useTranslatedColumns(COLUMN_DEFS, t);
+  // Масових дій у довіднику кас немає; порядок сервера (за назвою), сортованих колонок немає.
+  const listPage = useListPageNoBulk('cash-registers', columns);
+  const { list, visibleColumns, detailPanel, panelConfig } = listPage;
   const sorting = useSortState('name', 'asc');
 
   const [search, setSearch] = useState('');
@@ -143,15 +120,11 @@ export default function CashRegistersTab({ canManage = false }: { canManage?: bo
   }, [registers, q]);
 
   // ── Бокова панель: вибір за id — панель завжди показує свіжий рядок (новий залишок) ──
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = selectedId ? (rows.find(r => r.id === selectedId) ?? null) : null;
-  useEffect(() => {
-    if (!detailPanel.enabled) setSelectedId(null);
-  }, [detailPanel.enabled]);
   // Каса пішла зі списку (пошук, позначили на видалення) — вибір забуваємо.
-  useEffect(() => {
-    if (selectedId && !isLoading && !rows.some(r => r.id === selectedId)) setSelectedId(null);
-  }, [selectedId, rows, isLoading]);
+  const { selectedId, selected, deselect, activate } = useSelectedRowId(rows, {
+    panelEnabled: detailPanel.enabled,
+    loading: isLoading,
+  });
 
   // ── Картка (вікно редагування): `?open=<id>` в адресі; створення — локальний стан ──
   const card = useUrlCard();
@@ -397,146 +370,125 @@ export default function CashRegistersTab({ canManage = false }: { canManage?: bo
 
       <ListLoadError error={listError} onRetry={() => void refetch?.()} className="shrink-0" />
 
-      <ListTableLayout
+      <PanelListTable
         list={list}
-        bulk={NO_BULK}
-        bulkActions={[]}
+        sorting={sorting}
+        rightAligned={RIGHT_ALIGNED}
+        loading={isLoading}
+        empty={
+          !listError &&
+          rows.length === 0 && (
+            <ListEmptyState
+              icon={Landmark}
+              title={q ? t('registers.notFound') : t('registers.empty')}
+              description={q ? undefined : t('registers.emptyDescription')}
+              filtered={!!q}
+              onResetFilters={() => setSearch('')}
+            />
+          )
+        }
         panel={
-          <DetailPanel
+          <SchemaDetailPanel
             open={!!selected && detailPanel.enabled}
-            onClose={() => setSelectedId(null)}
+            onClose={deselect}
             title={selected?.name ?? ''}
             subtitle={selected?.branchName}
             tabs={selected ? panelTabs(selected) : undefined}
-            configFields={schemaToPanelConfigFields(CASH_REGISTER_PANEL_SCHEMA, panelConfig.config)}
-            onToggleField={panelConfig.toggleField}
-            onReorderFields={panelConfig.reorderFields}
-            onReset={panelConfig.reset}
+            schema={CASH_REGISTER_PANEL_SCHEMA}
+            panelConfig={panelConfig}
           />
         }
       >
-        <ListTableHeader
-          list={list}
-          sorting={sorting}
-          sortKeys={NO_SORT_KEYS}
-          rightAligned={RIGHT_ALIGNED}
-          bulk={NO_BULK}
-          selectAllLabel=""
-        />
-        <TableBody>
-          {isLoading && <TableLoadingRow colSpan={colSpan} className="py-10" />}
-          {!isLoading && !listError && rows.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={colSpan} className="p-0">
-                <ListEmptyState
-                  icon={Landmark}
-                  title={q ? t('registers.notFound') : t('registers.empty')}
-                  description={q ? undefined : t('registers.emptyDescription')}
-                  filtered={!!q}
-                  onResetFilters={() => setSearch('')}
-                />
-              </TableCell>
-            </TableRow>
-          )}
-          {!isLoading &&
-            rows.map(r => {
-              const isSelected = selectedId === r.id;
-              return (
-                <TableRow
-                  key={r.id}
-                  // Стандарт списку: панель увімкнена — показати / сховати панель каси; вимкнена —
-                  // картка. Ролі без картки з вимкненою панеллю рядок не клікабельний.
-                  onClick={
-                    detailPanel.enabled || canManage
-                      ? () =>
-                          activateRow({
-                            panelEnabled: detailPanel.enabled,
-                            isSelected,
-                            select: () => setSelectedId(r.id),
-                            deselect: () => setSelectedId(null),
-                            open: canManage ? () => openCard(r.id) : undefined,
-                          })
-                      : undefined
-                  }
-                  className={cn('group', isSelected && detailPanel.enabled && 'bg-primary/5')}
-                >
-                  {visibleColumns.map(col => {
-                    switch (col.key) {
-                      case 'name':
-                        return (
-                          <TableCell key="name" className="font-medium">
-                            {r.name}
-                          </TableCell>
-                        );
-                      case 'branch':
-                        return (
-                          <TableCell key="branch" className="text-[13px] text-muted-foreground">
-                            {r.branchName}
-                          </TableCell>
-                        );
-                      case 'type':
-                        return <TableCell key="type">{typeBadges(r)}</TableCell>;
-                      case 'currency':
-                        return (
-                          <TableCell key="currency" className="text-[13px]">
-                            <span className="font-medium">{r.currencyCode}</span>
-                            {r.currencySymbol && r.currencySymbol !== r.currencyCode && (
-                              <span className="text-muted-foreground"> · {r.currencySymbol}</span>
-                            )}
-                          </TableCell>
-                        );
-                      case 'balance':
-                        return (
-                          <MoneyCell key="balance" className="font-semibold">
-                            {money(r, r.balance)}
-                          </MoneyCell>
-                        );
-                      default:
-                        return null;
-                    }
-                  })}
-                  <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                    {canManage && (
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => openCard(r.id)}
-                          title={tc('edit')}
-                          aria-label={tc('edit')}
-                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        {/* BR-CASH-035: касу з грошима позначити на видалення не можна — кнопка
+        {rows.map(r => {
+          const isSelected = selectedId === r.id;
+          return (
+            <TableRow
+              key={r.id}
+              // Стандарт списку: панель увімкнена — показати / сховати панель каси; вимкнена —
+              // картка. Ролі без картки з вимкненою панеллю рядок не клікабельний.
+              onClick={
+                detailPanel.enabled || canManage
+                  ? () => activate(r.id, canManage ? () => openCard(r.id) : undefined)
+                  : undefined
+              }
+              className={cn('group', isSelected && detailPanel.enabled && 'bg-primary/5')}
+            >
+              {visibleColumns.map(col => {
+                switch (col.key) {
+                  case 'name':
+                    return (
+                      <TableCell key="name" className="font-medium">
+                        {r.name}
+                      </TableCell>
+                    );
+                  case 'branch':
+                    return (
+                      <TableCell key="branch" className="text-[13px] text-muted-foreground">
+                        {r.branchName}
+                      </TableCell>
+                    );
+                  case 'type':
+                    return <TableCell key="type">{typeBadges(r)}</TableCell>;
+                  case 'currency':
+                    return (
+                      <TableCell key="currency" className="text-[13px]">
+                        <span className="font-medium">{r.currencyCode}</span>
+                        {r.currencySymbol && r.currencySymbol !== r.currencyCode && (
+                          <span className="text-muted-foreground"> · {r.currencySymbol}</span>
+                        )}
+                      </TableCell>
+                    );
+                  case 'balance':
+                    return (
+                      <MoneyCell key="balance" className="font-semibold">
+                        {money(r, r.balance)}
+                      </MoneyCell>
+                    );
+                  default:
+                    return null;
+                }
+              })}
+              <TableCell className="text-right" onClick={e => e.stopPropagation()}>
+                {canManage && (
+                  <div className="flex items-center justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => openCard(r.id)}
+                      title={tc('edit')}
+                      aria-label={tc('edit')}
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    {/* BR-CASH-035: касу з грошима позначити на видалення не можна — кнопка
                             недоступна з підказкою (сервер однаково відмовить 400). Обгортка тримає
                             підказку: вимкнена кнопка подій миші не отримує. */}
-                        <span
-                          title={
-                            hasMoney(r)
-                              ? t('registers.deleteBlockedBalance')
-                              : t('registers.deleteAria')
-                          }
-                        >
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            onClick={() => void remove(r)}
-                            disabled={hasMoney(r)}
-                            aria-label={t('registers.deleteAria')}
-                            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </span>
-                      </div>
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-        </TableBody>
-      </ListTableLayout>
+                    <span
+                      title={
+                        hasMoney(r)
+                          ? t('registers.deleteBlockedBalance')
+                          : t('registers.deleteAria')
+                      }
+                    >
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => void remove(r)}
+                        disabled={hasMoney(r)}
+                        aria-label={t('registers.deleteAria')}
+                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </span>
+                  </div>
+                )}
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </PanelListTable>
 
       <Modal
         open={modal}

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Wallet } from 'lucide-react';
@@ -19,27 +19,24 @@ import { paymentMethodDisplayName, usePaymentMethodOptions } from '@/hooks/api/u
 import { EMPTY_ITEMS } from '@/hooks/api/usePaginatedList';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useDebounce } from '@/hooks/useDebounce';
-import { useListPage } from '@/hooks/useListPage';
+import { useListFilters } from '@/hooks/useListFilters';
+import { useListPageNoBulk } from '@/hooks/useListPageNoBulk';
+import { useSelectedRowId } from '@/hooks/useSelectedRowId';
 import { useSortState } from '@/hooks/useSortState';
+import { useTranslatedColumns, type TranslatableColumnDef } from '@/hooks/useTranslatedColumns';
 import { ListFiltersRow, ListStatusRow } from '@/components/ui/list-toolbar';
 import { ListSearchInput } from '@/components/ui/list-search-input';
 import { DateRangeFilter } from '@/components/ui/date-range-filter';
 import { SavedFiltersBar, SaveFilterButton } from '@/components/ui/saved-filters-bar';
 import { TableColumnsDropdown } from '@/components/ui/columns-dropdown';
 import { DetailPanelToggle } from '@/components/ui/detail-panel-toggle';
-import { ListTableLayout } from '@/components/ui/list-table-layout';
+import { PanelListTable, RowActionsCell } from '@/components/ui/panel-list-table';
 import { ListEmptyState } from '@/components/ui/empty-state';
 import { ListLoadError } from '@/components/ui/list-load-error';
-import { RowActionsMenu, type RowMenuAction } from '@/components/ui/row-actions-menu';
-import {
-  TableBody,
-  TableRow,
-  TableCell,
-  MoneyCell,
-  TableLoadingRow,
-  ListTableHeader,
-} from '@/components/ui/table';
-import { DetailPanel, PanelField, PanelSection } from '@/components/ui/detail-panel';
+import type { RowMenuAction } from '@/components/ui/row-actions-menu';
+import { TableRow, TableCell, MoneyCell } from '@/components/ui/table';
+import { PanelField } from '@/components/ui/detail-panel';
+import { PanelActionsSection, SchemaDetailPanel } from '@/components/ui/schema-detail-panel';
 import { StatusPill } from '@/components/ui/status-pill';
 import { Pagination } from '@/components/ui/pagination';
 import { Button } from '@/components/ui/button';
@@ -47,9 +44,8 @@ import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import type { PaymentReversalTarget } from '@/components/ui/PaymentReversalModal';
 import { paymentSourceTypeLabel, supplierPaymentStatusLabel } from '@/i18n/enumLabel';
-import { buildPanelFields, schemaToPanelConfigFields } from '@/lib/panel-schema';
+import { buildPanelFields } from '@/lib/panel-schema';
 import { SUPPLIER_PAYMENT_PANEL_SCHEMA } from '@/lib/panel-schemas/supplier-payment';
-import { activateRow } from '@/lib/row-activation';
 import { useUrlCard } from '@/lib/url-card';
 import { cn } from '@/lib/utils';
 import { fmtBankCurrencySuffix, fmtDate, fmtMoney } from '@/lib/format';
@@ -64,7 +60,7 @@ const SUPPLIER_PAYMENT_ACTION_ROLES: readonly string[] = ['OWNER', 'ADMIN', 'ACC
 /** Фільтр статусу: «Чернетки» першими — заради них вкладка й з'явилась (BR-SUPPAY-014). */
 const STATUS_FILTERS = ['DRAFT', '', 'CONFIRMED', 'CANCELLED', 'REVERSED'] as const;
 
-const COLUMN_DEFS: Array<{ key: string; labelKey: string; defaultVisible?: boolean }> = [
+const COLUMN_DEFS: readonly TranslatableColumnDef[] = [
   { key: 'number', labelKey: 'list.columns.number', defaultVisible: true },
   { key: 'date', labelKey: 'list.columns.date', defaultVisible: true },
   { key: 'supplier', labelKey: 'list.columns.supplier', defaultVisible: true },
@@ -75,22 +71,13 @@ const COLUMN_DEFS: Array<{ key: string; labelKey: string; defaultVisible?: boole
   { key: 'status', labelKey: 'list.columns.status', defaultVisible: true },
 ];
 const COLUMNS_DEFAULT_KEYS_JSON = JSON.stringify(COLUMN_DEFS.map(c => c.key));
+const RIGHT_ALIGNED = ['amount'] as const;
 
 /** Колонка → поле сортування `GET /supplier-payments` (`sortBy`). */
 const SORT_KEYS: Partial<Record<string, string>> = {
   number: 'number',
   date: 'documentDate',
   amount: 'amount',
-};
-
-/** Масових дій немає: проводять, скасовують і сторнують по одній оплаті. */
-const NO_BULK = {
-  count: 0,
-  selected: new Set<string>() as ReadonlySet<string>,
-  clear: () => undefined,
-  allSelected: false,
-  someSelected: false,
-  toggleAll: () => undefined,
 };
 
 interface SupplierPaymentFilters extends Record<string, unknown> {
@@ -164,37 +151,29 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
   const role = useAuth().employee?.role ?? '';
   const canAct = SUPPLIER_PAYMENT_ACTION_ROLES.includes(role);
 
-  const columns = useMemo(() => COLUMN_DEFS.map(c => ({ ...c, label: t(c.labelKey) })), [t]);
-  const listPage = useListPage<SupplierPaymentFilters>('supplier-payments', columns, {
+  const columns = useTranslatedColumns(COLUMN_DEFS, t);
+  // Масових дій немає: проводять, скасовують і сторнують по одній оплаті.
+  const listPage = useListPageNoBulk<SupplierPaymentFilters>('supplier-payments', columns, {
     defaultLimit: 20,
   });
   const {
+    list,
     page,
     setPage,
     changeFilter,
-    filterSetter,
     visibleColumns,
     detailPanel,
     panelConfig,
-    savedFilters: { saved: savedFilters, save: saveFilter, remove: removeFilter },
+    savedFilters: { saved: savedFilters, remove: removeFilter },
     features,
     limit,
     activeSavedFilterId,
-    setActiveSavedFilterId,
   } = listPage;
-  // Масових дій немає — прапорців вибору теж (шапка й ширина рядка без них).
-  const list = useMemo(
-    () => ({ ...listPage, features: { ...features, bulkActionsEnabled: false } }),
-    [listPage, features],
-  );
-  const colSpan = visibleColumns.length + 1;
   const sorting = useSortState('createdAt', 'desc');
 
-  const [filters, setFilters] = useState<SupplierPaymentFilters>(DEFAULT_FILTERS);
-  const setField = useCallback(
-    <K extends keyof SupplierPaymentFilters>(key: K) =>
-      filterSetter((value: SupplierPaymentFilters[K]) => setFilters(f => ({ ...f, [key]: value }))),
-    [filterSetter],
+  const { filters, setFilters, setField, applyFilter, saveFilter } = useListFilters(
+    listPage,
+    DEFAULT_FILTERS,
   );
   const debouncedSearch = useDebounce(filters.search);
 
@@ -240,21 +219,13 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
     [methods, tPayments],
   );
 
-  // Вибір — за id: панель завжди показує свіжий рядок (після сторно — «Сторновано»).
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = selectedId ? (items.find(p => p.id === selectedId) ?? null) : null;
-  useEffect(() => {
-    if (!detailPanel.enabled) setSelectedId(null);
-  }, [detailPanel.enabled]);
-  // Рядок пішов зі сторінки (фільтр, інша сторінка) — вибір забуваємо, щоб панель не відкрилась
-  // сама, коли рядок повернеться.
-  useEffect(() => {
-    if (selectedId && !loading && !items.some(p => p.id === selectedId)) setSelectedId(null);
-  }, [selectedId, items, loading]);
-  // Оплата за посиланням — одразу в панелі (якщо панель увімкнена).
-  useEffect(() => {
-    if (openId && detailPanel.enabled && items[0]?.id === openId) setSelectedId(openId);
-  }, [openId, items, detailPanel.enabled]);
+  // Вибір — за id: панель завжди показує свіжий рядок (після сторно — «Сторновано»); рядок пішов зі
+  // сторінки — вибір забуто; оплата за посиланням — одразу в панелі (якщо панель увімкнена).
+  const { selectedId, selected, deselect, activate } = useSelectedRowId(items, {
+    panelEnabled: detailPanel.enabled,
+    loading,
+    openId,
+  });
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
@@ -411,26 +382,11 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
     [setField],
   );
 
-  const applyFilter = useCallback(
-    (preset: { id: string; filters: SupplierPaymentFilters }) => {
-      changeFilter(() => setFilters({ ...DEFAULT_FILTERS, ...preset.filters }));
-      setActiveSavedFilterId(preset.id);
-    },
-    [changeFilter, setActiveSavedFilterId],
-  );
-  const handleSaveFilter = useCallback(
-    (name: string) => {
-      const preset = saveFilter(name, filters);
-      setActiveSavedFilterId(preset.id);
-    },
-    [saveFilter, filters, setActiveSavedFilterId],
-  );
   const hasFilters = !!(filters.search || filters.dateFrom || filters.dateTo);
   const resetFilters = () =>
     changeFilter(() => setFilters(f => ({ ...DEFAULT_FILTERS, status: f.status })));
 
   const panelTabs = (p: SupplierPayment) => {
-    const actions = actionsFor(p);
     return [
       {
         key: 'info',
@@ -461,29 +417,11 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
                   hidden={f.hidden}
                 />
               ))}
-            {actions.length > 0 && (
-              <PanelSection title={t('list.panel.sectionActions')}>
-                <div className="flex flex-col gap-2">
-                  {actions.map(a => (
-                    <div key={a.key} className="flex flex-col gap-1">
-                      <Button
-                        variant={a.destructive ? 'destructive' : 'outline'}
-                        size="sm"
-                        className="w-full"
-                        disabled={!!a.disabledReason}
-                        loading={busyId === p.id && (a.key === 'confirm' || a.key === 'cancel')}
-                        onClick={a.onSelect}
-                      >
-                        {a.label}
-                      </Button>
-                      {a.disabledReason && (
-                        <p className="text-[12px] text-muted-foreground">{a.disabledReason}</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </PanelSection>
-            )}
+            <PanelActionsSection
+              title={t('list.panel.sectionActions')}
+              actions={actionsFor(p)}
+              isBusy={a => busyId === p.id && (a.key === 'confirm' || a.key === 'cancel')}
+            />
           </div>
         ),
       },
@@ -500,7 +438,7 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
           saved={savedFilters}
           activeId={activeSavedFilterId}
           onApply={applyFilter}
-          onSave={handleSaveFilter}
+          onSave={saveFilter}
           onRemove={removeFilter}
           hideSaveButton
         />
@@ -544,7 +482,7 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
           <ListFiltersRow
             actions={
               <>
-                {features.savedFiltersEnabled && <SaveFilterButton onSave={handleSaveFilter} />}
+                {features.savedFiltersEnabled && <SaveFilterButton onSave={saveFilter} />}
                 <TableColumnsDropdown
                   table={listPage.tableColumns}
                   defaultKeysJson={COLUMNS_DEFAULT_KEYS_JSON}
@@ -581,146 +519,112 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
       )}
       <ListLoadError error={error} onRetry={() => void refetch()} />
 
-      <ListTableLayout
+      <PanelListTable
         list={list}
-        bulk={NO_BULK}
-        bulkActions={[]}
+        sorting={sorting}
+        sortKeys={SORT_KEYS}
+        rightAligned={RIGHT_ALIGNED}
+        loading={loading}
+        empty={
+          !error &&
+          items.length === 0 && (
+            <ListEmptyState
+              icon={Wallet}
+              title={openId ? t('list.deepLink.notFound') : emptyTitle}
+              filtered={!openId && hasFilters}
+              onResetFilters={resetFilters}
+            />
+          )
+        }
         panel={
-          <DetailPanel
+          <SchemaDetailPanel
             open={!!selected && detailPanel.enabled}
-            onClose={() => setSelectedId(null)}
+            onClose={deselect}
             title={selected ? t('list.panel.title', { number: selected.number }) : ''}
             subtitle={selected?.supplierName ?? undefined}
             tabs={selected ? panelTabs(selected) : undefined}
-            configFields={schemaToPanelConfigFields(
-              SUPPLIER_PAYMENT_PANEL_SCHEMA,
-              panelConfig.config,
-            )}
-            onToggleField={panelConfig.toggleField}
-            onReorderFields={panelConfig.reorderFields}
-            onReset={panelConfig.reset}
+            schema={SUPPLIER_PAYMENT_PANEL_SCHEMA}
+            panelConfig={panelConfig}
           />
         }
       >
-        <ListTableHeader
-          list={list}
-          sorting={sorting}
-          sortKeys={SORT_KEYS}
-          rightAligned={['amount']}
-          bulk={NO_BULK}
-          selectAllLabel=""
-        />
-        <TableBody>
-          {loading && <TableLoadingRow colSpan={colSpan} className="py-10" />}
-          {!loading && !error && items.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={colSpan} className="p-0">
-                <ListEmptyState
-                  icon={Wallet}
-                  title={openId ? t('list.deepLink.notFound') : emptyTitle}
-                  filtered={!openId && hasFilters}
-                  onResetFilters={resetFilters}
-                />
-              </TableCell>
+        {items.map(p => {
+          const isSelected = selectedId === p.id;
+          const inactive = p.status === 'REVERSED' || p.status === 'CANCELLED';
+          return (
+            <TableRow
+              key={p.id}
+              // Стандарт списку: панель увімкнена — клік показує/ховає панель. Окремої картки
+              // оплати немає, тож з вимкненою панеллю рядок не клікабельний.
+              onClick={detailPanel.enabled ? () => activate(p.id) : undefined}
+              className={cn(
+                'group transition-colors',
+                detailPanel.enabled && 'cursor-pointer',
+                inactive && 'text-muted-foreground',
+                isSelected && detailPanel.enabled && 'bg-primary/5',
+              )}
+            >
+              {visibleColumns.map(col => {
+                switch (col.key) {
+                  case 'number':
+                    return (
+                      <TableCell key="number" className="text-[13px] font-medium whitespace-nowrap">
+                        {p.number}
+                      </TableCell>
+                    );
+                  case 'date':
+                    return (
+                      <TableCell key="date" className="text-[13px] whitespace-nowrap tabular-nums">
+                        {p.documentDate ? fmtDate(p.documentDate) : '—'}
+                      </TableCell>
+                    );
+                  case 'supplier':
+                    return (
+                      <TableCell key="supplier" className="text-[13px]">
+                        {p.supplierName ?? '—'}
+                      </TableCell>
+                    );
+                  case 'source':
+                    return (
+                      <TableCell key="source" className="text-[13px]">
+                        {sourceText(p)}
+                      </TableCell>
+                    );
+                  case 'method':
+                    return (
+                      <TableCell key="method" className="text-[13px]">
+                        {methodName(p.method)}
+                      </TableCell>
+                    );
+                  case 'order':
+                    return (
+                      <TableCell key="order" className="text-[13px] whitespace-nowrap">
+                        {orderRef(p)}
+                      </TableCell>
+                    );
+                  case 'amount':
+                    return (
+                      <MoneyCell
+                        key="amount"
+                        className={cn(
+                          'font-semibold text-[13px]',
+                          p.status === 'REVERSED' && 'line-through',
+                        )}
+                      >
+                        {amountText(p)}
+                      </MoneyCell>
+                    );
+                  case 'status':
+                    return <TableCell key="status">{statusBadge(p)}</TableCell>;
+                  default:
+                    return null;
+                }
+              })}
+              <RowActionsCell actions={actionsFor(p)} />
             </TableRow>
-          )}
-          {!loading &&
-            items.map(p => {
-              const isSelected = selectedId === p.id;
-              const inactive = p.status === 'REVERSED' || p.status === 'CANCELLED';
-              return (
-                <TableRow
-                  key={p.id}
-                  // Стандарт списку: панель увімкнена — клік показує/ховає панель. Окремої картки
-                  // оплати немає, тож з вимкненою панеллю рядок не клікабельний.
-                  onClick={
-                    detailPanel.enabled
-                      ? () =>
-                          activateRow({
-                            panelEnabled: true,
-                            isSelected,
-                            select: () => setSelectedId(p.id),
-                            deselect: () => setSelectedId(null),
-                          })
-                      : undefined
-                  }
-                  className={cn(
-                    'group transition-colors',
-                    detailPanel.enabled && 'cursor-pointer',
-                    inactive && 'text-muted-foreground',
-                    isSelected && detailPanel.enabled && 'bg-primary/5',
-                  )}
-                >
-                  {visibleColumns.map(col => {
-                    switch (col.key) {
-                      case 'number':
-                        return (
-                          <TableCell
-                            key="number"
-                            className="text-[13px] font-medium whitespace-nowrap"
-                          >
-                            {p.number}
-                          </TableCell>
-                        );
-                      case 'date':
-                        return (
-                          <TableCell
-                            key="date"
-                            className="text-[13px] whitespace-nowrap tabular-nums"
-                          >
-                            {p.documentDate ? fmtDate(p.documentDate) : '—'}
-                          </TableCell>
-                        );
-                      case 'supplier':
-                        return (
-                          <TableCell key="supplier" className="text-[13px]">
-                            {p.supplierName ?? '—'}
-                          </TableCell>
-                        );
-                      case 'source':
-                        return (
-                          <TableCell key="source" className="text-[13px]">
-                            {sourceText(p)}
-                          </TableCell>
-                        );
-                      case 'method':
-                        return (
-                          <TableCell key="method" className="text-[13px]">
-                            {methodName(p.method)}
-                          </TableCell>
-                        );
-                      case 'order':
-                        return (
-                          <TableCell key="order" className="text-[13px] whitespace-nowrap">
-                            {orderRef(p)}
-                          </TableCell>
-                        );
-                      case 'amount':
-                        return (
-                          <MoneyCell
-                            key="amount"
-                            className={cn(
-                              'font-semibold text-[13px]',
-                              p.status === 'REVERSED' && 'line-through',
-                            )}
-                          >
-                            {amountText(p)}
-                          </MoneyCell>
-                        );
-                      case 'status':
-                        return <TableCell key="status">{statusBadge(p)}</TableCell>;
-                      default:
-                        return null;
-                    }
-                  })}
-                  <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                    <RowActionsMenu actions={actionsFor(p)} />
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-        </TableBody>
-      </ListTableLayout>
+          );
+        })}
+      </PanelListTable>
 
       {!openId && <Pagination page={page} totalPages={totalPages} onChange={setPage} />}
       <ConfirmDialog {...dialogProps} />

@@ -11,8 +11,11 @@ import { toast } from '@/lib/toast';
 import { pricingRulesKeys, usePricingRules } from '@/hooks/api/usePricingRules';
 import { useQueryClient } from '@tanstack/react-query';
 import { useDebounce } from '@/hooks/useDebounce';
-import { useListPage } from '@/hooks/useListPage';
+import { useListFilters } from '@/hooks/useListFilters';
+import { useListPageNoBulk } from '@/hooks/useListPageNoBulk';
+import { useSelectedRowId } from '@/hooks/useSelectedRowId';
 import { useSortState } from '@/hooks/useSortState';
+import { useTranslatedColumns, type TranslatableColumnDef } from '@/hooks/useTranslatedColumns';
 import { useConfirm } from '@/hooks/useConfirm';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -25,19 +28,13 @@ import { StatusPill } from '@/components/ui/status-pill';
 import { SavedFiltersBar, SaveFilterButton } from '@/components/ui/saved-filters-bar';
 import { TableColumnsDropdown } from '@/components/ui/columns-dropdown';
 import { DetailPanelToggle } from '@/components/ui/detail-panel-toggle';
-import { ListTableLayout } from '@/components/ui/list-table-layout';
-import { DetailPanel, PanelField, PanelSection } from '@/components/ui/detail-panel';
-import {
-  TableBody,
-  TableRow,
-  TableCell,
-  TableLoadingRow,
-  ListTableHeader,
-} from '@/components/ui/table';
+import { PanelListTable } from '@/components/ui/panel-list-table';
+import { PanelField, PanelSection } from '@/components/ui/detail-panel';
+import { SchemaDetailPanel } from '@/components/ui/schema-detail-panel';
+import { TableRow, TableCell } from '@/components/ui/table';
 import { CatalogHelp } from '@/components/ui/help-popover';
-import { buildPanelFields, schemaToPanelConfigFields } from '@/lib/panel-schema';
+import { buildPanelFields } from '@/lib/panel-schema';
 import { PRICING_RULE_PANEL_SCHEMA } from '@/lib/panel-schemas/pricing-rule';
-import { activateRow } from '@/lib/row-activation';
 import { useUrlCard } from '@/lib/url-card';
 import { fmtMoney, fmtDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -67,7 +64,7 @@ const RuleFormModal = dynamic(() => import('./RuleFormModal'), { ssr: false });
  */
 const RULE_MANAGER_ROLES = ['OWNER', 'ADMIN'];
 
-const COLUMN_DEFS: Array<{ key: string; labelKey: string; defaultVisible?: boolean }> = [
+const COLUMN_DEFS: readonly TranslatableColumnDef[] = [
   { key: 'date', labelKey: 'table.date', defaultVisible: true },
   { key: 'name', labelKey: 'table.name', defaultVisible: true },
   { key: 'type', labelKey: 'table.type', defaultVisible: true },
@@ -80,19 +77,6 @@ const COLUMN_DEFS: Array<{ key: string; labelKey: string; defaultVisible?: boole
 ];
 const COLUMNS_DEFAULT_KEYS_JSON = JSON.stringify(COLUMN_DEFS.map(c => c.key));
 const RIGHT_ALIGNED = ['value', 'priority'] as const;
-
-/** Порядок — серверний (новіші першими); сортованих колонок немає. */
-const NO_SORT_KEYS: Partial<Record<string, string>> = {};
-
-/** Масових дій немає: правила змінюються по одному. */
-const NO_BULK = {
-  count: 0,
-  selected: new Set<string>() as ReadonlySet<string>,
-  clear: () => undefined,
-  allSelected: false,
-  someSelected: false,
-  toggleAll: () => undefined,
-};
 
 type StatusFilter = '' | 'active' | 'inactive';
 const STATUS_FILTERS: readonly StatusFilter[] = ['', 'active', 'inactive'];
@@ -185,32 +169,23 @@ function PricingRulesInner() {
     [qc],
   );
 
-  const columns = useMemo(() => COLUMN_DEFS.map(c => ({ ...c, label: t(c.labelKey) })), [t]);
-  const listPage = useListPage<PricingRuleFilters>('pricing-rules', columns);
+  const columns = useTranslatedColumns(COLUMN_DEFS, t);
+  // Масових дій немає: правила змінюються по одному. Порядок — серверний (новіші першими).
+  const listPage = useListPageNoBulk<PricingRuleFilters>('pricing-rules', columns);
   const {
-    changeFilter,
-    filterSetter,
+    list,
     visibleColumns,
     detailPanel,
     panelConfig,
-    savedFilters: { saved: savedFilters, save: saveFilter, remove: removeFilter },
+    savedFilters: { saved: savedFilters, remove: removeFilter },
     features,
     activeSavedFilterId,
-    setActiveSavedFilterId,
   } = listPage;
-  // Масових дій немає — прапорців вибору теж (шапка й ширина рядка без них).
-  const list = useMemo(
-    () => ({ ...listPage, features: { ...features, bulkActionsEnabled: false } }),
-    [listPage, features],
-  );
-  const colSpan = visibleColumns.length + 1;
   const sorting = useSortState('createdAt', 'desc');
 
-  const [filters, setFilters] = useState<PricingRuleFilters>(EMPTY_FILTERS);
-  const setField = useCallback(
-    <K extends keyof PricingRuleFilters>(key: K) =>
-      filterSetter((value: PricingRuleFilters[K]) => setFilters(f => ({ ...f, [key]: value }))),
-    [filterSetter],
+  const { filters, setField, applyFilter, saveFilter, resetFilters } = useListFilters(
+    listPage,
+    EMPTY_FILTERS,
   );
   const debouncedSearch = useDebounce(filters.search);
 
@@ -252,17 +227,12 @@ function PricingRulesInner() {
 
   // ─── Вибір рядка (бокова панель) ────────────────────────────────────────────
   // Вибір — за id: панель завжди показує свіжий рядок списку (після редагування — нові дані).
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = selectedId ? (filteredRules.find(r => r.id === selectedId) ?? null) : null;
-  useEffect(() => {
-    if (!detailPanel.enabled) setSelectedId(null);
-  }, [detailPanel.enabled]);
   // Рядок пішов зі списку (фільтр, видалення) — вибір забуваємо, щоб панель не відкрилась сама,
   // коли рядок повернеться.
-  useEffect(() => {
-    if (selectedId && !loading && !filteredRules.some(r => r.id === selectedId))
-      setSelectedId(null);
-  }, [selectedId, filteredRules, loading]);
+  const { selectedId, setSelectedId, selected, deselect, activate } = useSelectedRowId(
+    filteredRules,
+    { panelEnabled: detailPanel.enabled, loading },
+  );
 
   // `?open=<id>` — посилання на правило: панель увімкнена → правило в панелі; вимкнена → форма
   // редагування (керівникам). Параметр знімається після першого застосування, щоб вибір іншого
@@ -278,7 +248,17 @@ function PricingRulesInner() {
     else if (detailPanel.enabled) setSelectedId(rule.id);
     else if (canManage) setEditRule(rule);
     closeCard();
-  }, [openId, loading, loadError, rules, detailPanel.enabled, canManage, closeCard, t]);
+  }, [
+    openId,
+    loading,
+    loadError,
+    rules,
+    detailPanel.enabled,
+    canManage,
+    closeCard,
+    t,
+    setSelectedId,
+  ]);
 
   useEffect(() => {
     let cancelled = false;
@@ -375,27 +355,12 @@ function PricingRulesInner() {
     [editRule],
   );
 
-  // ─── Збережені подання й фільтри ────────────────────────────────────────────
-  const applyFilter = useCallback(
-    (preset: { id: string; filters: PricingRuleFilters }) => {
-      changeFilter(() => setFilters({ ...EMPTY_FILTERS, ...preset.filters }));
-      setActiveSavedFilterId(preset.id);
-    },
-    [changeFilter, setActiveSavedFilterId],
-  );
-  const handleSaveFilter = useCallback(
-    (name: string) => {
-      const preset = saveFilter(name, filters);
-      setActiveSavedFilterId(preset.id);
-    },
-    [saveFilter, filters, setActiveSavedFilterId],
-  );
+  // ─── Фільтри ────────────────────────────────────────────────────────────────
   const handleSelectStatus = useCallback(
     (v: string) => setField('status')(v as StatusFilter),
     [setField],
   );
   const hasFilters = !!filters.search || !!filters.status;
-  const resetFilters = () => changeFilter(() => setFilters(EMPTY_FILTERS));
 
   // ─── Панель ─────────────────────────────────────────────────────────────────
   const panelTabs = (rule: PricingRule) => [
@@ -583,7 +548,7 @@ function PricingRulesInner() {
           saved={savedFilters}
           activeId={activeSavedFilterId}
           onApply={applyFilter}
-          onSave={handleSaveFilter}
+          onSave={saveFilter}
           onRemove={removeFilter}
           hideSaveButton
         />
@@ -604,7 +569,7 @@ function PricingRulesInner() {
       <ListFiltersRow
         actions={
           <>
-            {features.savedFiltersEnabled && <SaveFilterButton onSave={handleSaveFilter} />}
+            {features.savedFiltersEnabled && <SaveFilterButton onSave={saveFilter} />}
             <TableColumnsDropdown
               table={listPage.tableColumns}
               defaultKeysJson={COLUMNS_DEFAULT_KEYS_JSON}
@@ -650,120 +615,100 @@ function PricingRulesInner() {
         </div>
       )}
 
-      <ListTableLayout
+      <PanelListTable
         list={list}
-        bulk={NO_BULK}
-        bulkActions={[]}
+        sorting={sorting}
+        rightAligned={RIGHT_ALIGNED}
+        loading={loading}
+        loadingClassName="py-12"
+        empty={
+          !loadError &&
+          filteredRules.length === 0 && (
+            <ListEmptyState
+              icon={Tag}
+              title={t('empty.title')}
+              description={t('empty.description')}
+              filtered={hasFilters}
+              onResetFilters={resetFilters}
+            />
+          )
+        }
         panel={
-          <DetailPanel
+          <SchemaDetailPanel
             open={!!selected && detailPanel.enabled}
-            onClose={() => setSelectedId(null)}
+            onClose={deselect}
             title={selected?.name ?? ''}
             tabs={selected ? panelTabs(selected) : undefined}
-            configFields={schemaToPanelConfigFields(PRICING_RULE_PANEL_SCHEMA, panelConfig.config)}
-            onToggleField={panelConfig.toggleField}
-            onReorderFields={panelConfig.reorderFields}
-            onReset={panelConfig.reset}
+            schema={PRICING_RULE_PANEL_SCHEMA}
+            panelConfig={panelConfig}
           />
         }
       >
-        <ListTableHeader
-          list={list}
-          sorting={sorting}
-          sortKeys={NO_SORT_KEYS}
-          rightAligned={RIGHT_ALIGNED}
-          bulk={NO_BULK}
-          selectAllLabel=""
-        />
-        <TableBody>
-          {loading && <TableLoadingRow colSpan={colSpan} />}
-          {!loading && !loadError && filteredRules.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={colSpan} className="p-0">
-                <ListEmptyState
-                  icon={Tag}
-                  title={t('empty.title')}
-                  description={t('empty.description')}
-                  filtered={hasFilters}
-                  onResetFilters={resetFilters}
-                />
+        {filteredRules.map(rule => {
+          const isSelected = selectedId === rule.id;
+          // Стандарт списку: панель увімкнена — клік показує/ховає панель; вимкнена — форма
+          // правила (лише керівникам; комірнику з вимкненою панеллю рядок не клікабельний).
+          const clickable = detailPanel.enabled || canManage;
+          return (
+            <TableRow
+              key={rule.id}
+              onClick={
+                clickable
+                  ? () => activate(rule.id, canManage ? () => setEditRule(rule) : undefined)
+                  : undefined
+              }
+              className={cn(
+                'group transition-colors',
+                clickable && 'cursor-pointer',
+                !rule.isActive && 'opacity-60',
+                isSelected && detailPanel.enabled && 'bg-primary/5',
+              )}
+            >
+              {visibleColumns.map(col => renderCell(col.key, rule))}
+              <TableCell className="text-right" onClick={e => e.stopPropagation()}>
+                {canManage && (
+                  <div className="flex items-center justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => void applyRule(rule)}
+                      disabled={applyingId === rule.id}
+                      title={t('rowActions.apply')}
+                      aria-label={`${t('rowActions.apply')}: ${rule.name}`}
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      <RefreshCw
+                        className={cn('h-3.5 w-3.5', applyingId === rule.id && 'animate-spin')}
+                      />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => setEditRule(rule)}
+                      title={t('rowActions.edit')}
+                      aria-label={`${t('rowActions.edit')}: ${rule.name}`}
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => void deleteRule(rule.id)}
+                      disabled={deletingId === rule.id}
+                      title={t('rowActions.delete')}
+                      aria-label={`${t('rowActions.delete')}: ${rule.name}`}
+                      className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                )}
               </TableCell>
             </TableRow>
-          )}
-          {!loading &&
-            filteredRules.map(rule => {
-              const isSelected = selectedId === rule.id;
-              // Стандарт списку: панель увімкнена — клік показує/ховає панель; вимкнена — форма
-              // правила (лише керівникам; комірнику з вимкненою панеллю рядок не клікабельний).
-              const clickable = detailPanel.enabled || canManage;
-              return (
-                <TableRow
-                  key={rule.id}
-                  onClick={
-                    clickable
-                      ? () =>
-                          activateRow({
-                            panelEnabled: detailPanel.enabled,
-                            isSelected,
-                            select: () => setSelectedId(rule.id),
-                            deselect: () => setSelectedId(null),
-                            open: canManage ? () => setEditRule(rule) : undefined,
-                          })
-                      : undefined
-                  }
-                  className={cn(
-                    'group transition-colors',
-                    clickable && 'cursor-pointer',
-                    !rule.isActive && 'opacity-60',
-                    isSelected && detailPanel.enabled && 'bg-primary/5',
-                  )}
-                >
-                  {visibleColumns.map(col => renderCell(col.key, rule))}
-                  <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                    {canManage && (
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => void applyRule(rule)}
-                          disabled={applyingId === rule.id}
-                          title={t('rowActions.apply')}
-                          aria-label={`${t('rowActions.apply')}: ${rule.name}`}
-                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                        >
-                          <RefreshCw
-                            className={cn('h-3.5 w-3.5', applyingId === rule.id && 'animate-spin')}
-                          />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => setEditRule(rule)}
-                          title={t('rowActions.edit')}
-                          aria-label={`${t('rowActions.edit')}: ${rule.name}`}
-                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          onClick={() => void deleteRule(rule.id)}
-                          disabled={deletingId === rule.id}
-                          title={t('rowActions.delete')}
-                          aria-label={`${t('rowActions.delete')}: ${rule.name}`}
-                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-        </TableBody>
-      </ListTableLayout>
+          );
+        })}
+      </PanelListTable>
 
       <PriceListImportModal
         open={importOpen}

@@ -1,12 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Warehouse as WarehouseIcon } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Modal } from '@/components/ui/modal';
 import { Select } from '@/components/ui/select';
 import { TableCell } from '@/components/ui/table';
 import type { BranchRow } from '@/lib/panel-schemas/branch';
@@ -20,12 +19,12 @@ import {
   useInvalidateInfra,
 } from './infra-data';
 import {
-  InfraDeletedBanner,
-  InfraFormError,
-  InfraListTab,
-  type InfraColumn,
-  type InfraEditorProps,
-} from './InfraListTab';
+  InfraFormModal,
+  InfraParentSelect,
+  useInfraBranchField,
+  useInfraSubmit,
+} from './infra-form';
+import { InfraListTab, type InfraColumn, type InfraEditorProps } from './InfraListTab';
 
 const COLUMNS: readonly InfraColumn[] = [
   { key: 'name', labelKey: 'warehouses.colName' },
@@ -179,143 +178,92 @@ function WarehouseModal({
   warehouses,
 }: InfraEditorProps<WarehouseRow> & { branches: BranchRow[]; warehouses: WarehouseRow[] }) {
   const { t } = useTranslation('infrastructure');
-  const invalidate = useInvalidateInfra();
-  const [branchId, setBranchId] = useState('');
+  const { branchId, setBranchId, branchOptions } = useInfraBranchField(open, item, branches);
+  const { saving, error, submit } = useInfraSubmit({ open, item, onDone: onClose });
   const [name, setName] = useState('');
   const [type, setType] = useState<WarehouseRow['type']>('MAIN');
   const [isMain, setIsMain] = useState(false);
-  const [saving, setSaving] = useState(false);
-  // Подвійний клік / Ctrl+Enter до перемальовки — один запит (стан `saving` ще старий).
-  const inFlightRef = useRef(false);
-  const [error, setError] = useState('');
-
-  // Новий склад — лише в активній філії; у відкритому — його філія, навіть позначена на видалення.
-  const branchOptions = useMemo(
-    () => branches.filter(b => !b.deletedAt || b.id === item?.branchId),
-    [branches, item?.branchId],
-  );
-  const firstActiveBranchId = branches.find(b => !b.deletedAt)?.id ?? '';
 
   const itemId = item?.id ?? null;
   useEffect(() => {
     if (!open) return;
-    setBranchId(item?.branchId ?? firstActiveBranchId);
     setName(item?.name ?? '');
     setType(item?.type ?? 'MAIN');
     setIsMain(item?.isMain ?? false);
-    setError('');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- лише відкриття / інший рядок
   }, [open, itemId]);
-  // Філії довантажились уже після відкриття нового складу — підставити першу.
-  useEffect(() => {
-    if (open && !item && !branchId && firstActiveBranchId) setBranchId(firstActiveBranchId);
-  }, [open, item, branchId, firstActiveBranchId]);
 
   const currentMain = warehouses.find(w => w.isMain && !w.deletedAt);
   const anotherMainExists = !!currentMain && currentMain.id !== item?.id;
 
   const canSave = !readOnly && !!name.trim() && !!branchId;
-  const save = async () => {
-    if (!canSave || inFlightRef.current) return;
-    inFlightRef.current = true;
-    setSaving(true);
-    setError('');
-    try {
-      // UpdateWarehouseDto не дозволяє branchId — філія складу незмінна після створення.
-      const body = item ? { name, type, isMain } : { branchId, name, type, isMain };
-      await apiFetch<WarehouseRow>(item ? `/warehouses/${item.id}` : '/warehouses', {
+  const save = () => {
+    if (!canSave) return;
+    // UpdateWarehouseDto не дозволяє branchId — філія складу незмінна після створення.
+    const body = item ? { name, type, isMain } : { branchId, name, type, isMain };
+    void submit(() =>
+      apiFetch<WarehouseRow>(item ? `/warehouses/${item.id}` : '/warehouses', {
         method: item ? 'PATCH' : 'POST',
         body: JSON.stringify(body),
-      });
-      invalidate();
-      onClose();
-    } catch (e: unknown) {
-      setError(errorText(e, t('common.saveError')));
-    } finally {
-      inFlightRef.current = false;
-      setSaving(false);
-    }
+      }),
+    );
   };
 
   return (
-    <Modal
+    <InfraFormModal
+      kind="warehouses"
       open={open}
       onClose={onClose}
-      title={
-        readOnly
-          ? t('warehouses.modalTitleView')
-          : item
-            ? t('warehouses.modalTitleEdit')
-            : t('warehouses.modalTitleNew')
-      }
-      onSubmit={() => void save()}
-      footer={
-        readOnly ? undefined : (
-          <Button
-            onClick={() => void save()}
-            loading={saving}
-            disabled={!canSave}
-            className="w-full"
-          >
-            {t('common.save')}
-          </Button>
-        )
-      }
+      readOnly={readOnly}
+      isEdit={!!item}
+      saving={saving}
+      canSave={canSave}
+      onSave={save}
+      error={error}
     >
-      {readOnly && <InfraDeletedBanner className="mb-4" />}
-      <InfraFormError message={error} />
-      <fieldset disabled={readOnly} className="space-y-4">
-        <Select
-          label={t('warehouses.fieldBranch')}
-          required
-          // Філія складу незмінна після створення (UpdateWarehouseDto без branchId).
-          disabled={readOnly || !!item}
-          value={branchId}
-          onChange={e => setBranchId(e.target.value)}
-          className="h-8 text-[13px] py-0.5 px-2 pr-7"
-        >
-          {branchOptions.map(b => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </Select>
-        <Input
-          label={t('warehouses.fieldName')}
-          required
-          value={name}
-          onChange={e => setName(e.target.value)}
-          placeholder={t('warehouses.namePlaceholder')}
-          className="h-8 text-[13px]"
+      <InfraParentSelect
+        label={t('warehouses.fieldBranch')}
+        // Філія складу незмінна після створення (UpdateWarehouseDto без branchId).
+        disabled={readOnly || !!item}
+        value={branchId}
+        onChange={setBranchId}
+        options={branchOptions}
+      />
+      <Input
+        label={t('warehouses.fieldName')}
+        required
+        value={name}
+        onChange={e => setName(e.target.value)}
+        placeholder={t('warehouses.namePlaceholder')}
+        className="h-8 text-[13px]"
+      />
+      <Select
+        label={t('warehouses.fieldType')}
+        required
+        value={type}
+        onChange={e => setType(e.target.value as WarehouseRow['type'])}
+        className="h-8 text-[13px] py-0.5 px-2 pr-7"
+      >
+        {WAREHOUSE_TYPE_KEYS.map(k => (
+          <option key={k} value={k}>
+            {t(`warehouseType.${k}`)}
+          </option>
+        ))}
+      </Select>
+      <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={isMain}
+          onChange={e => setIsMain(e.target.checked)}
+          className="w-4 h-4 accent-primary"
         />
-        <Select
-          label={t('warehouses.fieldType')}
-          required
-          value={type}
-          onChange={e => setType(e.target.value as WarehouseRow['type'])}
-          className="h-8 text-[13px] py-0.5 px-2 pr-7"
-        >
-          {WAREHOUSE_TYPE_KEYS.map(k => (
-            <option key={k} value={k}>
-              {t(`warehouseType.${k}`)}
-            </option>
-          ))}
-        </Select>
-        <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={isMain}
-            onChange={e => setIsMain(e.target.checked)}
-            className="w-4 h-4 accent-primary"
-          />
-          <span className="text-foreground">{t('warehouses.checkboxMain')}</span>
-        </label>
-        {!readOnly && isMain && anotherMainExists && (
-          <p className="text-xs text-warning-text bg-warning-subtle border border-warning-border rounded-lg px-3 py-2">
-            {t('warehouses.mainWillBeUnset', { name: currentMain.name })}
-          </p>
-        )}
-      </fieldset>
-    </Modal>
+        <span className="text-foreground">{t('warehouses.checkboxMain')}</span>
+      </label>
+      {!readOnly && isMain && anotherMainExists && (
+        <p className="text-xs text-warning-text bg-warning-subtle border border-warning-border rounded-lg px-3 py-2">
+          {t('warehouses.mainWillBeUnset', { name: currentMain.name })}
+        </p>
+      )}
+    </InfraFormModal>
   );
 }

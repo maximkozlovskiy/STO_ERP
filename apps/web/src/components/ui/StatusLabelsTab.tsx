@@ -5,38 +5,33 @@ import { useTranslation } from 'react-i18next';
 import { Eye, Pencil, RotateCcw, Tag, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
 import type { RefCacheKey } from '@/lib/ref-cache';
-import { useListPage } from '@/hooks/useListPage';
+import { useListFilters } from '@/hooks/useListFilters';
+import { useListPageNoBulk } from '@/hooks/useListPageNoBulk';
+import { useSelectedRowId } from '@/hooks/useSelectedRowId';
 import { useSortState } from '@/hooks/useSortState';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useDeletableRefList } from '@/hooks/useDeletableRefList';
 import { useRemoveRestore } from '@/hooks/useRemoveRestore';
-import { buildPanelFields, schemaToPanelConfigFields } from '@/lib/panel-schema';
+import { buildPanelFields } from '@/lib/panel-schema';
 import { statusLabelPanelSchema, type StatusLabelPanelRow } from '@/lib/panel-schemas/status-label';
-import { activateRow } from '@/lib/row-activation';
 import { useUrlCard } from '@/lib/url-card';
 import { cn } from '@/lib/utils';
 import { Badge } from './badge';
 import { Button } from './button';
 import { ConfirmDialog } from './confirm-dialog';
-import { DetailPanel, PanelField, PanelSection } from './detail-panel';
+import { PanelField, PanelSection } from './detail-panel';
 import { ListEmptyState } from './empty-state';
+import { PanelListTable } from './panel-list-table';
+import { SchemaDetailPanel } from './schema-detail-panel';
 import { Input } from './input';
 import { ListLoadError } from './list-load-error';
 import { ListSearchInput } from './list-search-input';
-import { ListTableLayout } from './list-table-layout';
 import { ListFiltersRow } from './list-toolbar';
 import { ListViewActions } from './list-view-actions';
 import { Modal } from './modal';
 import { RowDeleteButton } from './row-delete-button';
 import { SavedFiltersBar } from './saved-filters-bar';
-import {
-  ListTableHeader,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableLoadingRow,
-  TableRow,
-} from './table';
+import { TableCell, TableHead, TableRow } from './table';
 
 /** Кастомна кольорова мітка довідника (статус товару, статус контрагента). */
 export interface StatusLabel {
@@ -98,16 +93,8 @@ interface StatusFilters extends Record<string, unknown> {
   search: string;
 }
 
-/** Сортування — порядок сервера; масових дій у довіднику немає. */
-const NO_SORT_KEYS: Partial<Record<string, string>> = {};
-const NO_BULK_SELECTION = {
-  count: 0,
-  selected: new Set<string>() as ReadonlySet<string>,
-  clear: () => undefined,
-  allSelected: false,
-  someSelected: false,
-  toggleAll: () => undefined,
-};
+const EMPTY_FILTERS: StatusFilters = { search: '' };
+
 const RIGHT_ALIGNED = ['count'] as const;
 const DEFAULT_KEYS_JSON = JSON.stringify(['name', 'count']);
 
@@ -160,16 +147,13 @@ export function StatusLabelsTab<T extends StatusLabel>({
   );
   // `/good-statuses` → `status-labels-good-statuses`: свій ключ у кожного довідника.
   const listKey = `status-labels-${basePath.replace(/^\/+/, '').replace(/\//g, '-')}`;
-  const listPage = useListPage<StatusFilters>(listKey, columnDefs);
-  const { showDeleted, changeFilter, visibleColumns, detailPanel, panelConfig, features } =
-    listPage;
-  const list = useMemo(
-    () => ({ ...listPage, features: { ...features, bulkActionsEnabled: false } }),
-    [listPage, features],
-  );
+  const listPage = useListPageNoBulk<StatusFilters>(listKey, columnDefs);
+  const { list, showDeleted, visibleColumns, detailPanel, panelConfig, features } = listPage;
   const sorting = useSortState('name', 'asc');
-  const [search, setSearch] = useState('');
-  const q = search.trim().toLowerCase();
+  const { filters, setField, applyFilter, saveFilter, resetFilters } = useListFilters(
+    listPage,
+    EMPTY_FILTERS,
+  );
 
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -185,6 +169,7 @@ export function StatusLabelsTab<T extends StatusLabel>({
     setError: setLoadError,
     loadErrorText: labels.loadError,
   });
+  const q = filters.search.trim().toLowerCase();
   const filtered = useMemo(
     () => (q ? statuses.filter(s => s.name.toLowerCase().includes(q)) : statuses),
     [statuses, q],
@@ -207,15 +192,11 @@ export function StatusLabelsTab<T extends StatusLabel>({
   const restoreStatus = (s: T) => restore(s.id, { successToast: labels.restored });
 
   // ── Бокова панель: вибір за id — панель завжди показує свіжий рядок списку ──
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = selectedId ? (filtered.find(s => s.id === selectedId) ?? null) : null;
-  useEffect(() => {
-    if (!detailPanel.enabled) setSelectedId(null);
-  }, [detailPanel.enabled]);
   // Рядок пішов зі списку (пошук, видалення без «видалених») — вибір забуваємо.
-  useEffect(() => {
-    if (selectedId && !loading && !filtered.some(s => s.id === selectedId)) setSelectedId(null);
-  }, [selectedId, filtered, loading]);
+  const { selectedId, selected, deselect, activate } = useSelectedRowId(filtered, {
+    panelEnabled: detailPanel.enabled,
+    loading,
+  });
 
   // ── Картка: `?open=<id>` в адресі; створення — локальний стан ──
   const card = useUrlCard();
@@ -230,13 +211,11 @@ export function StatusLabelsTab<T extends StatusLabel>({
     if (card.id) setCreating(false);
   }, [card.id]);
 
-  const { saved: savedFilters, save: saveFilter, remove: removeFilter } = listPage.savedFilters;
-  const { activeSavedFilterId, setActiveSavedFilterId } = listPage;
-  const onSaveFilter = (name: string) => setActiveSavedFilterId(saveFilter(name, { search }).id);
+  const { saved: savedFilters, remove: removeFilter } = listPage.savedFilters;
+  const { activeSavedFilterId } = listPage;
 
   const activeCount = statuses.filter(s => !s.deletedAt).length;
   const deletedCount = statuses.length - activeCount;
-  const colSpan = visibleColumns.length + 1;
 
   const statusPanel = (s: T) => {
     const row: StatusLabelPanelRow = { ...s, assignedCount: countOf(s) };
@@ -294,11 +273,8 @@ export function StatusLabelsTab<T extends StatusLabel>({
         <SavedFiltersBar<StatusFilters>
           saved={savedFilters}
           activeId={activeSavedFilterId}
-          onApply={preset => {
-            changeFilter(() => setSearch(preset.filters.search ?? ''));
-            setActiveSavedFilterId(preset.id);
-          }}
-          onSave={onSaveFilter}
+          onApply={applyFilter}
+          onSave={saveFilter}
           onRemove={removeFilter}
           hideSaveButton
         />
@@ -309,7 +285,7 @@ export function StatusLabelsTab<T extends StatusLabel>({
           <ListViewActions
             list={list}
             defaultKeysJson={DEFAULT_KEYS_JSON}
-            onSaveFilter={onSaveFilter}
+            onSaveFilter={saveFilter}
             onAdd={() => {
               if (card.id) card.close();
               setCreating(true);
@@ -319,8 +295,8 @@ export function StatusLabelsTab<T extends StatusLabel>({
         }
       >
         <ListSearchInput
-          value={search}
-          onChange={listPage.filterSetter(setSearch)}
+          value={filters.search}
+          onChange={setField('search')}
           label={t('searchPlaceholder')}
         />
       </ListFiltersRow>
@@ -350,142 +326,120 @@ export function StatusLabelsTab<T extends StatusLabel>({
         </div>
       )}
 
-      <ListTableLayout
+      <PanelListTable
         list={list}
-        bulk={NO_BULK_SELECTION}
-        bulkActions={[]}
+        sorting={sorting}
+        rightAligned={RIGHT_ALIGNED}
+        actionsHead={
+          <TableHead className="text-right">
+            {activeCount > 0 && (
+              <span className="text-[12px] text-muted-foreground font-normal normal-case tracking-normal">
+                {labels.active(activeCount)}
+                {deletedCount > 0 && !showDeleted && labels.archived(deletedCount)}
+              </span>
+            )}
+          </TableHead>
+        }
+        loading={loading}
+        empty={
+          !loadError &&
+          filtered.length === 0 && (
+            <ListEmptyState
+              icon={Tag}
+              title={labels.emptyTitle}
+              description={labels.emptyDescription}
+              filtered={!!q}
+              onResetFilters={resetFilters}
+            />
+          )
+        }
         panel={
-          <DetailPanel
+          <SchemaDetailPanel
             open={!!selected && detailPanel.enabled}
-            onClose={() => setSelectedId(null)}
+            onClose={deselect}
             title={selected?.name ?? ''}
             tabs={
               selected
                 ? [{ key: 'info', label: t('refList.tabInfo'), content: statusPanel(selected) }]
                 : undefined
             }
-            configFields={schemaToPanelConfigFields(schema, panelConfig.config)}
-            onToggleField={panelConfig.toggleField}
-            onReorderFields={panelConfig.reorderFields}
-            onReset={panelConfig.reset}
+            schema={schema}
+            panelConfig={panelConfig}
           />
         }
       >
-        <ListTableHeader
-          list={list}
-          sorting={sorting}
-          sortKeys={NO_SORT_KEYS}
-          rightAligned={RIGHT_ALIGNED}
-          bulk={NO_BULK_SELECTION}
-          selectAllLabel=""
-          actionsHead={
-            <TableHead className="text-right">
-              {activeCount > 0 && (
-                <span className="text-[12px] text-muted-foreground font-normal normal-case tracking-normal">
-                  {labels.active(activeCount)}
-                  {deletedCount > 0 && !showDeleted && labels.archived(deletedCount)}
-                </span>
+        {filtered.map(s => {
+          const isDeleted = !!s.deletedAt;
+          const isSelected = selectedId === s.id;
+          const openLabel = isDeleted ? t('openCard') : labels.editTitle;
+          return (
+            <TableRow
+              key={s.id}
+              onClick={() => activate(s.id, () => card.open(s.id))}
+              className={cn(
+                'group',
+                isDeleted && 'opacity-60',
+                isSelected && detailPanel.enabled && 'bg-primary/5',
               )}
-            </TableHead>
-          }
-        />
-        <TableBody>
-          {loading && <TableLoadingRow colSpan={colSpan} className="py-10" />}
-          {!loading && !loadError && filtered.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={colSpan} className="p-0">
-                <ListEmptyState
-                  icon={Tag}
-                  title={labels.emptyTitle}
-                  description={labels.emptyDescription}
-                  filtered={!!q}
-                  onResetFilters={() => changeFilter(() => setSearch(''))}
-                />
-              </TableCell>
-            </TableRow>
-          )}
-          {!loading &&
-            filtered.map(s => {
-              const isDeleted = !!s.deletedAt;
-              const isSelected = selectedId === s.id;
-              const openLabel = isDeleted ? t('openCard') : labels.editTitle;
-              return (
-                <TableRow
-                  key={s.id}
-                  onClick={() =>
-                    activateRow({
-                      panelEnabled: detailPanel.enabled,
-                      isSelected,
-                      select: () => setSelectedId(s.id),
-                      deselect: () => setSelectedId(null),
-                      open: () => card.open(s.id),
-                    })
-                  }
-                  className={cn(
-                    'group',
-                    isDeleted && 'opacity-60',
-                    isSelected && detailPanel.enabled && 'bg-primary/5',
-                  )}
-                >
-                  {visibleColumns.map(col =>
-                    col.key === 'name' ? (
-                      <TableCell key="name">
-                        <div className="flex items-center gap-2">
-                          <LabelChip name={s.name} color={s.color} />
-                          {isDeleted && <Badge variant="secondary">{labels.deleted}</Badge>}
-                        </div>
-                      </TableCell>
-                    ) : (
-                      <TableCell
-                        key="count"
-                        className="text-right tabular-nums text-[13px] text-muted-foreground"
-                      >
-                        {countOf(s)}
-                      </TableCell>
-                    ),
-                  )}
-                  <TableCell className="text-right" onClick={e => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        title={openLabel}
-                        aria-label={openLabel}
-                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground"
-                        onClick={() => card.open(s.id)}
-                      >
-                        {isDeleted ? (
-                          <Eye className="h-3.5 w-3.5" />
-                        ) : (
-                          <Pencil className="h-3.5 w-3.5" />
-                        )}
-                      </Button>
-                      {isDeleted ? (
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          loading={restoringIds.has(s.id)}
-                          disabled={restoringIds.has(s.id)}
-                          onClick={() => void restoreStatus(s)}
-                          className="text-success/70 hover:text-success hover:bg-success/10"
-                          title={labels.restore}
-                          aria-label={labels.restore}
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        </Button>
-                      ) : (
-                        <RowDeleteButton
-                          title={labels.markForDeletion}
-                          onClick={() => void removeStatus(s)}
-                        />
-                      )}
+            >
+              {visibleColumns.map(col =>
+                col.key === 'name' ? (
+                  <TableCell key="name">
+                    <div className="flex items-center gap-2">
+                      <LabelChip name={s.name} color={s.color} />
+                      {isDeleted && <Badge variant="secondary">{labels.deleted}</Badge>}
                     </div>
                   </TableCell>
-                </TableRow>
-              );
-            })}
-        </TableBody>
-      </ListTableLayout>
+                ) : (
+                  <TableCell
+                    key="count"
+                    className="text-right tabular-nums text-[13px] text-muted-foreground"
+                  >
+                    {countOf(s)}
+                  </TableCell>
+                ),
+              )}
+              <TableCell className="text-right" onClick={e => e.stopPropagation()}>
+                <div className="flex items-center justify-end gap-1">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    title={openLabel}
+                    aria-label={openLabel}
+                    className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-muted-foreground hover:text-foreground"
+                    onClick={() => card.open(s.id)}
+                  >
+                    {isDeleted ? (
+                      <Eye className="h-3.5 w-3.5" />
+                    ) : (
+                      <Pencil className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
+                  {isDeleted ? (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      loading={restoringIds.has(s.id)}
+                      disabled={restoringIds.has(s.id)}
+                      onClick={() => void restoreStatus(s)}
+                      className="text-success/70 hover:text-success hover:bg-success/10"
+                      title={labels.restore}
+                      aria-label={labels.restore}
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </Button>
+                  ) : (
+                    <RowDeleteButton
+                      title={labels.markForDeletion}
+                      onClick={() => void removeStatus(s)}
+                    />
+                  )}
+                </div>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </PanelListTable>
 
       <StatusLabelModal
         open={creating || !!cardStatus}
