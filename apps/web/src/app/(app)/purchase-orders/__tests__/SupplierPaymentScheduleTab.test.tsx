@@ -116,4 +116,19 @@ describe('SupplierPaymentScheduleTab — drill-down документів клі�
     fireEvent.keyDown(row, { key: 'Enter' });
     expect(screen.getByTestId('po-modal')).toHaveTextContent('po-1');
   });
+
+  // Bug #1089: «борг без документа» є в кожного постачальника; ключ рядка за номером дублювався
+  // (React: «two children with the same key») — рядки могли зникати чи дублюватись.
+  it('«борг без документа» кількох постачальників — без дубля ключа, обидва рядки на місці', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    docsData = [
+      doc({ poId: '', number: SYNTHETIC_NUMBER, supplierId: 's-1', supplierName: 'Acme' }),
+      doc({ poId: '', number: SYNTHETIC_NUMBER, supplierId: 's-2', supplierName: 'Beta' }),
+    ];
+    openOverduePanel();
+    expect(screen.getAllByText(SYNTHETIC_NUMBER)).toHaveLength(2);
+    const keyWarnings = errors.mock.calls.filter(c => String(c[0]).includes('same key'));
+    errors.mockRestore();
+    expect(keyWarnings).toEqual([]);
+  });
 });

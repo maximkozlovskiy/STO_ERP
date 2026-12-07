@@ -275,7 +275,9 @@ export function SupplierPaymentScheduleTab() {
                     const open = clickable ? () => setEditingPOId(doc.poId) : undefined;
                     return (
                       <tr
-                        key={doc.poId || doc.number}
+                        // Синтетичний «борг без документа» (poId порожній) є в кожного
+                        // постачальника — ключ за номером дублювався б (Bug #1089).
+                        key={doc.poId || `${doc.supplierId}:${doc.number}`}
                         onClick={open}
                         onKeyDown={
                           open
