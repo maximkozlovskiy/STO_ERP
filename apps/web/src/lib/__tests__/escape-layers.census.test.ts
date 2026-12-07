@@ -23,7 +23,6 @@ const ALLOWED_KEYDOWN_ESCAPE = new Set([
  */
 const ALLOWED_REACT_ESCAPE = new Set([
   ...ALLOWED_KEYDOWN_ESCAPE,
-  'app/(app)/catalog/UnitsTab.tsx',
   'app/(app)/work-orders/page.tsx',
   'components/ui/NavEditor.tsx',
   'components/ui/saved-filters-bar.tsx',

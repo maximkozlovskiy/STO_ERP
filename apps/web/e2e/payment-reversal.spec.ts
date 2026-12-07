@@ -483,8 +483,17 @@ test.describe('Сторно безготівкової оплати (BR-PAY-024)
 
     await expect(row).toContainText('Не рознесено', { timeout: 15_000 });
     await expect(row).toContainText(`Рознесення скасовано: ${REASON}`);
-    await expect(rowMenuButton(row)).toHaveCount(0);
     await expect(row.getByRole('button', { name: 'Рознести' })).toBeVisible();
+    // Нерознесений рядок: меню «⋯» — дії рознесення (стандарт списку з панеллю, №25), сторно в ньому немає.
+    await rowMenuButton(row).click();
+    await expect(
+      page.getByRole('menu').getByRole('menuitem', { name: 'Ігнорувати' }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('menu').getByRole('menuitem', { name: 'Сторнувати оплату' }),
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath('rev_bank_row.png') });
 
     const fresh = await api<{
