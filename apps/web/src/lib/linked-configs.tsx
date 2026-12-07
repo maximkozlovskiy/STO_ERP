@@ -254,7 +254,8 @@ export { PAYMENT_REVERSAL_ROLES };
 
 /**
  * BR-PAY-024: дія «Сторнувати» для рядка оплати — за `paymentReversalAction` (та сама функція, що
- * в реєстрі «Оплати клієнтів»): сторнована й онлайн-оплата QR — без дії; чек у черзі ПРРО — підказка;
+ * в реєстрі «Оплати клієнтів»): сторнована й онлайн-оплата QR — без дії; підтверджена рядком виписки
+ * (BR-BANK-050) — підказка з датою рядка «спершу зніміть рознесення»; чек у черзі ПРРО — підказка;
  * касова — підказка «Сторнується в касі» (сторно каси — ще й рядок протилежного напряму; касову
  * визначає сервер, `inCashDesk`); безготівкова — вікно сторно. Тексти — `i18n.t` у момент побудови
  * рядка: конфіг не хук, а мова на той момент уже поточна.
@@ -264,6 +265,16 @@ function paymentReversalFields(
 ): Pick<LinkedSectionItem, 'dialogAction' | 'actionHint'> {
   const action = paymentReversalAction(row);
   if (action === 'none') return {};
+  if (action === 'settled') {
+    return {
+      actionHint: {
+        text: i18n.t('payments:actions.settledHint', {
+          date: fmtDate(row.settledBankOperationDate ?? ''),
+        }),
+        roles: PAYMENT_REVERSAL_ROLES,
+      },
+    };
+  }
   // BR-PAY-029: чек ще в черзі ПРРО — сторно відмовить, поки ПРРО не відповів.
   if (action === 'fiscalQueued') {
     return {

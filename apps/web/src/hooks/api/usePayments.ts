@@ -32,6 +32,7 @@ export interface PaymentsFilter
       | 'bankAccountId'
       | 'reversed'
       | 'fromBank'
+      | 'reconciled'
     > {
   page?: number;
   limit?: number;

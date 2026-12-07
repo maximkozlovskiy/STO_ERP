@@ -67,16 +67,18 @@ const TRANSFER_ONLY: readonly BankTxOutMatchTypeValue[] = ['TRANSFER'];
 const COLUMN_COUNT = 8;
 
 /**
- * Зняти рознесення можна лише з рядка, рознесеного через `reconcile` (BR-BANK-039): вид — із
- * «вихідних» і немає `paymentId`. Вхідний, рознесений через `match`, має оплату клієнта — його
- * знімає лише сторно оплати (BR-BANK-040, `canReversePayment`).
+ * Зняти рознесення можна з рядка, рознесеного через `reconcile` (BR-BANK-039): вид — із
+ * «вихідних» і немає `paymentId`, — і з рядка, що підтвердив наявні оплати (`PAYMENT_LINK`,
+ * BR-BANK-050: оплати лишаються, лише відв'язуються). Вхідний, рознесений через `match` на нову
+ * оплату клієнта, знімає лише сторно оплати (BR-BANK-040, `canReversePayment`).
  */
 function canUnreconcile(tx: BankTransaction): boolean {
   return (
     tx.status === 'MATCHED' &&
     !tx.paymentId &&
     !!tx.matchedType &&
-    (BANK_TX_OUT_MATCH_TYPE_VALUES as readonly string[]).includes(tx.matchedType)
+    (tx.matchedType === 'PAYMENT_LINK' ||
+      (BANK_TX_OUT_MATCH_TYPE_VALUES as readonly string[]).includes(tx.matchedType))
   );
 }
 
@@ -187,6 +189,7 @@ export default function BankTransactionsTab({ direction }: { direction?: BankTxD
         dateText: fmtDate(tx.operationDate),
         partyName: tx.counterpartyName ?? tx.payerName,
         fromBankStatement: true,
+        bankRowDate: fmtDate(tx.operationDate),
       },
     });
   };
@@ -195,6 +198,15 @@ export default function BankTransactionsTab({ direction }: { direction?: BankTxD
   const matchedDetail = (tx: BankTransaction): string =>
     [
       tx.counterpartyName,
+      // BR-BANK-050: скільки оплат підтвердив рядок і комісія еквайра (стаття — нижче в переліку).
+      tx.matchedType === 'PAYMENT_LINK'
+        ? tx.feeAmount
+          ? t('page.row.settledPaymentsFee', {
+              count: tx.settledPaymentsCount,
+              fee: `${fmtMoney(tx.feeAmount)} ${fmtBankCurrencySuffix(tx.bankAccountCurrencyCode)}`,
+            })
+          : t('page.row.settledPayments', { count: tx.settledPaymentsCount })
+        : null,
       tx.supplierPaymentNumber
         ? t('page.row.supplierPayment', { number: tx.supplierPaymentNumber })
         : null,
@@ -361,6 +373,15 @@ export default function BankTransactionsTab({ direction }: { direction?: BankTxD
                             </div>
                           )}
                         </>
+                      )}
+                      {/* BR-BANK-051: є наявна оплата на ту саму суму — не створювати другу. */}
+                      {tx.status === 'UNMATCHED' && tx.hasPaymentCandidate && (
+                        <div
+                          className="text-[12px] text-warning truncate"
+                          title={t('page.row.paymentHintTitle')}
+                        >
+                          {t('page.row.paymentHint')}
+                        </div>
                       )}
                       {tx.status === 'UNMATCHED' && tx.unmatchReason && (
                         <div

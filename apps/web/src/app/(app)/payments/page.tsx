@@ -110,6 +110,7 @@ interface PaymentFilters extends Record<string, unknown> {
   state: string;
   fiscalStatus: string;
   bank: string;
+  reconciled: string;
 }
 
 const EMPTY_FILTERS: PaymentFilters = {
@@ -123,6 +124,7 @@ const EMPTY_FILTERS: PaymentFilters = {
   state: '',
   fiscalStatus: '',
   bank: '',
+  reconciled: '',
 };
 
 /** Сума оплати — у її валюті (без коду — базова, «₴»). */
@@ -209,6 +211,8 @@ function PaymentsPageInner() {
           filters.state === 'reversed' ? 'true' : filters.state === 'active' ? 'false' : undefined,
         fiscalStatus: filters.fiscalStatus || undefined,
         fromBank: filters.bank === 'yes' ? 'true' : filters.bank === 'no' ? 'false' : undefined,
+        reconciled:
+          filters.reconciled === 'yes' ? 'true' : filters.reconciled === 'no' ? 'false' : undefined,
       };
   const { data, isLoading: loading, error, refetch } = usePayments(query, isAuthorized);
   const items = data?.items ?? (EMPTY_ITEMS as unknown as Payment[]);
@@ -255,6 +259,21 @@ function PaymentsPageInner() {
     switch (paymentReversalAction(p)) {
       case 'none':
         return [];
+      // BR-BANK-050: підтверджену рядком виписки оплату сторнують лише після розрознесення рядка.
+      case 'settled':
+        return canReverse
+          ? [
+              {
+                key: 'reverse',
+                label: reverseLabel,
+                destructive: true,
+                disabledReason: t('actions.settledHint', {
+                  date: fmtDate(p.settledBankOperationDate ?? ''),
+                }),
+                onSelect: () => undefined,
+              },
+            ]
+          : [];
       case 'fiscalQueued':
         return canReverse
           ? [
@@ -346,6 +365,20 @@ function PaymentsPageInner() {
     return <span className="text-muted-foreground">—</span>;
   };
 
+  /**
+   * Рядок виписки, з якого створено оплату (BR-PAY-037): після сторно рядок звільнено — він або
+   * знову «Не рознесено», або вже рознесений на інше (BR-PAY-036, доповнення 2026-12-07).
+   */
+  const bankRowText = (p: Payment): string | undefined => {
+    if (!p.bankOperationDate) return undefined;
+    const date = fmtDate(p.bankOperationDate);
+    if (!p.originBankRowReleased) return date;
+    return t(
+      p.originBankRowStatus === 'UNMATCHED' ? 'panel.bankRowReleased' : 'panel.bankRowRematched',
+      { date },
+    );
+  };
+
   const reversedTitle = (p: Payment) =>
     p.reversedAt
       ? t('state.reversedTitle', {
@@ -395,6 +428,7 @@ function PaymentsPageInner() {
                 ) : undefined,
               fiscalStatus: () =>
                 p.fiscalStatus ? <FiscalBadge status={p.fiscalStatus} /> : undefined,
+              bankOperationDate: () => bankRowText(p),
             }).map(f => (
               <PanelField
                 key={f.key}
@@ -592,6 +626,16 @@ function PaymentsPageInner() {
             <option value="yes">{t('filters.fromBank')}</option>
             <option value="no">{t('filters.notFromBank')}</option>
           </Select>
+          <Select
+            aria-label={t('filters.reconciled')}
+            value={filters.reconciled}
+            onChange={e => setField('reconciled')(e.target.value)}
+            className={cn('w-44', selectStyle)}
+          >
+            <option value="">{t('filters.allReconciled')}</option>
+            <option value="yes">{t('filters.reconciledYes')}</option>
+            <option value="no">{t('filters.reconciledNo')}</option>
+          </Select>
         </ListFiltersRow>
       )}
 
@@ -772,6 +816,11 @@ function PaymentsPageInner() {
                 methodLabel: methodName(reverseTarget.method),
                 methodCode: reverseTarget.method,
                 fromBankStatement: !!reverseTarget.fromBankTransactionId,
+                // Рядок походження ще на цій оплаті — картка називає його дату (BR-PAY-037).
+                bankRowDate:
+                  reverseTarget.bankOperationDate && !reverseTarget.originBankRowReleased
+                    ? fmtDate(reverseTarget.bankOperationDate)
+                    : null,
               }
             : null
         }

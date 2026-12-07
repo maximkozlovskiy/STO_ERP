@@ -39,7 +39,11 @@
       "delete": "Delete payment",
       "supplierPayment": "Payment No. {{number}}",
       "unmatchCancelled": "Reconciliation undone: {{reason}}",
-      "unmatchCancelledAt": "Undone on {{date}}"
+      "unmatchCancelledAt": "Undone on {{date}}",
+      "settledPayments": "Payments: {{count}}",
+      "settledPaymentsFee": "Payments: {{count}} · fee {{fee}}",
+      "paymentHint": "Looks like the payment is already recorded",
+      "paymentHintTitle": "There is a client payment for the same amount — match as “Existing payments”, not as a new payment"
     },
     "delete": {
       "title": "Delete payment?",
@@ -74,7 +78,8 @@
       "PAYROLL": "Payroll",
       "TRANSFER": "Transfer between accounts",
       "CASH_WITHDRAWAL": "Cash withdrawal",
-      "SUPPLIER_REFUND_IN": "Refund from supplier"
+      "SUPPLIER_REFUND_IN": "Refund from supplier",
+      "PAYMENT_LINK": "Payment confirmation"
     },
     "status": {
       "UNMATCHED": "Unmatched",
@@ -114,7 +119,34 @@
     "cancel": "Cancel",
     "success": "Payment reconciled",
     "error": "Failed to reconcile payment",
-    "invoiceRequired": "Select an invoice for the \"Invoice payment\" type"
+    "invoiceRequired": "Select an invoice for the \"Invoice payment\" type",
+    "mode": {
+      "label": "What the payment confirms",
+      "new": "New payment",
+      "existing": "Existing payments"
+    },
+    "link": {
+      "legend": "Payments confirmed by this transaction",
+      "from": "Payments from",
+      "to": "to",
+      "search": "Search: client, invoice, work order",
+      "empty": "No payments in the selected period that this transaction can confirm",
+      "error": "Failed to load payments",
+      "exact": "amount matches",
+      "online": "online",
+      "invoice": "Invoice {{number}}",
+      "workOrder": "Work order {{number}}",
+      "summary": "Selected {{count}}: {{selected}} · transaction: {{row}}",
+      "fee": "Fee: {{fee}} ({{percent}})",
+      "noFee": "No fee",
+      "short": "Selected payments total {{selected}} is less than the transaction {{row}} — select all payments it covers",
+      "pickPayments": "Select at least one payment",
+      "feeCategory": "Expense category for the fee",
+      "feeCategoryPlaceholder": "Select a category",
+      "feeCategoryRequired": "Select an expense category for the fee {{fee}}",
+      "refDataError": "Failed to load expense categories",
+      "success": "Payments confirmed by the statement"
+    }
   },
   "ignore": {
     "title": "Ignore payment",
@@ -233,12 +265,14 @@
       "EXPENSE": "Only the payment classification is removed — there were no postings or cash operations.",
       "PAYROLL": "Only the payment classification is removed — the payroll period state does not change.",
       "TRANSFER": "Only the transfer mark is removed — there were no postings or cash operations.",
-      "SUPPLIER_REFUND_IN": "A reversing posting for the same amount will be made — the advance to the supplier is restored."
+      "SUPPLIER_REFUND_IN": "A reversing posting for the same amount will be made — the advance to the supplier is restored.",
+      "PAYMENT_LINK": "Client payments stay posted and will await the statement again; the fee is removed from expenses. The transaction becomes free."
     },
     "submit": "Undo reconciliation",
     "cancel": "Cancel",
     "success": "Reconciliation undone",
-    "error": "Failed to undo reconciliation"
+    "error": "Failed to undo reconciliation",
+    "successReleased": "Match removed, payments unlinked: {{count}}"
   },
   "import": {
     "title": "Import bank statement",

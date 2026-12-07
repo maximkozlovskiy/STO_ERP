@@ -146,6 +146,15 @@ describe('PaymentReversalModal (BR-PAY-024)', () => {
       expect(note).toHaveTextContent('Рядок банківської виписки стане «Нерознесений»');
       expect(note).not.toHaveTextContent('Якщо оплату');
     });
+
+    // Рядок походження оплати (BR-PAY-037) — картка називає саме його дату.
+    // guards: BR-PAY-037, BR-BANK-040
+    it('відома дата рядка походження: «Рядок … від 30.11.2026 стане «Нерознесений»»', () => {
+      renderModal(target({ fromBankStatement: true, bankRowDate: '30.11.2026' }));
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'Рядок банківської виписки від 30.11.2026 стане «Нерознесений»',
+      );
+    });
   });
 
   describe('причина', () => {

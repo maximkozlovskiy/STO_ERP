@@ -34,6 +34,7 @@ const TX: BankTransaction = {
   source: 'FILE_IMPORT',
   status: 'UNMATCHED',
   supplierPaymentFromRow: false,
+  settledPaymentsCount: 0,
   createdAt: '2026-09-01T00:00:00.000Z',
 };
 

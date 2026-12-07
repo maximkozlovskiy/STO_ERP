@@ -81,11 +81,11 @@ export type ApplyRow = ApiSchema<'ApplyRowDto'>;
 /** Результат apply — зі згенерованого (ApplyImportResultDto). */
 export type ApplyImportResult = ApiSchema<'ApplyImportResultDto'>;
 
-export interface MatchTransactionInput {
-  counterpartyId: string;
-  type: BankTxMatchType;
-  invoiceId?: string;
-}
+/**
+ * Тіло рознесення вхідного рядка (MatchTransactionDto): нова оплата клієнта на контрагента або
+ * (`PAYMENT_LINK`, BR-BANK-050) підтвердження наявних оплат — тоді контрагента не передають.
+ */
+export type MatchTransactionInput = ApiSchema<'MatchTransactionDto'>;
 
 /** Напрямок платежу (BankTransactionDirection) — зі згенерованого, як і решта union-ів файла. */
 export type BankTxDirection = BankTransaction['direction'];
@@ -107,6 +107,8 @@ export const bankTransactionsKeys = {
   all: ['bank-transactions'] as const,
   supplierPaymentCandidates: (id: string) =>
     [...bankTransactionsKeys.all, 'supplier-payment-candidates', id] as const,
+  paymentCandidates: (id: string, query: PaymentCandidatesQuery) =>
+    [...bankTransactionsKeys.all, 'payment-candidates', id, query] as const,
   /** Довідник рахунків для модалок платежу — окремий префікс, щоб мутації платежів його не збивали. */
   bankAccountOptions: ['bank-accounts', 'options'] as const,
 };
@@ -121,6 +123,12 @@ export type BankTxReconcileType = ReconcileTransactionInput['type'];
 export type UnreconcileTransactionInput = ApiSchema<'UnreconcileTransactionDto'>;
 /** Проведена оплата постачальнику, до якої можна прив'язати рядок. */
 export type SupplierPaymentCandidate = ApiSchema<'SupplierPaymentCandidateDto'>;
+/** Наявна оплата клієнта, яку може підтвердити вхідний рядок (BR-BANK-050). */
+export type PaymentCandidate = ApiSchema<'PaymentCandidateDto'>;
+/** Період і пошук кандидатів: `from`/`to` — `YYYY-MM-DD`; порожнє — типовий період сервера. */
+export type PaymentCandidatesQuery = NonNullable<
+  operations['BankStatementsController_paymentCandidates_v1']['parameters']['query']
+>;
 /** Банківський рахунок (довідник для вибору в модалках). */
 export type BankAccountOption = ApiSchema<'BankAccountResponseDto'>;
 /** Джерело рядка (BankTransactionSource). */
@@ -244,6 +252,32 @@ export function useSupplierPaymentCandidates(txId: string | null | undefined, en
 }
 
 /**
+ * Наявні оплати клієнтів для прив'язки вхідного рядка (GET …/:id/payment-candidates, BR-BANK-050).
+ * Порожні межі не шлються: сервер бере типовий період (дата операції − 14 днів … дата операції).
+ */
+export function usePaymentCandidates(
+  txId: string | null | undefined,
+  query: PaymentCandidatesQuery,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: bankTransactionsKeys.paymentCandidates(txId ?? '', query),
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams();
+      if (query.from) params.set('from', query.from);
+      if (query.to) params.set('to', query.to);
+      if (query.q) params.set('q', query.q);
+      const qs = params.toString();
+      return apiFetch<PaymentCandidate[]>(
+        `/bank-statements/transactions/${txId}/payment-candidates${qs ? `?${qs}` : ''}`,
+        { signal },
+      );
+    },
+    enabled: enabled && !!txId,
+  });
+}
+
+/**
  * Рознести платіж за видом (POST …/:id/reconcile, BR-BANK-025…034).
  * Оплата постачальнику й зняття готівки змінюють чужі списки — їх теж збиваємо.
  */
@@ -283,11 +317,13 @@ export function useUnreconcileBankTransaction() {
     },
     // Вид скасованого рознесення відомий лише серверу: зворотна касова операція (зняття готівки),
     // сторно повернення клієнту (борг), сторно чи відв'язка оплати постачальнику (борг, замовлення,
-    // BR-BANK-039). Скидаємо після БУДЬ-ЯКОГО результату: відмова (обрив зв'язку після коміту) не
-    // доводить, що сторно не пройшло, — як у `useReversePayment`.
+    // BR-BANK-039), відв'язка підтверджених оплат клієнтів (PAYMENT_LINK — реєстр оплат, BR-BANK-050).
+    // Скидаємо після БУДЬ-ЯКОГО результату: відмова (обрив зв'язку після коміту) не доводить, що
+    // сторно не пройшло, — як у `useReversePayment`.
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: bankTransactionsKeys.all });
-      void qc.invalidateQueries({ queryKey: cashKeys.all });
+      // Каса, оплати, рахунки, наряди, борг.
+      invalidatePaymentSideEffects(qc);
       invalidateSupplierPaymentEffects(qc);
     },
   });

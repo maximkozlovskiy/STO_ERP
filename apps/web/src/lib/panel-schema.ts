@@ -168,6 +168,8 @@ export const PAYMENT_PANEL_SCHEMA = [
   { key: 'workOrderNumber', label: 'Наряд' },
   { key: 'fiscalStatus', label: 'Чек ПРРО' },
   { key: 'bankOperationDate', label: 'Рядок виписки', type: 'date' },
+  // BR-BANK-050: наявну оплату підтвердив рядок виписки (пакет еквайра).
+  { key: 'settledBankOperationDate', label: 'Підтверджено випискою', type: 'date' },
   { key: 'notes', label: 'Примітка' },
   { key: 'reversedAt', label: 'Сторновано', type: 'datetime' },
   { key: 'reversalReason', label: 'Причина сторно' },

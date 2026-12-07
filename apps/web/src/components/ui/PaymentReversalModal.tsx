@@ -36,6 +36,8 @@ export interface PaymentReversalTarget {
    * (рядок «Пов'язаних документів»), картка каже «якщо».
    */
   fromBankStatement?: boolean;
+  /** Дата рядка виписки, з якого створено оплату (BR-PAY-037), — картка називає саме його. */
+  bankRowDate?: string | null;
 }
 
 interface Props {
@@ -77,8 +79,10 @@ const REASON_MAX = paymentReversalSchema.shape.reason.maxLength ?? undefined;
  */
 export function PaymentReversalModal(props: Props) {
   const { t } = useTranslation('cash');
+  const { t: tPayments } = useTranslation('payments');
   const reversePayment = useReversePayment();
   const amount = props.payment?.amountText ?? '';
+  const bankRowDate = props.payment?.bankRowDate;
   return (
     <ReversalReasonModal
       {...props}
@@ -91,9 +95,11 @@ export function PaymentReversalModal(props: Props) {
         partyLabel: t('paymentReversal.fieldParty'),
         consequences: [
           t('paymentReversal.consequence.common', { amount }),
-          props.payment?.fromBankStatement
-            ? t('paymentReversal.consequence.bankLine')
-            : t('paymentReversal.consequence.bankLineMaybe'),
+          bankRowDate
+            ? tPayments('reversal.bankLineDated', { date: bankRowDate })
+            : props.payment?.fromBankStatement
+              ? t('paymentReversal.consequence.bankLine')
+              : t('paymentReversal.consequence.bankLineMaybe'),
           t('paymentReversal.consequence.money'),
         ],
         reasonPlaceholder: t('paymentReversal.reasonPlaceholder'),

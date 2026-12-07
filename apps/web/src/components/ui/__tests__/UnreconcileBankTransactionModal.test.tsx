@@ -42,6 +42,7 @@ const TX: BankTransaction = {
   status: 'MATCHED',
   matchedType: 'SUPPLIER_PAYMENT',
   supplierPaymentFromRow: false,
+  settledPaymentsCount: 0,
   createdAt: '2026-10-01T00:00:00.000Z',
 };
 
@@ -171,6 +172,40 @@ describe('UnreconcileBankTransactionModal', () => {
       />,
     );
     expect(screen.getByRole('note')).toHaveTextContent(/лише класифікацію платежу/i);
+  });
+
+  // Рядок, що підтвердив наявні оплати клієнтів: оплати лишаються, лише відв'язуються.
+  // guards: BR-BANK-050, BR-BANK-039
+  it('PAYMENT_LINK: наслідок — оплати лишаються й знову чекають виписки, комісія знімається', () => {
+    renderWithQueryClient(
+      <UnreconcileBankTransactionModal
+        open
+        onClose={() => {}}
+        transaction={{ ...TX, direction: 'IN', matchedType: 'PAYMENT_LINK' }}
+      />,
+    );
+    const note = screen.getByRole('note');
+    expect(note).toHaveTextContent(
+      /оплати клієнтів лишаться проведеними й знову чекатимуть виписки/i,
+    );
+    expect(note).toHaveTextContent(/комісію буде знято з витрат/i);
+  });
+
+  // guards: BR-BANK-050
+  it('PAYMENT_LINK: сервер повернув releasedPayments — повідомлення називає кількість відв’язаних оплат', async () => {
+    apiFetchMock.mockResolvedValue({ ...TX, status: 'UNMATCHED', releasedPayments: 3 });
+    renderWithQueryClient(
+      <UnreconcileBankTransactionModal
+        open
+        onClose={() => {}}
+        transaction={{ ...TX, direction: 'IN', matchedType: 'PAYMENT_LINK' }}
+      />,
+    );
+    fireEvent.change(reasonField(), { target: { value: 'не той пакет' } });
+    fireEvent.click(submitBtn());
+    await waitFor(() =>
+      expect(toastMock.success).toHaveBeenCalledWith('Рознесення знято, відв’язано оплат: 3'),
+    );
   });
 
   it('відмова сервера лишається в модалці його текстом; модалка не закривається', async () => {

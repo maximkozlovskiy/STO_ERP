@@ -104,6 +104,8 @@ const BANK_TX_MATCH_TYPE_FALLBACK: LabelMap = {
   CASH_WITHDRAWAL: 'Зняття готівки',
   // Вхідний вид `reconcile` (BR-BANK-046).
   SUPPLIER_REFUND_IN: 'Повернення від постачальника',
+  // Рядок підтвердив наявні оплати клієнтів (BR-BANK-050).
+  PAYMENT_LINK: 'Підтвердження оплат',
 };
 const BANK_TX_SOURCE_FALLBACK: LabelMap = {
   FILE_IMPORT: 'Файл виписки',

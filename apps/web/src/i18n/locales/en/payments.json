@@ -33,7 +33,11 @@
     "bank": "Statement",
     "allBank": "All",
     "fromBank": "From statement",
-    "notFromBank": "Not from statement"
+    "notFromBank": "Not from statement",
+    "reconciled": "Statement reconciliation",
+    "allReconciled": "Reconciliation: all",
+    "reconciledYes": "Reconciled with statement",
+    "reconciledNo": "Awaiting statement"
   },
   "source": {
     "CASH_REGISTER": "Cash desk",
@@ -62,11 +66,14 @@
   "panel": {
     "tabInfo": "Payment",
     "sectionActions": "Actions",
-    "title": "Payment of {{date}}"
+    "title": "Payment of {{date}}",
+    "bankRowReleased": "{{date}} · returned to unmatched",
+    "bankRowRematched": "{{date}} · matched again"
   },
   "actions": {
     "openInCash": "Open in cash desk",
-    "cashNoRow": "No cash desk row found or the cash desk was deleted — reversal only at the cash desk"
+    "cashNoRow": "No cash desk row found or the cash desk was deleted — reversal only at the cash desk",
+    "settledHint": "The payment is confirmed by the statement transaction of {{date}} — first remove that transaction’s match on the “Bank payments” page"
   },
   "deepLink": {
     "shown": "One payment shown from a link.",
@@ -75,5 +82,8 @@
   },
   "empty": {
     "notFound": "No payments found"
+  },
+  "reversal": {
+    "bankLineDated": "The bank statement transaction of {{date}} becomes “Unmatched” — it can be matched again."
   }
 }

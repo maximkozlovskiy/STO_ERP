@@ -37,6 +37,28 @@ describe('paymentReversalAction (BR-PAY-024, BR-PAY-036)', () => {
   });
 });
 
+// Оплату підтвердив рядок виписки (пакет еквайра): сторно відмовить, доки рядок не розрознесено.
+describe('paymentReversalAction — підтверджена рядком виписки (BR-PAY-024, BR-BANK-050)', () => {
+  // guards: BR-PAY-024, BR-BANK-050
+  it.each([
+    ['підтверджена', { settledBankOperationDate: '2026-12-04' }, 'settled'],
+    // Підказка з датою рядка — важливіша за чергу ПРРО: сторно не пройде навіть після чека.
+    [
+      'підтверджена, чек у черзі',
+      { settledBankOperationDate: '2026-12-04', fiscalStatus: 'QUEUED' },
+      'settled',
+    ],
+    [
+      'сторнована й підтверджена',
+      { settledBankOperationDate: '2026-12-04', reversedAt: '2026-12-05T10:00:00.000Z' },
+      'none',
+    ],
+    ['без підтвердження', { settledBankOperationDate: null }, 'reverse'],
+  ] as const)('%s → %s', (_name, row, expected) => {
+    expect(paymentReversalAction(row)).toBe(expected);
+  });
+});
+
 describe('cashOperationHref — «Відкрити в касі»', () => {
   // guards: BR-PAY-036
   it('каса, день і рядок — у параметрах адреси каси', () => {

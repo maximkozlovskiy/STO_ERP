@@ -120,6 +120,26 @@ describe('рядок оплати: дія чи підказка (BR-PAY-024)', (
   });
 });
 
+// Пакет еквайра підтвердив оплату (BR-BANK-050): сервер відмовить у сторно, доки рядок не
+// розрознесено, — замість кнопки підказка з датою рядка, тим самим ролям.
+describe('рядок оплати: підтверджена рядком виписки (BR-PAY-024, BR-BANK-050)', () => {
+  // guards: BR-PAY-024, BR-BANK-050
+  it('settledBankOperationDate → підказка з датою рядка замість «Сторнувати»', () => {
+    for (const config of [workOrderLinkedConfig(nav), invoiceLinkedConfig(nav)]) {
+      const mapped = section(config).mapRow(payment({ settledBankOperationDate: '2026-12-04' }));
+      expect(mapped.dialogAction).toBeUndefined();
+      expect(mapped.actionHint?.text).toBe(
+        'Оплату підтверджено рядком виписки від дата 2026-12-04 — спершу зніміть рознесення цього рядка на сторінці «Банківські платежі»',
+      );
+      expect([...(mapped.actionHint?.roles ?? [])].sort()).toEqual([
+        'ACCOUNTANT',
+        'ADMIN',
+        'OWNER',
+      ]);
+    }
+  });
+});
+
 // Рішення власника 2026-10-30 (TECH-DEBT (б) №43): поки чек у черзі ПРРО, сторно відмовляє
 // (BR-PAY-029) — замість кнопки підказка, тим самим ролям.
 describe('рядок оплати: чек у черзі ПРРО (BR-PAY-029)', () => {

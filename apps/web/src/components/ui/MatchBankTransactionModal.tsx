@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isBankTxInAllocationType } from '@sto/shared';
 import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
 import { fmtMoney, fmtDate, fmtBankCurrencySuffix } from '@/lib/format';
 import { Modal } from '@/components/ui/modal';
 import { Button } from '@/components/ui/button';
@@ -12,6 +13,12 @@ import {
   emptyIncomingAllocation,
   type IncomingAllocationValue,
 } from '@/components/ui/IncomingAllocationFields';
+import {
+  PaymentLinkFields,
+  emptyPaymentLink,
+  paymentLinkTotals,
+  type PaymentLinkValue,
+} from '@/components/ui/PaymentLinkFields';
 import {
   useMatchBankTransaction,
   useReconcileBankTransaction,
@@ -30,6 +37,10 @@ interface Props {
   onMatched?: () => void;
 }
 
+/** Що підтверджує вхідний рядок: нову оплату клієнта чи наявні (BR-BANK-050). */
+type MatchMode = 'new' | 'existing';
+const MATCH_MODES: readonly MatchMode[] = ['new', 'existing'];
+
 export function MatchBankTransactionModal({
   open,
   onClose,
@@ -47,11 +58,19 @@ export function MatchBankTransactionModal({
 
   const [value, setValue] = useState<IncomingAllocationValue>(emptyIncomingAllocation);
   const [error, setError] = useState('');
+  const [mode, setMode] = useState<MatchMode>('new');
+  const [link, setLink] = useState<PaymentLinkValue>(emptyPaymentLink);
+  // Помилки «Наявних оплат» — після першої спроби відправити, не до неї.
+  const [linkTried, setLinkTried] = useState(false);
 
-  // Prefill з підказки авто-матчу — раз на кожне відкриття.
+  // Prefill з підказки авто-матчу — раз на кожне відкриття. Є оплата на ту саму суму
+  // (BR-BANK-051) — одразу «Наявні оплати»: друга оплата на ті самі гроші — подвійний облік.
   useEffect(() => {
     if (!open) return;
     setError('');
+    setMode(transaction?.hasPaymentCandidate ? 'existing' : 'new');
+    setLink(emptyPaymentLink());
+    setLinkTried(false);
     setValue(
       emptyIncomingAllocation(
         suggestedMatchType && isBankTxInAllocationType(suggestedMatchType)
@@ -65,9 +84,48 @@ export function MatchBankTransactionModal({
   }, [open, transaction?.id]);
 
   const { counterpartyId, type, invoiceId } = value;
+  const totals = paymentLinkTotals(link.selected, transaction?.amount ?? 0);
+  const linkSelectionError =
+    linkTried && link.selected.length === 0 ? t('match.link.pickPayments') : undefined;
+  const linkCategoryError =
+    linkTried && totals.fee > 0 && !link.expenseCategoryId
+      ? t('match.link.feeCategoryRequired', {
+          fee: `${fmtMoney(totals.fee)} ${fmtBankCurrencySuffix(transaction?.bankAccountCurrencyCode)}`,
+        })
+      : undefined;
+
+  const submitLink = useCallback(async () => {
+    if (!transaction) return;
+    setLinkTried(true);
+    // Сума вибраних менша за рядок — помилку вже видно під підсумком; запит не шлемо.
+    if (link.selected.length === 0 || totals.short) return;
+    if (totals.fee > 0 && !link.expenseCategoryId) return;
+    setError('');
+    try {
+      await matchMut.mutateAsync({
+        id: transaction.id,
+        data: {
+          type: 'PAYMENT_LINK',
+          paymentIds: link.selected.map(p => p.id),
+          ...(totals.fee > 0 ? { expenseCategoryId: link.expenseCategoryId } : {}),
+        },
+      });
+      toast.success(t('match.link.success'));
+      onMatched?.();
+      onClose();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : t('match.error');
+      setError(msg);
+      toast.error(msg);
+    }
+  }, [transaction, link, totals.short, totals.fee, matchMut, t, onMatched, onClose]);
 
   const handleSubmit = useCallback(async () => {
     if (!transaction) return;
+    if (mode === 'existing') {
+      await submitLink();
+      return;
+    }
     if (!counterpartyId) {
       setError(t('match.pickCounterparty'));
       return;
@@ -98,7 +156,19 @@ export function MatchBankTransactionModal({
       setError(msg);
       toast.error(msg);
     }
-  }, [transaction, counterpartyId, type, invoiceId, matchMut, reconcileMut, t, onMatched, onClose]);
+  }, [
+    transaction,
+    mode,
+    submitLink,
+    counterpartyId,
+    type,
+    invoiceId,
+    matchMut,
+    reconcileMut,
+    t,
+    onMatched,
+    onClose,
+  ]);
 
   // Стабільний onClose: картка не перестворює обробник на кожен рендер.
   const onCloseRef = useRef(onClose);
@@ -120,7 +190,7 @@ export function MatchBankTransactionModal({
           <Button
             onClick={() => void handleSubmit()}
             loading={pending}
-            disabled={pending || !counterpartyId}
+            disabled={pending || (mode === 'new' ? !counterpartyId : totals.short)}
             size="sm"
           >
             {t('match.submit')}
@@ -153,7 +223,48 @@ export function MatchBankTransactionModal({
           </div>
         )}
 
-        <IncomingAllocationFields value={value} onChange={setValue} />
+        <div
+          role="group"
+          aria-label={t('match.mode.label')}
+          className="inline-flex h-8 rounded border border-border overflow-hidden"
+        >
+          {MATCH_MODES.map(m => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              onClick={() => {
+                setMode(m);
+                setError('');
+              }}
+              className={cn(
+                'px-3 text-[13px] transition-colors',
+                mode === m
+                  ? 'bg-primary text-primary-foreground font-medium'
+                  : 'bg-surface text-muted-foreground hover:bg-secondary',
+              )}
+            >
+              {t(`match.mode.${m}`)}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'new' || !transaction ? (
+          <IncomingAllocationFields value={value} onChange={setValue} />
+        ) : (
+          <PaymentLinkFields
+            key={transaction.id}
+            transactionId={transaction.id}
+            operationDate={transaction.operationDate}
+            rowAmount={transaction.amount}
+            currencyCode={transaction.bankAccountCurrencyCode}
+            value={link}
+            onChange={setLink}
+            enabled={open}
+            selectionError={linkSelectionError}
+            categoryError={linkCategoryError}
+          />
+        )}
       </div>
     </Modal>
   );

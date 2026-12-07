@@ -58,8 +58,13 @@ export function UnreconcileBankTransactionModal({ open, onClose, transaction, on
     submittingRef.current = true;
     setError('');
     try {
-      await mut.mutateAsync({ id: transaction.id, reason: parsed.data.reason });
-      toast.success(t('unreconcile.success'));
+      const res = await mut.mutateAsync({ id: transaction.id, reason: parsed.data.reason });
+      // PAYMENT_LINK: сервер каже, скільки оплат відв'язано (BR-BANK-050).
+      toast.success(
+        res.releasedPayments != null
+          ? t('unreconcile.successReleased', { count: res.releasedPayments })
+          : t('unreconcile.success'),
+      );
       onDone?.();
       onClose();
     } catch (e) {
