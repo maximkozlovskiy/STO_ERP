@@ -148,6 +148,17 @@ describe('Оплати клієнтів — звірка з випискою', (
     expect(within(panel).getByText('30.11.2026')).toBeInTheDocument();
   });
 
+  // guards: BR-PAY-036, BR-BANK-050
+  it('колонка «Виписка» — дата рядка походження або рядка підтвердження', async () => {
+    localStorage.setItem(
+      'sto_columns_payments',
+      JSON.stringify(['date', 'counterparty', 'amount', 'bankRow']),
+    );
+    await rendered();
+    expect(within(tableRow('Клієнт Термінал')).getByText('04.12.2026')).toBeInTheDocument();
+    expect(within(tableRow('Клієнт З Рядка')).getByText('30.11.2026')).toBeInTheDocument();
+  });
+
   // guards: BR-PAY-037, BR-PAY-024
   it('сторно оплати з рядка: картка називає дату цього рядка; без рядка — без дати', async () => {
     await rendered();

@@ -785,7 +785,9 @@ function PaymentsPageInner() {
                       case 'bankRow':
                         return (
                           <TableCell key="bankRow" className="text-[13px] tabular-nums">
-                            {p.bankOperationDate ? fmtDate(p.bankOperationDate) : '—'}
+                            {/* BR-PAY-036: дата будь-якого з двох рядків — походження (BR-PAY-037)
+                                чи підтвердження (BR-BANK-050); обидва в однієї оплати не бувають. */}
+                            {fmtDate(p.bankOperationDate ?? p.settledBankOperationDate)}
                           </TableCell>
                         );
                       default:

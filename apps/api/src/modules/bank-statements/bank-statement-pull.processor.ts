@@ -1,4 +1,4 @@
-import { BANK_TX_IN_MATCH_TYPES, type MatchTransactionDto } from './bank-statement.dto';
+import { BANK_TX_IN_MATCH_TYPES, type BankTxInMatchType } from './bank-statement.dto';
 import { Processor, OnWorkerEvent } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { BankTransactionSource } from '@prisma/client';
@@ -18,7 +18,7 @@ export interface BankStatementPullJob {
 }
 
 /** Вид рознесення, дозволений для вхідного рядка (`match`), — єдиний, який auto-pull може обрати. */
-function isInMatchType(type: string): type is MatchTransactionDto['type'] {
+function isInMatchType(type: string): type is BankTxInMatchType {
   return (BANK_TX_IN_MATCH_TYPES as readonly string[]).includes(type);
 }
 
