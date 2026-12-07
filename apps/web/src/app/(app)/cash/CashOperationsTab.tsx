@@ -341,11 +341,18 @@ export default function CashOperationsTab({
   }, [arrivalTarget]);
   useEffect(() => {
     const target = pendingJumpRef.current;
-    if (!target || !operations?.some(o => o.id === target)) return;
+    if (!target || !operations) return;
+    if (!operations.some(o => o.id === target)) {
+      // `?open=` без каси й дня шукає лише в історії, що вже на екрані: не знайшлось у першій
+      // завантаженій — очікування знімається, інакше рядок сам вискочив би в панель пізніше, коли
+      // користувач змінить касу чи період. Перехід `jump` чекає далі: він сам обирає касу й день.
+      if (!jump && !opsLoading) pendingJumpRef.current = null;
+      return;
+    }
     pendingJumpRef.current = null;
     if (detailPanel.enabled) setPanelOpId(target);
     jumpTo(target, ARRIVAL_HIGHLIGHT_MS);
-  }, [operations, jumpTo, detailPanel.enabled]);
+  }, [operations, opsLoading, jump, jumpTo, detailPanel.enabled]);
 
   const onOpenShift = async () => {
     if (!selected) return;

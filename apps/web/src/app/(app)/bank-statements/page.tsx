@@ -24,7 +24,8 @@ const DIRECTION_TABS: { direction?: BankTxDirection; labelKey: string }[] = [
 ];
 
 function BankStatementsPageShell() {
-  // Ролі однакові для обох вкладок (перегляд платежів і керування рахунками — OWNER/ADMIN/ACCOUNTANT).
+  // Ролі однакові для обох вкладок (перегляд — OWNER/ADMIN/ACCOUNTANT; змінювати рахунки — лише
+  // OWNER/ADMIN, гейт у BankAccountsTab).
   useRequireAuth(['OWNER', 'ADMIN', 'ACCOUNTANT']);
   const { t } = useTranslation('bankStatements');
   const router = useRouter();

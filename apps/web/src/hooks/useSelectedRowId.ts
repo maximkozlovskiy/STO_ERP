@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { activateRow } from '@/lib/row-activation';
 
 export interface SelectedRowOptions {
@@ -23,7 +23,9 @@ export interface SelectedRowOptions {
  *   · панель вимкнули — вибір знімається;
  *   · рядок пішов зі списку (фільтр, пошук, інша сторінка, позначили на видалення) — вибір
  *     забувається, щоб панель не відкрилась сама, коли рядок повернеться;
- *   · `openId` — рядок за посиланням стає вибраним, щойно список відібрано до нього.
+ *   · `openId` — рядок за посиланням стає вибраним, щойно список відібрано до нього. Один раз на
+ *     id: фонове оновлення списку після дії (новий масив `rows`) не повертає в панель рядок, який
+ *     користувач уже закрив.
  *
  * `activate(id, open?)` — клік / Enter по рядку за `activateRow`: панель увімкнена — показати /
  * сховати рядок у панелі; вимкнена — `open` (картка), а без неї нічого.
@@ -43,8 +45,13 @@ export function useSelectedRowId<T extends { id: string }>(
   useEffect(() => {
     if (selectedId && !loading && !rows.some(r => r.id === selectedId)) setSelectedId(null);
   }, [selectedId, rows, loading]);
+  const appliedOpenRef = useRef<string | null>(null);
   useEffect(() => {
-    if (openId && panelEnabled && rows[0]?.id === openId) setSelectedId(openId);
+    if (!openId || !panelEnabled || appliedOpenRef.current === openId) return;
+    if (rows[0]?.id === openId) {
+      appliedOpenRef.current = openId;
+      setSelectedId(openId);
+    }
   }, [openId, rows, panelEnabled]);
 
   const deselect = useCallback(() => setSelectedId(null), []);

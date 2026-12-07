@@ -130,11 +130,19 @@ export default function VehicleMakesTab() {
   const [pendingId, setPendingId] = useState<string | null>(
     () => searchParams.get('open') ?? searchParams.get('make'),
   );
+  // Список устиг, а рядка в ньому немає (пошук його ховає, посилання на чужу / видалену марку) —
+  // очікування знімається: інакше марка сама вискочила б у панель пізніше, коли користувач змінить
+  // пошук.
+  const makesSettled = !makesQuery.isFetching;
   useEffect(() => {
-    if (!pendingId || !detailPanel.enabled || !visibleMakes.some(m => m.id === pendingId)) return;
-    setSelectedId(pendingId);
-    setPendingId(null);
-  }, [pendingId, visibleMakes, detailPanel.enabled, setSelectedId]);
+    if (!pendingId || !detailPanel.enabled) return;
+    if (visibleMakes.some(m => m.id === pendingId)) {
+      setSelectedId(pendingId);
+      setPendingId(null);
+    } else if (makesSettled) {
+      setPendingId(null);
+    }
+  }, [pendingId, visibleMakes, detailPanel.enabled, makesSettled, setSelectedId]);
 
   const modelsQuery = useVehicleModels(selected?.id ?? null, withDeleted, { fresh: true });
   const models = modelsQuery.data ?? [];

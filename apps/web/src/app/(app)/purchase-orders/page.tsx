@@ -136,6 +136,7 @@ import { StatusPill } from '@/components/ui/status-pill';
 import { ListFiltersRow, ListStatusRow } from '@/components/ui/list-toolbar';
 import { ExpiryBadge } from '@/components/ui/expiry-badge';
 import { RowDeleteButton } from '@/components/ui/row-delete-button';
+import { SUPPLIER_PAYMENT_URL_PARAM } from '../supplier-payments/supplier-payment-href';
 
 // Module-level formatter — produces YYYY-MM-DD in Kyiv local time (DST-aware).
 
@@ -285,6 +286,9 @@ function PurchaseOrdersPageClient() {
     (tab: PurchaseTab) => {
       const params = new URLSearchParams(searchParams.toString());
       params.set('tab', tab);
+      // Посилання на одну оплату постачальнику (`?openPayment=`) звужує її вкладку до цієї оплати —
+      // при переході між вкладками воно вже не описує екран.
+      params.delete(SUPPLIER_PAYMENT_URL_PARAM);
       // scroll: false — keep current scroll position (otherwise switching tabs scrolls
       // page-fill container to top, which is jarring in long lists).
       router.replace(`?${params.toString()}`, { scroll: false });
@@ -1794,6 +1798,7 @@ function PurchaseSchedulePage() {
   const setTab = (next: 'schedule' | 'payments') => {
     const params = new URLSearchParams(searchParams.toString());
     params.set('tab', next);
+    params.delete(SUPPLIER_PAYMENT_URL_PARAM);
     router.replace(`?${params.toString()}`, { scroll: false });
   };
   return (

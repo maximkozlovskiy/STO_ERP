@@ -38,6 +38,7 @@ vi.mock('next/navigation', async () =>
 );
 
 const apiFetchMock = vi.fn();
+vi.mock('@/lib/auth', () => ({ useAuth: () => ({ employee: { role: 'OWNER' } }) }));
 vi.mock('@/lib/api-client', () => ({
   apiFetch: (...args: unknown[]) => apiFetchMock(...args),
 }));

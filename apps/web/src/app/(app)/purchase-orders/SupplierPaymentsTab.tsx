@@ -320,6 +320,7 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
               key: 'reverse',
               label: t('list.actions.reverse'),
               destructive: true,
+              ...(busy ? { disabledReason: t('list.actions.busy') } : {}),
               onSelect: () => {
                 setFormError('');
                 setReversing(reversalTarget(p));

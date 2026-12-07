@@ -229,6 +229,11 @@ interface NdiDirectoryListProps<T extends { id: string }> {
   above?: ReactNode;
   /** Вікна правки й створення вкладки. */
   renderCard: (slot: DirectoryCardSlot<T>) => ReactNode;
+  /**
+   * Лише перегляд (роль без права змінювати довідник — сервер відповів би 403): ні «Додати», ні
+   * дій рядка, ні картки; рядки видно в таблиці й у панелі.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -303,6 +308,7 @@ export function NdiDirectoryList<T extends { id: string }>({
   emptyTitle,
   above,
   renderCard,
+  readOnly = false,
 }: NdiDirectoryListProps<T>) {
   const { t } = useTranslation('ndi');
   const { t: tc } = useTranslation('common');
@@ -332,7 +338,8 @@ export function NdiDirectoryList<T extends { id: string }>({
   const { openCard } = cardState;
 
   /** Дії рядка — однакові в меню «⋯» і в секції «Дії» панелі. */
-  const actionsFor = (r: T): RowMenuAction[] => [
+  const actionsFor = (r: T): RowMenuAction[] => (readOnly ? [] : editActions(r));
+  const editActions = (r: T): RowMenuAction[] => [
     { key: 'edit', label: tc('edit'), onSelect: () => openCard(r.id) },
     ...(extraActions?.(r) ?? []),
     ...(onDelete && (canDelete?.(r) ?? true)
@@ -375,10 +382,12 @@ export function NdiDirectoryList<T extends { id: string }>({
           <>
             <TableColumnsDropdown table={listPage.tableColumns} defaultKeysJson={defaultKeysJson} />
             <DetailPanelToggle enabled={detailPanel.enabled} onToggle={detailPanel.toggle} />
-            {toolbar}
-            <Button leftIcon={<Plus className="h-4 w-4" />} onClick={cardState.openCreate}>
-              {addLabel}
-            </Button>
+            {!readOnly && toolbar}
+            {!readOnly && (
+              <Button leftIcon={<Plus className="h-4 w-4" />} onClick={cardState.openCreate}>
+                {addLabel}
+              </Button>
+            )}
           </>
         }
       >
@@ -437,7 +446,7 @@ export function NdiDirectoryList<T extends { id: string }>({
         {visibleRows.map(r => (
           <TableRow
             key={r.id}
-            onClick={() => rowSelection.activate(r.id, () => openCard(r.id))}
+            onClick={() => rowSelection.activate(r.id, readOnly ? undefined : () => openCard(r.id))}
             className={cn(
               'group',
               rowClassName?.(r),
@@ -450,7 +459,7 @@ export function NdiDirectoryList<T extends { id: string }>({
         ))}
       </PanelListTable>
 
-      {renderCard(cardState.slot)}
+      {!readOnly && renderCard(cardState.slot)}
     </div>
   );
 }

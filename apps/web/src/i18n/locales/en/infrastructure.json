@@ -29,7 +29,7 @@
     "deleteError": "Failed to delete",
     "error": "Error",
     "save": "Save",
-    "confirmDeleteTitle": "Delete record?"
+    "confirmDeleteTitle": "Mark record for deletion?"
   },
   "zoneType": {
     "MECHANICAL": "Mechanical",

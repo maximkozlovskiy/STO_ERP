@@ -22,7 +22,7 @@ const render = (ui: ReactElement) =>
   );
 import { urlStore } from '@/__tests__/url-store';
 import { itFollowsRowClickStandard, tableRow, panelShows } from '@/__tests__/row-click-standard';
-import { rowMenuItem } from '@/__tests__/row-menu';
+import { rowMenuItem, rowMenuTrigger } from '@/__tests__/row-menu';
 
 vi.mock('next/navigation', async () =>
   (await import('@/__tests__/url-store')).navigationMock('/bank-statements'),
@@ -34,6 +34,8 @@ vi.mock('@/lib/api-client', () => ({
   apiBlobFetch: vi.fn(),
 }));
 vi.mock('@/lib/ref-cache', () => ({ getCached: () => null, setCache: vi.fn() }));
+const auth = vi.hoisted(() => ({ role: 'OWNER' }));
+vi.mock('@/lib/auth', () => ({ useAuth: () => ({ employee: { role: auth.role } }) }));
 
 import BankAccountsTab from '../BankAccountsTab';
 
@@ -66,6 +68,7 @@ const RESERVE = {
 };
 
 beforeEach(() => {
+  auth.role = 'OWNER';
   urlStore.reset('tab=accounts');
   localStorage.clear();
   apiFetchMock.mockReset();
@@ -163,5 +166,28 @@ describe('Банк. рахунки — стандарт списку з боко
       }),
     );
     await waitFor(() => expect(screen.queryByText(RESERVE.name)).not.toBeInTheDocument());
+  });
+
+  it('бухгалтер (POST / PATCH / DELETE /bank-accounts — лише OWNER / ADMIN): без «Додати», «⋯» і дій панелі', async () => {
+    auth.role = 'ACCOUNTANT';
+    render(<BankAccountsTab />);
+    await screen.findByText(ACCOUNT.name);
+    const row = tableRow(ACCOUNT.name);
+    expect(screen.queryByRole('button', { name: 'Додати рахунок' })).not.toBeInTheDocument();
+    expect(rowMenuTrigger(row)).toBeNull();
+
+    fireEvent.click(row);
+    await waitFor(() => expect(panelShows(ACCOUNT.name)).toBe(true));
+    const panel = panelRoot(ACCOUNT.name);
+    expect(within(panel).queryByRole('button', { name: 'Редагувати' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Видалити' })).not.toBeInTheDocument();
+  });
+
+  it('контроль: власник бачить «Додати» і «⋯» того самого рядка', async () => {
+    render(<BankAccountsTab />);
+    await screen.findByText(ACCOUNT.name);
+    const row = tableRow(ACCOUNT.name);
+    expect(screen.getByRole('button', { name: 'Додати рахунок' })).toBeInTheDocument();
+    expect(rowMenuTrigger(row)).not.toBeNull();
   });
 });

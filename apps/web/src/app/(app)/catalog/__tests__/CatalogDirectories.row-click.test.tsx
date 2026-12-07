@@ -300,7 +300,7 @@ describe('Каталог → Одиниці виміру — системна о
     expect(within(dialog).getByDisplayValue('Штука')).toBeDisabled();
   });
 
-  it('панель власної одиниці показує габарити зі схеми (ширину), порожні — ні', async () => {
+  it('панель власної одиниці показує тип і задану ширину зі схеми', async () => {
     renderTab(<UnitsTab />);
     await screen.findByText('Упаковка');
     await screen.findByRole('button', { name: 'Сховати бокову панель' });

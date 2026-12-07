@@ -29,7 +29,7 @@
     "deleteError": "Помилка видалення",
     "error": "Помилка",
     "save": "Зберегти",
-    "confirmDeleteTitle": "Видалити запис?"
+    "confirmDeleteTitle": "Позначити запис на видалення?"
   },
   "zoneType": {
     "MECHANICAL": "Механічна",

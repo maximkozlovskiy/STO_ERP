@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Landmark, RefreshCw } from 'lucide-react';
 import { apiFetch } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth';
 import { getCached, setCache, type RefCacheKey } from '@/lib/ref-cache';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -49,13 +50,19 @@ function cachedItems<T>(key: RefCacheKey): T[] | null {
   return cached && Array.isArray(cached.items) ? (cached.items as T[]) : null;
 }
 
+/** Ролі, яким сервер дозволяє створювати, змінювати й видаляти рахунок. */
+const MANAGE_ROLES: readonly string[] = ['OWNER', 'ADMIN'];
+
 /**
  * «Банківські платежі → Банк. рахунки» за стандартом списку з боковою панеллю (TECH-DEBT №25).
  * Меню «⋯» і панель — «Редагувати» (картка) і «Видалити»; бейдж «Авто-pull» видно в рядку.
- * Кеш `cache:bank-accounts` — завжди з поточним списком.
+ * Кеш `cache:bank-accounts` — завжди з поточним списком. Змінювати рахунки — лише OWNER / ADMIN
+ * (`@Roles` POST / PATCH / DELETE `/bank-accounts`); бухгалтер бачить список і панель без дій.
  */
 export default function BankAccountsTab() {
   const { t } = useTranslation('ndi');
+  const { employee } = useAuth();
+  const canManage = MANAGE_ROLES.includes(employee?.role ?? '');
   const yesNo = useYesNo();
   const dir = useDirectoryRows<BankAccountRow>(
     signal =>
@@ -196,6 +203,7 @@ export default function BankAccountsTab() {
         panelTitle={b => b.name}
         panelSubtitle={b => b.ibanUA}
         onDelete={del.remove}
+        readOnly={!canManage}
         addLabel={t('bankAccounts.addButton')}
         emptyIcon={Landmark}
         emptyTitle={t('bankAccounts.empty')}

@@ -65,6 +65,20 @@ describe('useSelectedRowId', () => {
     expect(result.current.selected).toBe(B);
   });
 
+  it('`openId` — один раз: закритий рядок не повертається в панель після оновлення списку', () => {
+    const { result, rerender } = setup({
+      rows: [B],
+      panelEnabled: true,
+      loading: false,
+      openId: 'b',
+    });
+    expect(result.current.selectedId).toBe('b');
+    act(() => result.current.deselect());
+    // Фонове оновлення після дії з «⋯» — новий масив із тим самим рядком.
+    rerender({ rows: [{ id: 'b' }], panelEnabled: true, loading: false, openId: 'b' });
+    expect(result.current.selectedId).toBeNull();
+  });
+
   it('`openId` з вимкненою панеллю рядок не вибирає', () => {
     const { result } = setup({ rows: [B], panelEnabled: false, loading: false, openId: 'b' });
     expect(result.current.selectedId).toBeNull();

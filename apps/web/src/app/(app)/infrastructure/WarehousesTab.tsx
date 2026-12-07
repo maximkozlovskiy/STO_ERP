@@ -162,6 +162,7 @@ export default function WarehousesTab() {
       extraPanelActions={extraPanelActions}
       emptyIcon={WarehouseIcon}
       externalError={mainError}
+      onDismissExternalError={() => setMainError('')}
       renderEditor={p => (
         <WarehouseModal {...p} branches={branches ?? []} warehouses={activeWarehouses ?? []} />
       )}

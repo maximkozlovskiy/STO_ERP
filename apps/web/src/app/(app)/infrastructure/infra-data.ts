@@ -81,12 +81,15 @@ export function useInfraList<T extends InfraRow>(
 
 /**
  * Скинути кеш усієї інфраструктури після дії (збереження, видалення, «основний склад»). Фонова
- * інвалідація: TanStack сам перезапитує активні списки й сам тримає їх стан помилки — чекати нічого.
+ * інвалідація: TanStack сам перезапитує списки й сам тримає їх стан помилки — чекати нічого.
+ * `refetchType: 'all'`: у режимі «Показати видалені» список БЕЗ видалених неактивний, а саме його
+ * запит пише ref-cache (офлайн-вибір філії / зони / підйомника в картках) — без перечитування кеш
+ * лишав би щойно видалений запис до перемикання режиму.
  */
 export function useInvalidateInfra(): () => void {
   const qc = useQueryClient();
   return useCallback(() => {
-    void qc.invalidateQueries({ queryKey: infraKeys.all });
+    void qc.invalidateQueries({ queryKey: infraKeys.all, refetchType: 'all' });
   }, [qc]);
 }
 
