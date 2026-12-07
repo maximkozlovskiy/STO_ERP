@@ -1,8 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { translateError } from '@sto/shared';
+import { TRANSACTION_TIMEOUT_MS, translateError } from '@sto/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CacheService } from '../../redis/cache.service';
 import { getLocale } from '../../common/tenant/tenant-context';
+import { formatMoneyForMessage } from '../../common/utils/money';
 import { CashService } from '../cash/cash.service';
 import {
   CashRegisterResponseDto,
@@ -204,19 +205,39 @@ export class CashRegistersService {
     // but the actual mutation is the atomic guarded path.
     const existing = await this.prisma.cashRegister.findFirst({
       where: { id, orgId, deletedAt: null },
-      select: { branchId: true },
+      select: { branchId: true, currency: { select: { code: true } } },
     });
     if (!existing)
       throw new NotFoundException(translateError('err.cashRegister.notFound', getLocale()));
     // Видалена каса зникає з вкладки «Операції», а `GET /cash-shifts/current` з нею дає 404 —
     // відкриту зміну не було б чим закрити (BR-CASH-028).
     await this.assertNoOpenShift(orgId, id);
-    const result = await this.prisma.cashRegister.updateMany({
-      where: { id, orgId, deletedAt: null },
-      data: { deletedAt: new Date() },
-    });
-    if (result.count === 0)
-      throw new NotFoundException(translateError('err.cashRegister.notFound', getLocale()));
+    await this.prisma.$transaction(
+      async tx => {
+        // BR-CASH-035: касу з грошима позначити на видалення не можна — інакше готівка зникла б
+        // разом із касою (вкладка «Операції» видаленої каси не показує). Залишок читається під
+        // тим самим блокуванням, що й кожна касова операція (`CashService.createOperation`):
+        // прихід, що чекав черги, після позначки побачить касу видаленою й відмовить.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cash-register:${id}`}))`;
+        const balance = await this.cash.getBalance(orgId, id, tx);
+        if (Math.abs(balance) >= 0.005) {
+          const locale = getLocale();
+          throw new BadRequestException(
+            translateError('err.cashRegister.hasBalance', locale, {
+              balance: formatMoneyForMessage(balance, locale),
+              currency: existing.currency.code,
+            }),
+          );
+        }
+        const result = await tx.cashRegister.updateMany({
+          where: { id, orgId, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
+        if (result.count === 0)
+          throw new NotFoundException(translateError('err.cashRegister.notFound', getLocale()));
+      },
+      { timeout: TRANSACTION_TIMEOUT_MS },
+    );
     await this.cache.del(cacheKey(orgId));
     await this.cache.del(cacheKey(orgId, existing.branchId));
   }

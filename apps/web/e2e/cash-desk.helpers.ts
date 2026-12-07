@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { apiCall } from './api-helpers';
+import { apiCall, emptyAndDeleteCashRegister } from './api-helpers';
 
 /**
  * Спільні помічники сценаріїв «каса як місце готівкових оплат»: сторінок оплат клієнтів і
@@ -70,7 +70,7 @@ export async function createPlainRegister(
 }
 
 export async function deleteRegister(page: Page, token: string, id: string) {
-  await apiCall(page, token, 'DELETE', `/cash-registers/${id}`);
+  await emptyAndDeleteCashRegister((m, p, b) => apiCall(page, token, m, p, b), id);
 }
 
 /** Обирає касу у вкладці «Операції» й відкриває картку внесення або видачі. */

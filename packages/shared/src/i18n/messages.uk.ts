@@ -314,6 +314,8 @@ export const uk: Record<string, string> = {
     'Провайдера ПРРО не налаштовано для цієї філії — спершу введіть його креди у Налаштуваннях',
   'err.cashRegister.shiftOpen':
     'На касі відкрита зміна — спершу закрийте її (Z-звіт) на вкладці «Операції»',
+  'err.cashRegister.hasBalance':
+    'На касі є гроші: {{balance}} {{currency}}. Перемістіть або видайте їх, тоді позначайте касу на видалення',
 
   // ── Exception-повідомлення: warranties-модуль ──
   'err.warranty.notFound': 'Гарантію не знайдено',

@@ -29,6 +29,8 @@ describe('CashRegistersService — каса з відкритою зміною (
     garageBranch: { findFirst: ReturnType<typeof vi.fn> };
     branchProviderConfig: { findFirst: ReturnType<typeof vi.fn> };
     cashShift: { findFirst: ReturnType<typeof vi.fn> };
+    $executeRaw: ReturnType<typeof vi.fn>;
+    $transaction: ReturnType<typeof vi.fn>;
   };
   const cache = { get: vi.fn(), set: vi.fn(), del: vi.fn().mockResolvedValue(undefined) };
   const cash = { getBalance: vi.fn().mockResolvedValue(0) };
@@ -53,6 +55,7 @@ describe('CashRegistersService — каса з відкритою зміною (
           branchId: BRANCH,
           isFiscal: true,
           fiscalProvider: null,
+          currency: { code: 'UAH' },
         }),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findFirstOrThrow: vi.fn().mockResolvedValue({
@@ -75,7 +78,11 @@ describe('CashRegistersService — каса з відкритою зміною (
       garageBranch: { findFirst: vi.fn() },
       branchProviderConfig: { findFirst: vi.fn() },
       cashShift: { findFirst: vi.fn().mockResolvedValue(null) },
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      // Позначка на видалення — у транзакції з блокуванням каси (BR-CASH-035): той самий мок.
+      $transaction: vi.fn(),
     };
+    prisma.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) => fn(prisma));
     svc = new CashRegistersService(prisma as never, cache as never, cash as never);
   });
 

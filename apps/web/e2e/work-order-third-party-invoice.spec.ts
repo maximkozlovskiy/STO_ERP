@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { apiCall, getToken } from './api-helpers';
+import { apiCall, emptyAndDeleteCashRegister, getToken } from './api-helpers';
 import { ensureVehicleModel } from './vehicle-directory';
 
 test.use({ storageState: 'e2e/.auth/admin.json' });
@@ -217,6 +217,14 @@ test.describe('Рахунок наряду іншому платнику (стр
     if (ctx.methodId) await removed(`/payment-methods/${ctx.methodId}`);
     if (ctx.workId) await removed(`/works/${ctx.workId}`);
     if (ctx.categoryId) await removed(`/work-categories/${ctx.categoryId}`);
+    // Каса спеку отримує оплату — без обнулення позначити її на видалення не можна (BR-CASH-035).
+    if (ctx.registerId) {
+      const del = await emptyAndDeleteCashRegister(
+        (m, path, b) => apiCall(p, token, m, path, b),
+        ctx.registerId,
+      );
+      expect.soft(del.status, `прибирання каси: ${JSON.stringify(del.body)}`).toBeLessThan(300);
+    }
     await bctx.close();
   });
 

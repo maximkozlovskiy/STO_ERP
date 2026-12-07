@@ -129,3 +129,26 @@ export async function apiRequest<T = unknown>(
     ms => new Promise(resolve => setTimeout(resolve, ms)),
   );
 }
+
+/**
+ * Прибирання каси спеку: касу з грошима позначити на видалення не можна (BR-CASH-035), тож
+ * спершу залишок обнуляється ручною операцією (видача або внесення), потім — DELETE.
+ * `call` — `apiCall` чи `apiRequest`, уже прив'язаний до сторінки / контексту й токена.
+ * Повертає відповідь DELETE.
+ */
+export async function emptyAndDeleteCashRegister(
+  call: (method: string, path: string, body?: unknown) => Promise<ApiResult<unknown>>,
+  registerId: string,
+): Promise<ApiResult<unknown>> {
+  const reg = await call('GET', `/cash-registers/${registerId}`);
+  const balance = Number((reg.body as { balance?: number | string } | null)?.balance ?? 0);
+  if (Math.abs(balance) >= 0.005) {
+    await call('POST', `/cash-registers/${registerId}/operations`, {
+      direction: balance > 0 ? 'OUT' : 'IN',
+      amount: Math.abs(Math.round(balance * 100) / 100),
+      reason: balance > 0 ? 'MANUAL_OUT' : 'MANUAL_IN',
+      notes: 'E2E: обнулення каси перед видаленням',
+    });
+  }
+  return call('DELETE', `/cash-registers/${registerId}`);
+}

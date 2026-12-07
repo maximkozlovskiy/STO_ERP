@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { clickRowMenuItem, rowMenuButton } from './row-click';
-import { apiCall, apiRequest, getToken } from './api-helpers';
+import { apiCall, apiRequest, emptyAndDeleteCashRegister, getToken } from './api-helpers';
 import {
   createCounterparty,
   createPlainRegister,
@@ -171,7 +171,10 @@ test.describe('Реєстр «Оплати клієнтів» (BR-PAY-036)', () 
       expect.soft(del.status, 'DELETE способу оплати').toBeLessThan(300);
     }
     if (state.registerId) {
-      const del = await apiRequest(request, token, 'DELETE', `/cash-registers/${state.registerId}`);
+      const del = await emptyAndDeleteCashRegister(
+        (m, path, b) => apiRequest(request, token, m, path, b),
+        state.registerId,
+      );
       expect.soft(del.status, `DELETE каси: ${JSON.stringify(del.body)}`).toBeLessThan(300);
     }
     if (state.cpId) {

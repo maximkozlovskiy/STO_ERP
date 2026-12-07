@@ -44,10 +44,10 @@
     "typeRegular": "Звичайна",
     "prroBadge": "ПРРО: {{provider}}",
     "prroBadgeTitle": "Підключений провайдер ПРРО",
-    "deleteAria": "Видалити",
-    "deleteConfirmTitle": "Видалити касу?",
-    "deleteConfirmMessage": "Касу «{{name}}» буде видалено. Історія операцій залишиться.",
-    "deleted": "Касу видалено",
+    "deleteAria": "Позначити на видалення",
+    "deleteConfirmTitle": "Позначити касу на видалення?",
+    "deleteConfirmMessage": "Касу «{{name}}» буде позначено на видалення. Історія операцій залишиться.",
+    "deleted": "Касу позначено на видалення",
     "deleteError": "Помилка видалення",
     "modalTitleEdit": "Редагувати касу",
     "modalTitleCreate": "Нова каса",
@@ -65,7 +65,8 @@
     "providerDefault": "Активний провайдер філії (за замовчуванням)",
     "noProviders": "Немає налаштованих провайдерів ПРРО для філії. Додайте їх у Налаштування → Фіскалізація.",
     "fieldProviderRegId": "ID каси провайдера (необовʼязково)",
-    "providerRegIdPlaceholder": "Checkbox cashRegisterId; Вчасно — у токені"
+    "providerRegIdPlaceholder": "Checkbox cashRegisterId; Вчасно — у токені",
+    "deleteBlockedBalance": "На касі є гроші — позначити на видалення можна лише касу з нульовим залишком"
   },
   "operations": {
     "fiscalSuffix": "(фіскальна)",

@@ -9,6 +9,7 @@ import {
   openCashCard,
   pickInCard,
 } from './cash-desk.helpers';
+import { emptyAndDeleteCashRegister } from './api-helpers';
 
 test.use({ storageState: 'e2e/.auth/admin.json' });
 test.describe.configure({ mode: 'serial' });
@@ -114,7 +115,10 @@ test.describe('Повернення клієнту не більше переп�
     await p.goto('/cash');
     const token = await getToken(p);
     if (registerId) {
-      const del = await apiCall(p, token, 'DELETE', `/cash-registers/${registerId}`);
+      const del = await emptyAndDeleteCashRegister(
+        (m, path, b) => apiCall(p, token, m, path, b),
+        registerId,
+      );
       expect.soft(del.status, 'каса спеку видалена').toBeLessThan(300);
     }
     // Контрагент з рухом по розрахунках може не видалятись — тоді лишається з префіксом «000 E2E».

@@ -177,6 +177,9 @@ export default function CashRegistersTab({ canManage = false }: { canManage?: bo
     }
   };
 
+  /** BR-CASH-035: залишок ≠ 0 (з урахуванням недостачі) — позначати на видалення не можна. */
+  const hasMoney = (r: CashRegister) => Math.abs(Number(r.balance) || 0) >= 0.005;
+
   const remove = async (r: CashRegister) => {
     if (
       !(await confirm({
@@ -278,15 +281,27 @@ export default function CashRegistersTab({ canManage = false }: { canManage?: bo
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void remove(r)}
-                        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
-                        title={t('registers.deleteAria')}
+                      {/* BR-CASH-035: касу з грошима позначити на видалення не можна — кнопка
+                          недоступна з підказкою (сервер однаково відмовить 400). Обгортка тримає
+                          підказку: вимкнена кнопка подій миші не отримує. */}
+                      <span
+                        title={
+                          hasMoney(r)
+                            ? t('registers.deleteBlockedBalance')
+                            : t('registers.deleteAria')
+                        }
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void remove(r)}
+                          disabled={hasMoney(r)}
+                          aria-label={t('registers.deleteAria')}
+                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-destructive/70 hover:text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </span>
                     </div>
                   </TableCell>
                 )}

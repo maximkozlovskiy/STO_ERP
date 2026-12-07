@@ -474,6 +474,7 @@ export const VALIDATION_KEYS = [
   'err.cashRegister.prroOnlyFiscal',
   'err.cashRegister.prroNotConfigured',
   'err.cashRegister.shiftOpen',
+  'err.cashRegister.hasBalance',
   // Exception-повідомлення: tasks-модуль (BR-TASK-*)
   'err.task.notFound',
   'err.task.assigneeNotFound',

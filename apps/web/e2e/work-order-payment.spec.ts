@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { rowBodyCell } from './row-click';
-import { apiCall } from './api-helpers';
+import { apiCall, emptyAndDeleteCashRegister } from './api-helpers';
 import { ensureVehicleModel } from './vehicle-directory';
 
 test.use({ storageState: 'e2e/.auth/admin.json' });
@@ -223,7 +223,11 @@ test.describe('Оплата наряду з документа наряду', ()
     if (ctx.methodId) await api(p, token, 'DELETE', `/payment-methods/${ctx.methodId}`);
     if (ctx.workId) await api(p, token, 'DELETE', `/works/${ctx.workId}`);
     if (ctx.categoryId) await api(p, token, 'DELETE', `/work-categories/${ctx.categoryId}`);
-    if (ctx.registerId) await api(p, token, 'DELETE', `/cash-registers/${ctx.registerId}`);
+    if (ctx.registerId)
+      await emptyAndDeleteCashRegister(
+        (m, path, b) => apiCall(p, token, m, path, b),
+        ctx.registerId,
+      );
     await bctx.close();
   });
 

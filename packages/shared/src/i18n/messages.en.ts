@@ -309,6 +309,8 @@ export const en: Record<string, string> = {
     'The PRRO provider is not configured for this branch — first enter its credentials in Settings',
   'err.cashRegister.shiftOpen':
     'The cash register has an open shift — close it first (Z-report) on the "Operations" tab',
+  'err.cashRegister.hasBalance':
+    'The cash register still holds {{balance}} {{currency}}. Move or pay it out first, then mark the register for deletion',
 
   // ── Exception messages: warranties module ──
   'err.warranty.notFound': 'Warranty not found',

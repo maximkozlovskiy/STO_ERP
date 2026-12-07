@@ -44,10 +44,10 @@
     "typeRegular": "Regular",
     "prroBadge": "PRRO: {{provider}}",
     "prroBadgeTitle": "Connected PRRO provider",
-    "deleteAria": "Delete",
-    "deleteConfirmTitle": "Delete cash register?",
-    "deleteConfirmMessage": "Cash register “{{name}}” will be deleted. Operation history will remain.",
-    "deleted": "Cash register deleted",
+    "deleteAria": "Mark for deletion",
+    "deleteConfirmTitle": "Mark the cash register for deletion?",
+    "deleteConfirmMessage": "The cash register «{{name}}» will be marked for deletion. Its operation history stays.",
+    "deleted": "Cash register marked for deletion",
     "deleteError": "Deletion failed",
     "modalTitleEdit": "Edit cash register",
     "modalTitleCreate": "New cash register",
@@ -65,7 +65,8 @@
     "providerDefault": "Branch active provider (default)",
     "noProviders": "No PRRO providers configured for the branch. Add them in Settings → Fiscalisation.",
     "fieldProviderRegId": "Provider register ID (optional)",
-    "providerRegIdPlaceholder": "Checkbox cashRegisterId; Vchasno — in the token"
+    "providerRegIdPlaceholder": "Checkbox cashRegisterId; Vchasno — in the token",
+    "deleteBlockedBalance": "The cash register holds money — only a register with a zero balance can be marked for deletion"
   },
   "operations": {
     "fiscalSuffix": "(fiscal)",
