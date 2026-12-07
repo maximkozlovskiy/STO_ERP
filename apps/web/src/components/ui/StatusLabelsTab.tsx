@@ -345,6 +345,7 @@ export function StatusLabelsTab<T extends StatusLabel>({
           !loadError &&
           filtered.length === 0 && (
             <ListEmptyState
+              withoutDates
               icon={Tag}
               title={labels.emptyTitle}
               description={labels.emptyDescription}

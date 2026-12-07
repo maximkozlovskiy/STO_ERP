@@ -427,6 +427,7 @@ export default function VehicleMakesTab() {
           !makesQuery.isError &&
           visibleMakes.length === 0 && (
             <ListEmptyState
+              withoutDates
               icon={Car}
               title={t('vehicleMakesTab.make.empty')}
               filtered={!!needle}

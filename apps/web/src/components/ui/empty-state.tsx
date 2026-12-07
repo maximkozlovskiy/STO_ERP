@@ -83,6 +83,11 @@ interface ListEmptyStateProps extends Omit<EmptyStateProps, 'action'> {
   filtered: boolean;
   /** Зняти всі фільтри списку, зокрема дати. Немає — без кнопки. */
   onResetFilters?: () => void;
+  /**
+   * У списку немає фільтра дат (довідники: пошук, статус) — підказка без «зокрема період дат»,
+   * інакше вона посилає шукати фільтр, якого на екрані немає.
+   */
+  withoutDates?: boolean;
   /** Дія порожнього списку без фільтрів (наприклад, «Створити»). */
   action?: ReactNode;
 }
@@ -95,6 +100,7 @@ interface ListEmptyStateProps extends Omit<EmptyStateProps, 'action'> {
 function ListEmptyState({
   filtered,
   onResetFilters,
+  withoutDates = false,
   title,
   description,
   action,
@@ -107,7 +113,7 @@ function ListEmptyState({
     <EmptyState
       {...rest}
       title={t('emptyFiltered.title')}
-      description={t('emptyFiltered.desc')}
+      description={t(withoutDates ? 'emptyFiltered.descNoDates' : 'emptyFiltered.desc')}
       action={
         onResetFilters ? (
           <Button

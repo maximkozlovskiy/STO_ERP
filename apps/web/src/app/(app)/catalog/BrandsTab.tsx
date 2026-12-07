@@ -291,6 +291,7 @@ export default function BrandsTab() {
           !loadError &&
           filtered.length === 0 && (
             <ListEmptyState
+              withoutDates
               icon={Tag}
               title={t('brands.emptyTitle')}
               description={t('brands.emptyDescription')}

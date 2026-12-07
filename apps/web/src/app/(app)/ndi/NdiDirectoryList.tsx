@@ -424,6 +424,7 @@ export function NdiDirectoryList<T extends { id: string }>({
           !loadError &&
           visibleRows.length === 0 && (
             <ListEmptyState
+              withoutDates
               icon={emptyIcon}
               title={needle ? tc('nothingFound') : emptyTitle}
               filtered={!!needle}

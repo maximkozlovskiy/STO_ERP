@@ -58,6 +58,16 @@ describe('ListEmptyState', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Скинути фільтри' }));
     expect(reset).toHaveBeenCalledTimes(1);
   });
+
+  // Bug #1088: довідники без фільтра дат (одиниці, НДІ, інфраструктура…) радили «зокрема період
+  // дат» — поля, якого на екрані немає.
+  it('список без фільтра дат — підказка без «період дат»', () => {
+    const { rerender } = render(<ListEmptyState title="Одиниць немає" filtered withoutDates />);
+    expect(screen.getByText('Змініть або скиньте пошук і фільтри')).toBeInTheDocument();
+    expect(screen.queryByText(/період дат/)).toBeNull();
+    rerender(<ListEmptyState title="Одиниць немає" filtered />);
+    expect(screen.getByText(/зокрема період дат/)).toBeInTheDocument();
+  });
 });
 
 describe('KpiCard — тренд', () => {

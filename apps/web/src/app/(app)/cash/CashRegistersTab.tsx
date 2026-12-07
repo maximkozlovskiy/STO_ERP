@@ -379,6 +379,7 @@ export default function CashRegistersTab({ canManage = false }: { canManage?: bo
           !listError &&
           rows.length === 0 && (
             <ListEmptyState
+              withoutDates
               icon={Landmark}
               title={q ? t('registers.notFound') : t('registers.empty')}
               description={q ? undefined : t('registers.emptyDescription')}

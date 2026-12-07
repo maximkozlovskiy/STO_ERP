@@ -625,6 +625,7 @@ function PricingRulesInner() {
           !loadError &&
           filteredRules.length === 0 && (
             <ListEmptyState
+              withoutDates
               icon={Tag}
               title={t('empty.title')}
               description={t('empty.description')}

@@ -296,6 +296,7 @@ export function InfraListTab<T extends InfraRow>({
           !error &&
           filtered.length === 0 && (
             <ListEmptyState
+              withoutDates
               icon={emptyIcon}
               title={t(`empty.${kind}`)}
               filtered={!!q}

@@ -365,6 +365,7 @@ export default function UnitsTab() {
           !loadError &&
           filtered.length === 0 && (
             <ListEmptyState
+              withoutDates
               icon={Ruler}
               title={t('units.empty')}
               filtered={!!q}
