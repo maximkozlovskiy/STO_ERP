@@ -1,38 +1,46 @@
 'use client';
 
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import dynamic from 'next/dynamic';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { keepPreviousData } from '@tanstack/react-query';
-import { pricingRulesKeys } from '@/hooks/api/usePricingRules';
-import { Plus, Pencil, Trash2, Upload, Tag, RefreshCw, Search } from 'lucide-react';
+import { Pencil, Trash2, Upload, Tag, RefreshCw, Plus } from 'lucide-react';
 import { useAuth, useRequireAuth } from '@/lib/auth';
-import { apiFetch, apiMultipartFetch } from '@/lib/api-client';
+import { apiFetch } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
-import { downloadBlob } from '@/lib/download';
-import { Button } from '@/components/ui/button';
-import { AnimatedBody } from '@/components/ui/modal';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { pricingRulesKeys, usePricingRules } from '@/hooks/api/usePricingRules';
+import { useQueryClient } from '@tanstack/react-query';
+import { useDebounce } from '@/hooks/useDebounce';
+import { useListPage } from '@/hooks/useListPage';
+import { useSortState } from '@/hooks/useSortState';
 import { useConfirm } from '@/hooks/useConfirm';
-import { Spinner } from '@/components/ui/spinner';
-import { EmptyState } from '@/components/ui/empty-state';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { ListEmptyState } from '@/components/ui/empty-state';
+import { ListLoadError } from '@/components/ui/list-load-error';
+import { ListFiltersRow, ListStatusRow } from '@/components/ui/list-toolbar';
+import { ListSearchInput } from '@/components/ui/list-search-input';
+import { StatusPill } from '@/components/ui/status-pill';
+import { SavedFiltersBar, SaveFilterButton } from '@/components/ui/saved-filters-bar';
+import { TableColumnsDropdown } from '@/components/ui/columns-dropdown';
+import { DetailPanelToggle } from '@/components/ui/detail-panel-toggle';
+import { ListTableLayout } from '@/components/ui/list-table-layout';
+import { DetailPanel, PanelField, PanelSection } from '@/components/ui/detail-panel';
 import {
-  Table,
-  TableHeader,
   TableBody,
   TableRow,
-  TableHead,
   TableCell,
+  TableLoadingRow,
+  ListTableHeader,
 } from '@/components/ui/table';
+import { CatalogHelp } from '@/components/ui/help-popover';
+import { buildPanelFields, schemaToPanelConfigFields } from '@/lib/panel-schema';
+import { PRICING_RULE_PANEL_SCHEMA } from '@/lib/panel-schemas/pricing-rule';
+import { activateRow } from '@/lib/row-activation';
+import { useUrlCard } from '@/lib/url-card';
 import { fmtMoney, fmtDate } from '@/lib/format';
-import { Input } from '@/components/ui/input';
-import { ListFiltersRow } from '@/components/ui/list-toolbar';
-import { useDebounce } from '@/hooks/useDebounce';
 import { cn } from '@/lib/utils';
-import { getCached, setCache } from '@/lib/ref-cache';
 import {
   type Brand,
   type PricingRule,
@@ -44,12 +52,56 @@ import {
   buildUpdatePayload,
   ruleToForm,
 } from './types';
-import { CatalogHelp } from '@/components/ui/help-popover';
+import PriceListImportModal from './PriceListImportModal';
+import { getCached, setCache } from '@/lib/ref-cache';
 
 // Heavy form modal — лише при першому відкритті (Створити/Редагувати правило).
 // Виносимо у окремий chunk: Modal + 8+ Input/Select/Tier rows = ~350 LOC JSX, не
 // потрібні поки користувач переглядає таблицю правил.
 const RuleFormModal = dynamic(() => import('./RuleFormModal'), { ssr: false });
+
+/**
+ * Хто керує правилами: створює, змінює, видаляє, перераховує, бере шаблон списку розцінки.
+ * Сервер на ці дії пускає лише OWNER / ADMIN (шаблон — ще XLSX_MANAGER, але сторінка йому
+ * закрита). Комірник бачить правила й розцінює список — кнопки, що дали б 403, йому не показуємо.
+ */
+const RULE_MANAGER_ROLES = ['OWNER', 'ADMIN'];
+
+const COLUMN_DEFS: Array<{ key: string; labelKey: string; defaultVisible?: boolean }> = [
+  { key: 'date', labelKey: 'table.date', defaultVisible: true },
+  { key: 'name', labelKey: 'table.name', defaultVisible: true },
+  { key: 'type', labelKey: 'table.type', defaultVisible: true },
+  { key: 'supplier', labelKey: 'table.supplier', defaultVisible: true },
+  { key: 'brand', labelKey: 'table.brand', defaultVisible: true },
+  { key: 'scope', labelKey: 'table.scope', defaultVisible: true },
+  { key: 'value', labelKey: 'table.value', defaultVisible: true },
+  { key: 'priority', labelKey: 'table.priority', defaultVisible: true },
+  { key: 'status', labelKey: 'table.status', defaultVisible: true },
+];
+const COLUMNS_DEFAULT_KEYS_JSON = JSON.stringify(COLUMN_DEFS.map(c => c.key));
+const RIGHT_ALIGNED = ['value', 'priority'] as const;
+
+/** Порядок — серверний (новіші першими); сортованих колонок немає. */
+const NO_SORT_KEYS: Partial<Record<string, string>> = {};
+
+/** Масових дій немає: правила змінюються по одному. */
+const NO_BULK = {
+  count: 0,
+  selected: new Set<string>() as ReadonlySet<string>,
+  clear: () => undefined,
+  allSelected: false,
+  someSelected: false,
+  toggleAll: () => undefined,
+};
+
+type StatusFilter = '' | 'active' | 'inactive';
+const STATUS_FILTERS: readonly StatusFilter[] = ['', 'active', 'inactive'];
+
+interface PricingRuleFilters extends Record<string, unknown> {
+  search: string;
+  status: StatusFilter;
+}
+const EMPTY_FILTERS: PricingRuleFilters = { search: '', status: '' };
 
 function valueLabel(rule: PricingRule, t: TFunction): string {
   switch (rule.type) {
@@ -83,22 +135,42 @@ function scopeLabel(rule: PricingRule, t: TFunction): string {
   return t('row.allAssortment');
 }
 
-/**
- * Хто керує правилами: створює, змінює, видаляє, перераховує, бере шаблон списку розцінки.
- * Сервер на ці дії пускає лише OWNER / ADMIN (шаблон — ще XLSX_MANAGER, але сторінка йому
- * закрита). Комірник бачить правила й розцінює список — кнопки, що дали б 403, йому не показуємо.
- */
-const RULE_MANAGER_ROLES = ['OWNER', 'ADMIN'];
-
 /** Підказка до «Товари: N»: назви, якщо всі вони вмістились у `goodsPreview` (N ≤ 3). */
 function scopeTitle(rule: PricingRule): string | undefined {
   if (rule.goodsCount === 0 || rule.goodsCount > rule.goodsPreview.length) return undefined;
   return rule.goodsPreview.map(g => g.name).join(', ');
 }
 
+const typeLabel = (rule: PricingRule, t: TFunction): string =>
+  TYPE_LABELS[rule.type] ? t(TYPE_LABELS[rule.type]) : rule.type;
+
+const supplierLabel = (rule: PricingRule, t: TFunction): string =>
+  rule.supplierId ? (rule.supplierName ?? '—') : t('row.allAssortment');
+
+function StatusBadge({ active }: { active: boolean }) {
+  const { t } = useTranslation('pricingRules');
+  return (
+    <Badge variant={active ? 'success' : 'secondary'}>
+      {active ? t('row.active') : t('row.inactive')}
+    </Badge>
+  );
+}
+
+function TiersList({ rule }: { rule: PricingRule }) {
+  return (
+    <div className="text-[12px] text-muted-foreground space-y-0.5 tabular-nums">
+      {rule.tiers.map(tier => (
+        <div key={tier.id}>
+          {tier.costMin}–{tier.costMax ?? '∞'} ₴ → {tier.percentValue}%
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 
-export default function PricingRulesClient() {
+function PricingRulesInner() {
   useRequireAuth(['OWNER', 'ADMIN', 'STOREKEEPER']);
   const { employee } = useAuth();
   const canManage = RULE_MANAGER_ROLES.includes(employee?.role ?? '');
@@ -106,49 +178,49 @@ export default function PricingRulesClient() {
   const { t } = useTranslation('pricingRules');
   const { confirm, dialogProps } = useConfirm();
   const qc = useQueryClient();
-  const { data: rules = [], isLoading: loading } = useQuery<PricingRule[]>({
-    queryKey: pricingRulesKeys.list(),
-    queryFn: ({ signal }) =>
-      apiFetch<{ items: PricingRule[]; total: number }>('/pricing-rules', { signal }).then(
-        d => d.items,
-      ),
-    enabled: true,
-    staleTime: 30_000,
-    placeholderData: keepPreviousData,
-  });
-  // Фонова інвалідація: TanStack сам перезапитує активні queries і сам тримає їхній
-  // error-стан (його показує таблиця правил). Чекати нічого — тому `: void`, щоб усі
-  // виклики `load()` разом перестали світитись no-floating-promises.
-  const invalidateRules = (): void => void qc.invalidateQueries({ queryKey: pricingRulesKeys.all });
-  const [search, setSearch] = useState('');
-  const debouncedSearch = useDebounce(search);
+  const { data: rules = [], isLoading: loading, error: loadError, refetch } = usePricingRules();
+  // Фонова інвалідація: TanStack сам перезапитує активні queries. Чекати нічого — тому `: void`.
+  const invalidateRules = useCallback(
+    (): void => void qc.invalidateQueries({ queryKey: pricingRulesKeys.all }),
+    [qc],
+  );
+
+  const columns = useMemo(() => COLUMN_DEFS.map(c => ({ ...c, label: t(c.labelKey) })), [t]);
+  const listPage = useListPage<PricingRuleFilters>('pricing-rules', columns);
+  const {
+    changeFilter,
+    filterSetter,
+    visibleColumns,
+    detailPanel,
+    panelConfig,
+    savedFilters: { saved: savedFilters, save: saveFilter, remove: removeFilter },
+    features,
+    activeSavedFilterId,
+    setActiveSavedFilterId,
+  } = listPage;
+  // Масових дій немає — прапорців вибору теж (шапка й ширина рядка без них).
+  const list = useMemo(
+    () => ({ ...listPage, features: { ...features, bulkActionsEnabled: false } }),
+    [listPage, features],
+  );
+  const colSpan = visibleColumns.length + 1;
+  const sorting = useSortState('createdAt', 'desc');
+
+  const [filters, setFilters] = useState<PricingRuleFilters>(EMPTY_FILTERS);
+  const setField = useCallback(
+    <K extends keyof PricingRuleFilters>(key: K) =>
+      filterSetter((value: PricingRuleFilters[K]) => setFilters(f => ({ ...f, [key]: value }))),
+    [filterSetter],
+  );
+  const debouncedSearch = useDebounce(filters.search);
+
   const [brands, setBrands] = useState<Brand[]>([]);
   const [error, setError] = useState('');
   const [modal, setModal] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editRule, setEditRule] = useState<PricingRule | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [applyingId, setApplyingId] = useState<string | null>(null);
-
-  const [showPricingImport, setShowPricingImport] = useState(false);
-  const [pricingFile, setPricingFile] = useState<File | null>(null);
-  const [pricingImporting, setPricingImporting] = useState(false);
-  interface PricingImportResult {
-    found: number;
-    updated: number;
-    /** Товари без жодного правила: ціну не змінено (№17). */
-    noRule: number;
-    notFound: string[];
-    details: {
-      goodId: string;
-      goodName: string;
-      sku: string | null;
-      costPrice: number;
-      oldSalePrice: number;
-      newSalePrice: number;
-      noRule: boolean;
-    }[];
-  }
-  const [pricingImportResult, setPricingImportResult] = useState<PricingImportResult | null>(null);
 
   // tracking mounted state — refetch після create/update/delete не повинен setState
   // на unmounted компонент (race коли користувач перейшов на іншу сторінку).
@@ -160,30 +232,57 @@ export default function PricingRulesClient() {
     };
   }, []);
 
-  const load = invalidateRules;
-
-  // sto-optimize: memoize filter — typing in `search` re-renders parent on every
-  // keystroke, але реальний `debouncedSearch` змінюється раз на ~300ms; без useMemo
-  // `.filter()` біжить по всіх правилах на КОЖЕН keystroke навіть коли predicate
-  // ідентичний. Identity-стабільний masaв тримає `.map(rule => ...)` chain pure.
+  // Пошук і статус — на клієнті: сервер віддає всі правила організації одним списком.
   const filteredRules = useMemo(() => {
-    if (!debouncedSearch) return rules;
-    const q = debouncedSearch.toLowerCase();
-    return rules.filter(
-      r =>
+    const q = debouncedSearch.trim().toLowerCase();
+    return rules.filter(r => {
+      if (filters.status === 'active' && !r.isActive) return false;
+      if (filters.status === 'inactive' && r.isActive) return false;
+      if (!q) return true;
+      return (
         r.name.toLowerCase().includes(q) ||
         (r.supplierName ?? '').toLowerCase().includes(q) ||
         (r.brandName ?? '').toLowerCase().includes(q) ||
         (r.goodCategoryName ?? '').toLowerCase().includes(q) ||
         (r.goodCategory ?? '').toLowerCase().includes(q) ||
-        r.goodsPreview.some(g => g.name.toLowerCase().includes(q)),
-    );
-  }, [rules, debouncedSearch]);
+        r.goodsPreview.some(g => g.name.toLowerCase().includes(q))
+      );
+    });
+  }, [rules, debouncedSearch, filters.status]);
+
+  // ─── Вибір рядка (бокова панель) ────────────────────────────────────────────
+  // Вибір — за id: панель завжди показує свіжий рядок списку (після редагування — нові дані).
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = selectedId ? (filteredRules.find(r => r.id === selectedId) ?? null) : null;
+  useEffect(() => {
+    if (!detailPanel.enabled) setSelectedId(null);
+  }, [detailPanel.enabled]);
+  // Рядок пішов зі списку (фільтр, видалення) — вибір забуваємо, щоб панель не відкрилась сама,
+  // коли рядок повернеться.
+  useEffect(() => {
+    if (selectedId && !loading && !filteredRules.some(r => r.id === selectedId))
+      setSelectedId(null);
+  }, [selectedId, filteredRules, loading]);
+
+  // `?open=<id>` — посилання на правило: панель увімкнена → правило в панелі; вимкнена → форма
+  // редагування (керівникам). Параметр знімається після першого застосування, щоб вибір іншого
+  // рядка не розходився з адресою.
+  // Список не завантажився — посилання не «не знайдене»: чекаємо, поки помилку покаже банер.
+  const { id: openId, close: closeCard } = useUrlCard();
+  const handledOpenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openId || loading || loadError || handledOpenRef.current === openId) return;
+    handledOpenRef.current = openId;
+    const rule = rules.find(r => r.id === openId);
+    if (!rule) toast.error(t('deepLink.notFound'));
+    else if (detailPanel.enabled) setSelectedId(rule.id);
+    else if (canManage) setEditRule(rule);
+    closeCard();
+  }, [openId, loading, loadError, rules, detailPanel.enabled, canManage, closeCard, t]);
 
   useEffect(() => {
     let cancelled = false;
     // sto-optimize: seed brands from ref-cache (used by catalog/BrandsTab + goods).
-    // Brand modal opens instantly if cache hot from prior session navigation.
     // Товари сюди НЕ вантажимо: список товарів правила форма тягне сама
     // (GET /pricing-rules/:id/goods), а нові обираються через GoodPickerModal.
     const cachedBrands = getCached<Brand[]>('cache:brands');
@@ -197,8 +296,7 @@ export default function PricingRulesClient() {
         }
       })
       .catch((e: unknown) => {
-        // не ковтаємо помилку мовчки. Логуємо для діагностики,
-        // але не блокуємо UI (правила можна редагувати без списку брендів).
+        // Не блокуємо UI: правила можна редагувати без списку брендів.
         console.warn(t('errors.refDataLoad'), e);
       });
     return () => {
@@ -211,7 +309,7 @@ export default function PricingRulesClient() {
       method: 'POST',
       body: JSON.stringify(buildCreatePayload(form)),
     });
-    load();
+    invalidateRules();
   };
 
   const updateRule = async (form: RuleForm) => {
@@ -222,7 +320,7 @@ export default function PricingRulesClient() {
       body: JSON.stringify(buildUpdatePayload(form)),
     });
     if (mountedRef.current) setEditRule(null);
-    load();
+    invalidateRules();
   };
 
   const deleteRule = async (id: string) => {
@@ -230,7 +328,8 @@ export default function PricingRulesClient() {
     setDeletingId(id);
     try {
       await apiFetch<void>(`/pricing-rules/${id}`, { method: 'DELETE' });
-      load();
+      if (mountedRef.current) setError('');
+      invalidateRules();
     } catch (e: unknown) {
       if (mountedRef.current) setError(e instanceof Error ? e.message : t('errors.delete'));
     } finally {
@@ -276,6 +375,196 @@ export default function PricingRulesClient() {
     [editRule],
   );
 
+  // ─── Збережені подання й фільтри ────────────────────────────────────────────
+  const applyFilter = useCallback(
+    (preset: { id: string; filters: PricingRuleFilters }) => {
+      changeFilter(() => setFilters({ ...EMPTY_FILTERS, ...preset.filters }));
+      setActiveSavedFilterId(preset.id);
+    },
+    [changeFilter, setActiveSavedFilterId],
+  );
+  const handleSaveFilter = useCallback(
+    (name: string) => {
+      const preset = saveFilter(name, filters);
+      setActiveSavedFilterId(preset.id);
+    },
+    [saveFilter, filters, setActiveSavedFilterId],
+  );
+  const handleSelectStatus = useCallback(
+    (v: string) => setField('status')(v as StatusFilter),
+    [setField],
+  );
+  const hasFilters = !!filters.search || !!filters.status;
+  const resetFilters = () => changeFilter(() => setFilters(EMPTY_FILTERS));
+
+  // ─── Панель ─────────────────────────────────────────────────────────────────
+  const panelTabs = (rule: PricingRule) => [
+    {
+      key: 'info',
+      label: t('panel.tabInfo'),
+      content: (
+        <div className="space-y-3">
+          {buildPanelFields(rule, PRICING_RULE_PANEL_SCHEMA, panelConfig.config, {
+            isActive: () => <StatusBadge active={rule.isActive} />,
+            type: () => typeLabel(rule, t),
+            // Грейди — у тому ж полі «Значення», що й відсоток / сума інших типів.
+            percentValue: () =>
+              rule.type === 'COST_TIER' && rule.tiers.length > 0 ? (
+                <TiersList rule={rule} />
+              ) : (
+                valueLabel(rule, t)
+              ),
+            roundTo: () =>
+              rule.roundTo != null ? t('row.roundTo', { value: rule.roundTo }) : undefined,
+            supplierName: () => supplierLabel(rule, t),
+            goodsCount: () => scopeLabel(rule, t),
+            goodsPreview: () =>
+              rule.goodsPreview.length > 0
+                ? rule.goodsCount > rule.goodsPreview.length
+                  ? t('panel.goodsMore', {
+                      names: rule.goodsPreview.map(g => g.name).join(', '),
+                      n: rule.goodsCount - rule.goodsPreview.length,
+                    })
+                  : rule.goodsPreview.map(g => g.name).join(', ')
+                : undefined,
+          }).map(f => (
+            <PanelField
+              key={f.key}
+              fieldKey={f.key}
+              label={f.label}
+              value={f.value}
+              hidden={f.hidden}
+            />
+          ))}
+          {canManage && (
+            <PanelSection title={t('panel.sectionActions')}>
+              <div className="flex flex-col gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                  onClick={() => setEditRule(rule)}
+                >
+                  {t('rowActions.edit')}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                  loading={applyingId === rule.id}
+                  disabled={applyingId === rule.id}
+                  onClick={() => void applyRule(rule)}
+                >
+                  {t('panel.apply')}
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="w-full"
+                  leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                  loading={deletingId === rule.id}
+                  disabled={deletingId === rule.id}
+                  onClick={() => void deleteRule(rule.id)}
+                >
+                  {t('rowActions.delete')}
+                </Button>
+              </div>
+            </PanelSection>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const renderCell = (key: string, rule: PricingRule) => {
+    switch (key) {
+      case 'date':
+        return (
+          <TableCell
+            key="date"
+            className="text-[13px] text-muted-foreground whitespace-nowrap tabular-nums"
+          >
+            {fmtDate(rule.createdAt)}
+          </TableCell>
+        );
+      case 'name':
+        return (
+          <TableCell key="name">
+            <p className="text-[13px] font-medium text-foreground">{rule.name}</p>
+            {rule.roundTo != null && (
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {t('row.roundTo', { value: rule.roundTo })}
+              </p>
+            )}
+          </TableCell>
+        );
+      case 'type':
+        return (
+          <TableCell key="type" className="text-[13px] text-muted-foreground">
+            {typeLabel(rule, t)}
+          </TableCell>
+        );
+      case 'supplier':
+        return (
+          <TableCell key="supplier" className="text-[13px] text-muted-foreground">
+            {supplierLabel(rule, t)}
+          </TableCell>
+        );
+      case 'brand':
+        return (
+          <TableCell key="brand" className="text-[13px] text-muted-foreground">
+            {rule.brandName ? (
+              <Badge variant="secondary">{rule.brandName}</Badge>
+            ) : (
+              <span className="text-muted-foreground/40">—</span>
+            )}
+          </TableCell>
+        );
+      case 'scope':
+        return (
+          <TableCell
+            key="scope"
+            className="text-[13px] text-muted-foreground tabular-nums"
+            title={scopeTitle(rule)}
+          >
+            {scopeLabel(rule, t)}
+          </TableCell>
+        );
+      case 'value':
+        return (
+          <TableCell
+            key="value"
+            className="text-[13px] font-medium text-foreground text-right tabular-nums"
+          >
+            {rule.type === 'COST_TIER' && rule.tiers.length > 0 ? (
+              <TiersList rule={rule} />
+            ) : (
+              valueLabel(rule, t)
+            )}
+          </TableCell>
+        );
+      case 'priority':
+        return (
+          <TableCell
+            key="priority"
+            className="text-[13px] text-muted-foreground text-right tabular-nums"
+          >
+            {rule.priority}
+          </TableCell>
+        );
+      case 'status':
+        return (
+          <TableCell key="status">
+            <StatusBadge active={rule.isActive} />
+          </TableCell>
+        );
+      default:
+        return null;
+    }
+  };
+
   return (
     <div className="page-fill p-4 md:p-6">
       <div className="page-header">
@@ -289,18 +578,43 @@ export default function PricingRulesClient() {
         </div>
       </div>
 
-      {/* Filters */}
+      {features.savedFiltersEnabled && (
+        <SavedFiltersBar<PricingRuleFilters>
+          saved={savedFilters}
+          activeId={activeSavedFilterId}
+          onApply={applyFilter}
+          onSave={handleSaveFilter}
+          onRemove={removeFilter}
+          hideSaveButton
+        />
+      )}
+
+      <ListStatusRow label={t('table.status')}>
+        {STATUS_FILTERS.map(s => (
+          <StatusPill
+            key={s || 'all'}
+            value={s}
+            label={t(`statusFilter.${s || 'all'}`)}
+            active={filters.status === s}
+            onSelect={handleSelectStatus}
+          />
+        ))}
+      </ListStatusRow>
+
       <ListFiltersRow
         actions={
           <>
+            {features.savedFiltersEnabled && <SaveFilterButton onSave={handleSaveFilter} />}
+            <TableColumnsDropdown
+              table={listPage.tableColumns}
+              defaultKeysJson={COLUMNS_DEFAULT_KEYS_JSON}
+            />
+            <DetailPanelToggle enabled={detailPanel.enabled} onToggle={detailPanel.toggle} />
             <Button
               type="button"
               variant="outline"
               leftIcon={<Upload className="h-4 w-4" />}
-              onClick={() => {
-                setShowPricingImport(s => !s);
-                setPricingImportResult(null);
-              }}
+              onClick={() => setImportOpen(true)}
             >
               {t('actions.priceList')}
             </Button>
@@ -318,282 +632,93 @@ export default function PricingRulesClient() {
           </>
         }
       >
-        <Input
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder={t('searchPlaceholder')}
-          leftElement={<Search />}
-          className="w-72 h-8 text-[13px]"
+        <ListSearchInput
+          value={filters.search}
+          onChange={setField('search')}
+          label={t('searchPlaceholder')}
         />
       </ListFiltersRow>
 
-      {showPricingImport && (
-        <AnimatedBody className="mb-6 rounded-xl border border-border bg-secondary/30 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-foreground">{t('import.heading')}</span>
-            {canManage && (
-              <button
-                type="button"
-                className="text-[12px] text-primary hover:underline"
-                onClick={() => {
-                  // (А) Увесь async-блок має власний try/catch із setError —
-                  // відмова видна користувачу в банері помилки вище.
-                  void (async () => {
-                    try {
-                      const data = await apiFetch<{ file: string; filename: string }>(
-                        '/xlsx/templates/pricing-list',
-                      );
-                      const bytes = Uint8Array.from(atob(data.file), c => c.charCodeAt(0));
-                      const blob = new Blob([bytes], { type: 'text/csv; charset=utf-8' });
-                      downloadBlob(blob, data.filename);
-                    } catch (e: unknown) {
-                      setError(e instanceof Error ? e.message : t('errors.template'));
-                    }
-                  })();
-                }}
-              >
-                {t('import.downloadTemplate')}
-              </button>
-            )}
-          </div>
-          <p className="text-[12px] text-muted-foreground">
-            {t('import.hint')} <code>code</code>, <code>sku</code>, <code>brand</code>,{' '}
-            <code>barcode</code>, <code>name</code>
-          </p>
-          <p className="text-[12px] text-muted-foreground">{t('import.hintLookup')}</p>
-          <div className="flex items-center gap-3">
-            <input
-              type="file"
-              accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
-              onChange={e => {
-                setPricingFile(e.target.files?.[0] ?? null);
-                setPricingImportResult(null);
-              }}
-              className="text-[13px] text-foreground"
-            />
-            <Button
-              type="button"
-              size="sm"
-              loading={pricingImporting}
-              disabled={!pricingFile}
-              onClick={() => {
-                void (async () => {
-                  if (!pricingFile) return;
-                  setPricingImporting(true);
-                  try {
-                    const fd = new FormData();
-                    fd.append('file', pricingFile);
-                    // FormData потребує multipart/form-data Content-Type з boundary,
-                    // що `apiFetch` перетирає на application/json → 400 "не multipart". Використовуємо apiMultipartFetch.
-                    const result = await apiMultipartFetch<PricingImportResult>(
-                      '/xlsx/apply-pricing-from-list',
-                      fd,
-                    );
-                    setPricingImportResult(result);
-                    if (result.updated > 0) setError('');
-                  } catch (e: unknown) {
-                    setError(e instanceof Error ? e.message : t('errors.import'));
-                  } finally {
-                    setPricingImporting(false);
-                  }
-                })();
-              }}
-            >
-              {t('import.run')}
-            </Button>
-          </div>
-          {pricingImportResult && (
-            <div className="space-y-2">
-              <div className="flex gap-4 text-[12px]">
-                <span className="text-muted-foreground">
-                  {t('import.found')}{' '}
-                  <strong className="text-foreground">{pricingImportResult.found}</strong>
-                </span>
-                <span className="text-muted-foreground">
-                  {t('import.updated')}{' '}
-                  <strong className="text-success">{pricingImportResult.updated}</strong>
-                </span>
-                {pricingImportResult.noRule > 0 && (
-                  <span className="text-muted-foreground">
-                    {t('import.noRuleLabel')}{' '}
-                    <strong className="text-warning-text">{pricingImportResult.noRule}</strong>
-                  </span>
-                )}
-                {pricingImportResult.notFound.length > 0 && (
-                  <span className="text-muted-foreground">
-                    {t('import.notFoundLabel')}{' '}
-                    <strong className="text-destructive">
-                      {pricingImportResult.notFound.length}
-                    </strong>
-                  </span>
-                )}
-              </div>
-              {pricingImportResult.notFound.length > 0 && (
-                <p className="text-[11px] text-destructive">
-                  {t('import.notFoundList', { items: pricingImportResult.notFound.join(', ') })}
-                </p>
-              )}
-              {pricingImportResult.details.length > 0 && (
-                <div className="rounded-lg border border-border overflow-hidden">
-                  <table className="w-full text-[12px]">
-                    <thead className="bg-secondary border-b border-border">
-                      <tr>
-                        <th className="text-left px-3 py-1.5 text-muted-foreground font-medium">
-                          {t('import.columns.good')}
-                        </th>
-                        <th className="text-left px-3 py-1.5 text-muted-foreground font-medium">
-                          {t('import.columns.sku')}
-                        </th>
-                        <th className="text-right px-3 py-1.5 text-muted-foreground font-medium">
-                          {t('import.columns.cost')}
-                        </th>
-                        <th className="text-right px-3 py-1.5 text-muted-foreground font-medium">
-                          {t('import.columns.old')}
-                        </th>
-                        <th className="text-right px-3 py-1.5 text-muted-foreground font-medium">
-                          {t('import.columns.new')}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {pricingImportResult.details.map(d => (
-                        <tr
-                          key={d.goodId}
-                          className={
-                            Math.abs(d.oldSalePrice - d.newSalePrice) >= 0.001
-                              ? 'bg-surface'
-                              : 'bg-surface opacity-60'
-                          }
-                        >
-                          <td className="px-3 py-1.5 text-foreground">{d.goodName}</td>
-                          <td className="px-3 py-1.5 text-muted-foreground">{d.sku ?? '—'}</td>
-                          <td className="px-3 py-1.5 text-right text-muted-foreground">
-                            {fmtMoney(d.costPrice)}
-                          </td>
-                          <td className="px-3 py-1.5 text-right text-muted-foreground">
-                            {fmtMoney(d.oldSalePrice)}
-                          </td>
-                          <td
-                            className={`px-3 py-1.5 text-right font-medium ${Math.abs(d.oldSalePrice - d.newSalePrice) >= 0.001 ? 'text-foreground' : 'text-muted-foreground'}`}
-                          >
-                            {/* №17: правила немає — ціна та сама, рядок підписаний «без правила». */}
-                            {d.noRule ? (
-                              <span className="text-warning-text">{t('import.noRule')}</span>
-                            ) : (
-                              <>{fmtMoney(d.newSalePrice)} ₴</>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
-        </AnimatedBody>
-      )}
+      <ListLoadError error={loadError} onRetry={() => void refetch()} />
 
       {error && (
-        <div className="mb-4 text-[13px] text-destructive-text bg-destructive-subtle border border-destructive-border rounded-lg px-4 py-2.5">
+        <div
+          role="alert"
+          className="mb-2 text-[13px] text-destructive-text bg-destructive-subtle border border-destructive-border rounded-lg px-4 py-2.5"
+        >
           {error}
         </div>
       )}
 
-      <div className="table-scroll-container flex-1 min-h-0 overflow-auto bg-surface border border-border rounded-xl">
-        <Table>
-          <TableHeader>
+      <ListTableLayout
+        list={list}
+        bulk={NO_BULK}
+        bulkActions={[]}
+        panel={
+          <DetailPanel
+            open={!!selected && detailPanel.enabled}
+            onClose={() => setSelectedId(null)}
+            title={selected?.name ?? ''}
+            tabs={selected ? panelTabs(selected) : undefined}
+            configFields={schemaToPanelConfigFields(PRICING_RULE_PANEL_SCHEMA, panelConfig.config)}
+            onToggleField={panelConfig.toggleField}
+            onReorderFields={panelConfig.reorderFields}
+            onReset={panelConfig.reset}
+          />
+        }
+      >
+        <ListTableHeader
+          list={list}
+          sorting={sorting}
+          sortKeys={NO_SORT_KEYS}
+          rightAligned={RIGHT_ALIGNED}
+          bulk={NO_BULK}
+          selectAllLabel=""
+        />
+        <TableBody>
+          {loading && <TableLoadingRow colSpan={colSpan} />}
+          {!loading && !loadError && filteredRules.length === 0 && (
             <TableRow>
-              <TableHead>{t('table.date')}</TableHead>
-              <TableHead>{t('table.name')}</TableHead>
-              <TableHead>{t('table.type')}</TableHead>
-              <TableHead>{t('table.supplier')}</TableHead>
-              <TableHead>{t('table.brand')}</TableHead>
-              <TableHead>{t('table.scope')}</TableHead>
-              <TableHead>{t('table.value')}</TableHead>
-              <TableHead>{t('table.priority')}</TableHead>
-              <TableHead>{t('table.status')}</TableHead>
-              <TableHead />
+              <TableCell colSpan={colSpan} className="p-0">
+                <ListEmptyState
+                  icon={Tag}
+                  title={t('empty.title')}
+                  description={t('empty.description')}
+                  filtered={hasFilters}
+                  onResetFilters={resetFilters}
+                />
+              </TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            {loading && (
-              <TableRow>
-                <TableCell colSpan={10} className="py-12 text-center">
-                  <div className="flex justify-center">
-                    <Spinner size="md" />
-                  </div>
-                </TableCell>
-              </TableRow>
-            )}
-            {!loading && rules.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={10} className="p-0">
-                  <EmptyState
-                    icon={Tag}
-                    title={t('empty.title')}
-                    description={t('empty.description')}
-                  />
-                </TableCell>
-              </TableRow>
-            )}
-            {!loading &&
-              filteredRules.map(rule => (
+          )}
+          {!loading &&
+            filteredRules.map(rule => {
+              const isSelected = selectedId === rule.id;
+              // Стандарт списку: панель увімкнена — клік показує/ховає панель; вимкнена — форма
+              // правила (лише керівникам; комірнику з вимкненою панеллю рядок не клікабельний).
+              const clickable = detailPanel.enabled || canManage;
+              return (
                 <TableRow
                   key={rule.id}
-                  className={cn('group transition-colors', !rule.isActive && 'opacity-60')}
+                  onClick={
+                    clickable
+                      ? () =>
+                          activateRow({
+                            panelEnabled: detailPanel.enabled,
+                            isSelected,
+                            select: () => setSelectedId(rule.id),
+                            deselect: () => setSelectedId(null),
+                            open: canManage ? () => setEditRule(rule) : undefined,
+                          })
+                      : undefined
+                  }
+                  className={cn(
+                    'group transition-colors',
+                    clickable && 'cursor-pointer',
+                    !rule.isActive && 'opacity-60',
+                    isSelected && detailPanel.enabled && 'bg-primary/5',
+                  )}
                 >
-                  <TableCell className="text-[13px] text-muted-foreground whitespace-nowrap">
-                    {fmtDate(rule.createdAt)}
-                  </TableCell>
-                  <TableCell>
-                    <p className="text-[13px] font-medium text-foreground">{rule.name}</p>
-                    {rule.roundTo != null && (
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        {t('row.roundTo', { value: rule.roundTo })}
-                      </p>
-                    )}
-                  </TableCell>
-                  <TableCell className="text-[13px] text-muted-foreground">
-                    {TYPE_LABELS[rule.type] ? t(TYPE_LABELS[rule.type]) : rule.type}
-                  </TableCell>
-                  <TableCell className="text-[13px] text-muted-foreground">
-                    {rule.supplierId ? (rule.supplierName ?? '—') : t('row.allAssortment')}
-                  </TableCell>
-                  <TableCell className="text-[13px] text-muted-foreground">
-                    {rule.brandName ? (
-                      <Badge variant="secondary">{rule.brandName}</Badge>
-                    ) : (
-                      <span className="text-muted-foreground/40">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell
-                    className="text-[13px] text-muted-foreground tabular-nums"
-                    title={scopeTitle(rule)}
-                  >
-                    {scopeLabel(rule, t)}
-                  </TableCell>
-                  <TableCell className="text-[13px] font-medium text-foreground">
-                    {rule.type === 'COST_TIER' && rule.tiers && rule.tiers.length > 0 ? (
-                      <div className="text-[12px] text-muted-foreground space-y-0.5">
-                        {rule.tiers.map((tier, i) => (
-                          <div key={i}>
-                            {tier.costMin}–{tier.costMax ?? '∞'} ₴ → {tier.percentValue}%
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      valueLabel(rule, t)
-                    )}
-                  </TableCell>
-                  <TableCell className="text-[13px] text-muted-foreground text-center">
-                    {rule.priority}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={rule.isActive ? 'success' : 'secondary'}>
-                      {rule.isActive ? t('row.active') : t('row.inactive')}
-                    </Badge>
-                  </TableCell>
+                  {visibleColumns.map(col => renderCell(col.key, rule))}
                   <TableCell className="text-right" onClick={e => e.stopPropagation()}>
                     {canManage && (
                       <div className="flex items-center justify-end gap-1">
@@ -635,10 +760,16 @@ export default function PricingRulesClient() {
                     )}
                   </TableCell>
                 </TableRow>
-              ))}
-          </TableBody>
-        </Table>
-      </div>
+              );
+            })}
+        </TableBody>
+      </ListTableLayout>
+
+      <PriceListImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        canManage={canManage}
+      />
 
       {/* Create rule modal */}
       <RuleFormModal
@@ -661,5 +792,14 @@ export default function PricingRulesClient() {
       />
       <ConfirmDialog {...dialogProps} />
     </div>
+  );
+}
+
+// Suspense-обгортка для useSearchParams (`useUrlCard`, вимога Next.js static export).
+export default function PricingRulesClient() {
+  return (
+    <Suspense fallback={null}>
+      <PricingRulesInner />
+    </Suspense>
   );
 }

@@ -23,6 +23,9 @@ const toastSuccess = vi.fn();
 vi.mock('@/lib/toast', () => ({
   toast: { success: (m: string) => toastSuccess(m), error: vi.fn() },
 }));
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/pricing-rules'),
+);
 vi.mock('@/lib/ref-cache', () => ({ getCached: () => null, setCache: vi.fn() }));
 vi.mock('next/dynamic', () => ({ default: () => () => null }));
 vi.mock('@/lib/auth', () => ({
@@ -99,12 +102,14 @@ describe('«Розцінити список» — товари без прави
         },
       ],
     });
-    const { container } = renderWithQueryClient(<PricingRulesClient />);
+    renderWithQueryClient(<PricingRulesClient />);
     await screen.findByText('Постачальник +60%');
 
     fireEvent.click(screen.getByRole('button', { name: 'Розцінити список' }));
     const file = new File(['sku\nS-1\n'], 'list.csv', { type: 'text/csv' });
-    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    // Розцінка — вікно (портал у body), а не блок над таблицею.
+    const dialog = await screen.findByRole('dialog', { name: 'Розцінити товари за списком' });
+    const input = within(dialog).getByLabelText('Файл списку для розцінки') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [file] } });
     fireEvent.click(screen.getByRole('button', { name: 'Розцінити' }));
 

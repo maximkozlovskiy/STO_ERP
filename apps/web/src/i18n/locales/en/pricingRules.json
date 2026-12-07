@@ -24,7 +24,9 @@
       "new": "New"
     },
     "noRuleLabel": "No rule:",
-    "noRule": "no rule"
+    "noRule": "no rule",
+    "close": "Close",
+    "file": "Price list file"
   },
   "table": {
     "date": "Date",
@@ -269,5 +271,19 @@
   "applyResult": {
     "done": "Recalculated {{n}} goods",
     "doneNoRule": "Recalculated {{n}} goods; no rule — {{noRule}} (price unchanged)"
+  },
+  "statusFilter": {
+    "all": "All",
+    "active": "Active",
+    "inactive": "Disabled"
+  },
+  "panel": {
+    "tabInfo": "Details",
+    "sectionActions": "Actions",
+    "apply": "Recalculate prices",
+    "goodsMore": "{{names}} and {{n}} more"
+  },
+  "deepLink": {
+    "notFound": "The linked rule was not found — it may have been deleted"
   }
 }

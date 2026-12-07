@@ -5089,6 +5089,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bank-statements/transactions/{id}/payment-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Наявні оплати клієнтів, які може підтвердити вхідний платіж (BR-BANK-050) */
+        get: operations["BankStatementsController_paymentCandidates_v1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bank-statements/transactions/{id}/match": {
         parameters: {
             query?: never;
@@ -5098,7 +5115,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Рознести транзакцію на контрагента (створити платіж) */
+        /** Рознести вхідну транзакцію: створити оплату клієнта або (PAYMENT_LINK) підтвердити наявні */
         post: operations["BankStatementsController_match_v1"];
         delete?: never;
         options?: never;
@@ -9970,10 +9987,21 @@ export interface components {
             cashOperationId?: string | null;
             /** @description Каса первинного рядка каси — для переходу в касу */
             cashOperationRegisterId?: string | null;
-            /** @description Рядок виписки, з якого створено оплату */
+            /** @description Рядок виписки, з якого створено оплату (походження, і після сторно — BR-PAY-037) */
             fromBankTransactionId?: string | null;
-            /** @description Дата операції рядка виписки (YYYY-MM-DD) */
+            /** @description Дата операції рядка походження (YYYY-MM-DD) */
             bankOperationDate?: string | null;
+            /** @description Рядок походження звільнено сторно оплати (BR-BANK-040) — він уже не на цій оплаті */
+            originBankRowReleased?: boolean;
+            /**
+             * @description Статус рядка походження: звільнений — «Не рознесено» чи рознесено заново
+             * @enum {string|null}
+             */
+            originBankRowStatus?: "UNMATCHED" | "MATCHED" | "IGNORED" | null;
+            /** @description Рядок виписки, що ПІДТВЕРДИВ наявну оплату (BR-BANK-050) */
+            settledBankTransactionId?: string | null;
+            /** @description Дата операції рядка підтвердження (YYYY-MM-DD) */
+            settledBankOperationDate?: string | null;
             /**
              * @description Вид проводки оплати: оплата, аванс чи повернення
              * @enum {string|null}
@@ -10079,7 +10107,7 @@ export interface components {
             suggestedCounterpartyId?: string | null;
             suggestedCounterpartyName?: string | null;
             /** @enum {string|null} */
-            suggestedMatchType?: "PREPAYMENT" | "SERVICE" | "INVOICE" | "REFUND" | "OTHER" | "SUPPLIER_PAYMENT" | "CLIENT_REFUND" | "EXPENSE" | "PAYROLL" | "TRANSFER" | "CASH_WITHDRAWAL" | "SUPPLIER_REFUND_IN" | null;
+            suggestedMatchType?: "PREPAYMENT" | "SERVICE" | "INVOICE" | "REFUND" | "OTHER" | "SUPPLIER_PAYMENT" | "CLIENT_REFUND" | "EXPENSE" | "PAYROLL" | "TRANSFER" | "CASH_WITHDRAWAL" | "SUPPLIER_REFUND_IN" | "PAYMENT_LINK" | null;
             suggestedInvoiceId?: string | null;
             /** @enum {string|null} */
             matchReason?: "iban" | "edrpou" | "purpose" | null;
@@ -10145,7 +10173,7 @@ export interface components {
             /** @enum {string} */
             status: "UNMATCHED" | "MATCHED" | "IGNORED";
             /** @enum {string|null} */
-            matchedType?: "PREPAYMENT" | "SERVICE" | "INVOICE" | "REFUND" | "OTHER" | "SUPPLIER_PAYMENT" | "CLIENT_REFUND" | "EXPENSE" | "PAYROLL" | "TRANSFER" | "CASH_WITHDRAWAL" | "SUPPLIER_REFUND_IN" | null;
+            matchedType?: "PREPAYMENT" | "SERVICE" | "INVOICE" | "REFUND" | "OTHER" | "SUPPLIER_PAYMENT" | "CLIENT_REFUND" | "EXPENSE" | "PAYROLL" | "TRANSFER" | "CASH_WITHDRAWAL" | "SUPPLIER_REFUND_IN" | "PAYMENT_LINK" | null;
             counterpartyId?: string | null;
             paymentId?: string | null;
             matchConfidence?: number | null;
@@ -10174,6 +10202,14 @@ export interface components {
             bankAccountName?: string | null;
             bankAccountIban?: string | null;
             bankAccountCurrencyCode?: string | null;
+            /** @description Комісія еквайра = Σ прив’язаних оплат − сума рядка; null — без комісії */
+            feeAmount?: number | null;
+            /** @description Скільки наявних оплат підтверджено цим рядком (PAYMENT_LINK) */
+            settledPaymentsCount: number;
+            /** @description Лише у списку, для вхідного нерознесеного рядка: є наявна оплата на ту саму суму (BR-BANK-051) — «Схоже, оплату вже внесено» */
+            hasPaymentCandidate?: boolean;
+            /** @description Лише у відповіді скасування рознесення PAYMENT_LINK: скільки оплат відв’язано */
+            releasedPayments?: number;
         };
         PaginatedBankTransactionsDto: {
             items: components["schemas"]["BankTransactionResponseDto"][];
@@ -10270,16 +10306,44 @@ export interface components {
         UnreconcileTransactionDto: {
             reason: string;
         };
-        MatchTransactionDto: {
-            /** Format: uuid */
+        PaymentCandidateDto: {
+            id: string;
+            /** @description Коли внесено оплату (ISO) */
+            createdAt: string;
             counterpartyId: string;
+            counterpartyName: string;
+            /** @description Код способу оплати */
+            method: string;
+            amount: number;
+            /** @description Валюта оплати; null — базова */
+            currencyCode: string | null;
+            invoiceNumber: string | null;
+            workOrderNumber: string | null;
+            /** @description Онлайн-оплата від шлюзу (QR) */
+            isOnline: boolean;
+            /** @description Сума оплати дорівнює сумі рядка */
+            exactAmount: boolean;
+        };
+        MatchTransactionDto: {
+            /**
+             * Format: uuid
+             * @description Обов’язковий для всіх видів, крім PAYMENT_LINK
+             */
+            counterpartyId?: string;
             /** @enum {string} */
-            type: "PREPAYMENT" | "SERVICE" | "INVOICE" | "REFUND" | "OTHER";
+            type: "PREPAYMENT" | "SERVICE" | "INVOICE" | "REFUND" | "OTHER" | "PAYMENT_LINK";
             /**
              * Format: uuid
              * @description Обов’язковий для type=INVOICE
              */
             invoiceId?: string;
+            /** @description PAYMENT_LINK: наявні оплати клієнтів, які підтверджує рядок (1…200) */
+            paymentIds?: string[];
+            /**
+             * Format: uuid
+             * @description PAYMENT_LINK: стаття витрат для комісії (обов’язкова, коли комісія > 0)
+             */
+            expenseCategoryId?: string;
         };
         IgnoreTransactionDto: {
             reason: string;
@@ -19950,6 +20014,8 @@ export interface operations {
                 reversed?: "true" | "false";
                 /** @description `true` — оплата створена з рядка банківської виписки, `false` — ні */
                 fromBank?: "true" | "false";
+                /** @description `true` — є рядок виписки походження чи підтвердження; `false` — безготівкова на рахунок, не сторнована, ще без рядка виписки (BR-PAY-036, BR-BANK-050) */
+                reconciled?: "true" | "false";
             };
             header?: never;
             path?: never;
@@ -20624,6 +20690,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankTransactionResponseDto"];
+                };
+            };
+        };
+    };
+    BankStatementsController_paymentCandidates_v1: {
+        parameters: {
+            query?: {
+                /** @description Дата створення оплати від (YYYY-MM-DD, київська доба) */
+                from?: string;
+                /** @description Дата створення оплати до (YYYY-MM-DD, київська доба) */
+                to?: string;
+                /** @description Пошук: контрагент, номер рахунку чи наряду */
+                q?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentCandidateDto"][];
                 };
             };
         };

@@ -18,6 +18,9 @@ vi.mock('@/lib/api-client', () => ({
   apiFetch: (...a: unknown[]) => apiFetchMock(...a),
   apiMultipartFetch: vi.fn(),
 }));
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/pricing-rules'),
+);
 vi.mock('@/lib/ref-cache', () => ({ getCached: () => null, setCache: vi.fn() }));
 // Форма правила — окремий chunk із власними тестами (RuleFormModal.test.tsx).
 vi.mock('next/dynamic', () => ({ default: () => () => null }));

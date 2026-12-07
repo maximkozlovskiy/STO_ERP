@@ -15379,6 +15379,19 @@
                 "false"
               ]
             }
+          },
+          {
+            "name": "reconciled",
+            "required": false,
+            "in": "query",
+            "description": "`true` — є рядок виписки походження чи підтвердження; `false` — безготівкова на рахунок, не сторнована, ще без рядка виписки (BR-PAY-036, BR-BANK-050)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ],
         "responses": {
@@ -16603,6 +16616,73 @@
         ]
       }
     },
+    "/api/v1/bank-statements/transactions/{id}/payment-candidates": {
+      "get": {
+        "operationId": "BankStatementsController_paymentCandidates_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Дата створення оплати від (YYYY-MM-DD, київська доба)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Дата створення оплати до (YYYY-MM-DD, київська доба)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Пошук: контрагент, номер рахунку чи наряду",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentCandidateDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Наявні оплати клієнтів, які може підтвердити вхідний платіж (BR-BANK-050)",
+        "tags": [
+          "Bank Statements"
+        ]
+      }
+    },
     "/api/v1/bank-statements/transactions/{id}/match": {
       "post": {
         "operationId": "BankStatementsController_match_v1",
@@ -16643,7 +16723,7 @@
             "bearer": []
           }
         ],
-        "summary": "Рознести транзакцію на контрагента (створити платіж)",
+        "summary": "Рознести вхідну транзакцію: створити оплату клієнта або (PAYMENT_LINK) підтвердити наявні",
         "tags": [
           "Bank Statements"
         ]
@@ -33538,12 +33618,36 @@
           "fromBankTransactionId": {
             "type": "string",
             "nullable": true,
-            "description": "Рядок виписки, з якого створено оплату"
+            "description": "Рядок виписки, з якого створено оплату (походження, і після сторно — BR-PAY-037)"
           },
           "bankOperationDate": {
             "type": "string",
             "nullable": true,
-            "description": "Дата операції рядка виписки (YYYY-MM-DD)"
+            "description": "Дата операції рядка походження (YYYY-MM-DD)"
+          },
+          "originBankRowReleased": {
+            "type": "boolean",
+            "description": "Рядок походження звільнено сторно оплати (BR-BANK-040) — він уже не на цій оплаті"
+          },
+          "originBankRowStatus": {
+            "nullable": true,
+            "enum": [
+              "UNMATCHED",
+              "MATCHED",
+              "IGNORED"
+            ],
+            "type": "string",
+            "description": "Статус рядка походження: звільнений — «Не рознесено» чи рознесено заново"
+          },
+          "settledBankTransactionId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Рядок виписки, що ПІДТВЕРДИВ наявну оплату (BR-BANK-050)"
+          },
+          "settledBankOperationDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "Дата операції рядка підтвердження (YYYY-MM-DD)"
           },
           "settlementKind": {
             "nullable": true,
@@ -33903,7 +34007,8 @@
               "PAYROLL",
               "TRANSFER",
               "CASH_WITHDRAWAL",
-              "SUPPLIER_REFUND_IN"
+              "SUPPLIER_REFUND_IN",
+              "PAYMENT_LINK"
             ],
             "type": "string"
           },
@@ -34153,7 +34258,8 @@
               "PAYROLL",
               "TRANSFER",
               "CASH_WITHDRAWAL",
-              "SUPPLIER_REFUND_IN"
+              "SUPPLIER_REFUND_IN",
+              "PAYMENT_LINK"
             ],
             "type": "string"
           },
@@ -34257,6 +34363,23 @@
           "bankAccountCurrencyCode": {
             "type": "string",
             "nullable": true
+          },
+          "feeAmount": {
+            "type": "number",
+            "nullable": true,
+            "description": "Комісія еквайра = Σ прив’язаних оплат − сума рядка; null — без комісії"
+          },
+          "settledPaymentsCount": {
+            "type": "number",
+            "description": "Скільки наявних оплат підтверджено цим рядком (PAYMENT_LINK)"
+          },
+          "hasPaymentCandidate": {
+            "type": "boolean",
+            "description": "Лише у списку, для вхідного нерознесеного рядка: є наявна оплата на ту саму суму (BR-BANK-051) — «Схоже, оплату вже внесено»"
+          },
+          "releasedPayments": {
+            "type": "number",
+            "description": "Лише у відповіді скасування рознесення PAYMENT_LINK: скільки оплат відв’язано"
           }
         },
         "required": [
@@ -34271,7 +34394,8 @@
           "source",
           "status",
           "createdAt",
-          "supplierPaymentFromRow"
+          "supplierPaymentFromRow",
+          "settledPaymentsCount"
         ]
       },
       "PaginatedBankTransactionsDto": {
@@ -34524,12 +34648,72 @@
           "reason"
         ]
       },
+      "PaymentCandidateDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Коли внесено оплату (ISO)"
+          },
+          "counterpartyId": {
+            "type": "string"
+          },
+          "counterpartyName": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "description": "Код способу оплати"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "currencyCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "Валюта оплати; null — базова"
+          },
+          "invoiceNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "workOrderNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "isOnline": {
+            "type": "boolean",
+            "description": "Онлайн-оплата від шлюзу (QR)"
+          },
+          "exactAmount": {
+            "type": "boolean",
+            "description": "Сума оплати дорівнює сумі рядка"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "counterpartyId",
+          "counterpartyName",
+          "method",
+          "amount",
+          "currencyCode",
+          "invoiceNumber",
+          "workOrderNumber",
+          "isOnline",
+          "exactAmount"
+        ]
+      },
       "MatchTransactionDto": {
         "type": "object",
         "properties": {
           "counterpartyId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Обов’язковий для всіх видів, крім PAYMENT_LINK"
           },
           "type": {
             "enum": [
@@ -34537,7 +34721,8 @@
               "SERVICE",
               "INVOICE",
               "REFUND",
-              "OTHER"
+              "OTHER",
+              "PAYMENT_LINK"
             ],
             "type": "string"
           },
@@ -34545,10 +34730,23 @@
             "type": "string",
             "format": "uuid",
             "description": "Обов’язковий для type=INVOICE"
+          },
+          "paymentIds": {
+            "minItems": 1,
+            "description": "PAYMENT_LINK: наявні оплати клієнтів, які підтверджує рядок (1…200)",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "expenseCategoryId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "PAYMENT_LINK: стаття витрат для комісії (обов’язкова, коли комісія > 0)"
           }
         },
         "required": [
-          "counterpartyId",
           "type"
         ]
       },
