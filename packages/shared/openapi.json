@@ -28110,6 +28110,11 @@
           "currencyCode": {
             "type": "string",
             "nullable": true
+          },
+          "settledBankOperationDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "Дата операції рядка виписки, що підтвердив оплату (YYYY-MM-DD); null — не підтверджена"
           }
         },
         "required": [
@@ -28120,7 +28125,8 @@
           "notes",
           "isOnline",
           "inCashDesk",
-          "currencyCode"
+          "currencyCode",
+          "settledBankOperationDate"
         ]
       },
       "LinkedSlotLiftDto": {
@@ -33245,6 +33251,11 @@
           "currencyCode": {
             "type": "string",
             "nullable": true
+          },
+          "settledBankOperationDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "Дата операції рядка виписки, що підтвердив оплату (YYYY-MM-DD); null — не підтверджена"
           }
         },
         "required": [
@@ -33255,7 +33266,8 @@
           "notes",
           "isOnline",
           "inCashDesk",
-          "currencyCode"
+          "currencyCode",
+          "settledBankOperationDate"
         ]
       },
       "InvoiceLinkedCounterpartyRowDto": {

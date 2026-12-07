@@ -28,6 +28,8 @@ function makeService(invoices: unknown[] = []) {
       cashRegisterId: null,
       onlinePaymentIntentId: null,
       currency: { code: 'USD' },
+      // Підтверджена рядком виписки (пакет еквайра, BR-BANK-050).
+      settledBankTransaction: { operationDate: new Date('2026-12-04T00:00:00.000Z') },
     },
     {
       id: 'p-qr',
@@ -128,6 +130,21 @@ describe('WorkOrdersService.getLinkedDocuments — рядок оплати дл�
     expect(byId['p-bank']).toMatchObject({ currencyCode: 'USD' });
     expect(byId['p-qr']).toMatchObject({ currencyCode: null });
     for (const p of res.payments) expect(p).not.toHaveProperty('currency');
+  });
+
+  // Оплату, підтверджену рядком виписки, не сторнують до розрознесення рядка: панель показує
+  // підказку з датою рядка замість дії «Сторнувати».
+  // guards: BR-PAY-024, BR-BANK-050
+  it('рядок оплати несе settledBankOperationDate рядка виписки; не підтверджена — null', async () => {
+    const { service, payment } = makeService();
+    const res = await service.getLinkedDocuments(ORG, WO);
+    const select = (payment.findMany.mock.calls[0]![0] as { select: Record<string, unknown> })
+      .select;
+    expect(select).toMatchObject({ settledBankTransaction: { select: { operationDate: true } } });
+    const byId = Object.fromEntries(res.payments.map(p => [p.id, p]));
+    expect(byId['p-bank']).toMatchObject({ settledBankOperationDate: '2026-12-04' });
+    expect(byId['p-qr']).toMatchObject({ settledBankOperationDate: null });
+    for (const p of res.payments) expect(p).not.toHaveProperty('settledBankTransaction');
   });
 
   // Рахунок наряду в доларах підписувався «₴» — рядок рахунку несе код своєї валюти.

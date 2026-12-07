@@ -47,6 +47,8 @@ export interface LinkedPaymentSource extends PaymentCashDeskFields {
   onlinePaymentIntentId: string | null;
   /** Валюта оплати; null — базова (оплата без `currencyId`). */
   currency?: { code: string } | null;
+  /** Рядок виписки, що підтвердив оплату (BR-BANK-050): сторно недоступне до розрознесення. */
+  settledBankTransaction?: { operationDate: Date } | null;
 }
 
 /**
@@ -66,12 +68,15 @@ export const LINKED_PAYMENT_SELECT = {
   onlinePaymentIntentId: true,
   // Сума оплати — у її валюті (Bug #1018): без коду web підписував усе «₴».
   currency: { select: { code: true } },
+  settledBankTransaction: { select: { operationDate: true } },
 } satisfies Prisma.PaymentSelect;
 
 /**
  * Рядки секції «Оплати» «Пов'язаних документів» (BR-PAY-024): сума — число (§13) з кодом валюти
  * оплати (`currencyCode`, null — базова; Bug #1018), ознаки «онлайн-оплата QR» (`isOnline`) і «лежить
- * у касі» (`inCashDesk`, `paymentsInCashDesk`). Службові поля — id онлайн-наміру й каси — клієнту не йдуть.
+ * у касі» (`inCashDesk`, `paymentsInCashDesk`), дата рядка виписки, що підтвердив оплату
+ * (`settledBankOperationDate`, BR-BANK-050 — сторно до розрознесення недоступне). Службові поля — id
+ * онлайн-наміру й каси — клієнту не йдуть.
  */
 export async function toLinkedPaymentRows<T extends LinkedPaymentSource>(
   db: Pick<Prisma.TransactionClient, 'cashOperation'>,
@@ -79,22 +84,37 @@ export async function toLinkedPaymentRows<T extends LinkedPaymentSource>(
   payments: readonly T[],
 ): Promise<
   Array<
-    Omit<T, 'amount' | 'onlinePaymentIntentId' | 'cashRegisterId' | 'currency'> & {
+    Omit<
+      T,
+      'amount' | 'onlinePaymentIntentId' | 'cashRegisterId' | 'currency' | 'settledBankTransaction'
+    > & {
       amount: number;
       currencyCode: string | null;
       isOnline: boolean;
       inCashDesk: boolean;
+      settledBankOperationDate: string | null;
     }
   >
 > {
   const inCash = await paymentsInCashDesk(db, orgId, payments);
   return payments.map(
-    ({ onlinePaymentIntentId, cashRegisterId: _cashRegisterId, amount, currency, ...rest }) => ({
+    ({
+      onlinePaymentIntentId,
+      cashRegisterId: _cashRegisterId,
+      amount,
+      currency,
+      settledBankTransaction,
+      ...rest
+    }) => ({
       ...rest,
       amount: Number(amount),
       currencyCode: currency?.code ?? null,
       isOnline: onlinePaymentIntentId != null,
       inCashDesk: inCash.has(rest.id),
+      // `@db.Date` — північ UTC: ISO-дата і є календарна дата операції.
+      settledBankOperationDate: settledBankTransaction
+        ? settledBankTransaction.operationDate.toISOString().slice(0, 10)
+        : null,
     }),
   );
 }

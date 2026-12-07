@@ -8526,6 +8526,8 @@ export interface components {
             isOnline: boolean;
             inCashDesk: boolean;
             currencyCode: string | null;
+            /** @description Дата операції рядка виписки, що підтвердив оплату (YYYY-MM-DD); null — не підтверджена */
+            settledBankOperationDate: string | null;
         };
         LinkedSlotLiftDto: {
             name: string;
@@ -9883,6 +9885,8 @@ export interface components {
             isOnline: boolean;
             inCashDesk: boolean;
             currencyCode: string | null;
+            /** @description Дата операції рядка виписки, що підтвердив оплату (YYYY-MM-DD); null — не підтверджена */
+            settledBankOperationDate: string | null;
         };
         InvoiceLinkedCounterpartyRowDto: {
             id: string;

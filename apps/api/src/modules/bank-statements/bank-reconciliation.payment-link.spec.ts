@@ -238,10 +238,10 @@ describe('BankReconciliationService — PAYMENT_LINK: прив’язка ная
     seedPayment(w, { id: PAY(2), amount: dec(500.5), invoiceId: INVOICE });
     w.db.seed('invoice', { id: INVOICE, orgId: ORG, number: 'INV-0042' });
     // Паралельна прив'язка встигла раніше: до блокування оплата вже має інший рядок.
-    const original = w.tx.$queryRaw.getMockImplementation()!;
+    const original = w.tx.$queryRaw.getMockImplementation() as (...a: unknown[]) => unknown;
     w.tx.$queryRaw.mockImplementationOnce((...args: unknown[]) => {
       w.db.get('payment', PAY(2)).settledBankTransactionId = ID.tx2;
-      return original(...(args as [TemplateStringsArray, ...unknown[]]));
+      return original(...args);
     });
 
     // Блокування (умова `settledBankTransactionId IS NULL`) називає саме програну оплату.

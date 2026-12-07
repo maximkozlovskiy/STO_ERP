@@ -30,4 +30,13 @@ export class LinkedPaymentRowDto {
   @ApiProperty() inCashDesk!: boolean;
   // Валюта оплати (Bug #1018); null — базова валюта (оплата без `currencyId`).
   @ApiProperty({ type: String, nullable: true }) currencyCode!: string | null;
+  // BR-BANK-050 / BR-PAY-024: оплату підтвердив рядок виписки (пакет еквайра) — сторно лише після
+  // розрознесення рядка; дата операції рядка (YYYY-MM-DD) — для підказки.
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Дата операції рядка виписки, що підтвердив оплату (YYYY-MM-DD); null — не підтверджена',
+  })
+  settledBankOperationDate!: string | null;
 }
