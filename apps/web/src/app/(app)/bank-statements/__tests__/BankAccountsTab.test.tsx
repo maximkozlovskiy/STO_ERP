@@ -13,12 +13,29 @@
 // Також: auto-pull бейдж (Частина C) — рахунок з autoPullEnabled показує «Авто-pull: <provider>»
 // без відкриття форми.
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render as rtlRender, screen, waitFor } from '@testing-library/react';
 import { vi, it, expect, describe, beforeEach, afterEach } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
+
+/** Вкладка скидає запит рахунків для модалок платежу (React Query) — потрібен клієнт. */
+const render = (ui: ReactElement) =>
+  rtlRender(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      {ui}
+    </QueryClientProvider>,
+  );
 
 import BankAccountsTab from '../BankAccountsTab';
 
 // ─── Module mocks ────────────────────────────────────────────────────────────
+
+// Картка рахунку — в адресі (`?tab=accounts&open=<id>`, TECH-DEBT №25).
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/bank-statements'),
+);
 
 const apiFetchMock = vi.fn();
 vi.mock('@/lib/api-client', () => ({

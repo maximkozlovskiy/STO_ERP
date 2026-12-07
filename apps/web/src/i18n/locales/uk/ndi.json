@@ -41,7 +41,13 @@
     "internationalNamePlaceholder": "наприклад: US Dollar",
     "nbuFetchLabel": "Завантажувати курс з НБУ",
     "nbuFetchHint": "Автоматично підтягувати офіційний курс щодня",
-    "markupLabel": "Відсоток нарахування (%)"
+    "markupLabel": "Відсоток нарахування (%)",
+    "colName": "Назва",
+    "colCode": "Код",
+    "colSymbol": "Символ",
+    "colNbu": "Курс НБУ",
+    "colMarkup": "Надбавка",
+    "custom": "Власна"
   },
   "exchangeRates": {
     "autoFetchTitle": "Автозавантаження курсів НБУ",
@@ -69,7 +75,13 @@
     "fieldDate": "Дата",
     "fieldRate": "Курс (UAH)",
     "fieldCoefficient": "Кількість одиниць",
-    "coefficientHint": "Скільки одиниць валюти відповідають вказаному курсу"
+    "coefficientHint": "Скільки одиниць валюти відповідають вказаному курсу",
+    "colCurrency": "Валюта",
+    "colDate": "Дата",
+    "colRate": "Курс, UAH",
+    "colCoefficient": "Кількість одиниць",
+    "panelTitle": "{{code}} на {{date}}",
+    "rateValue": "{{coefficient}} {{code}} = {{rate}} UAH"
   },
   "bankAccounts": {
     "addButton": "Додати рахунок",
@@ -97,7 +109,13 @@
     "providerNone": "Немає (без авто-pull)",
     "providerAny": "усі банки",
     "fieldAutoPull": "Авто-підтягувати виписку",
-    "autoPullBadge": "Авто-pull: {{provider}}"
+    "autoPullBadge": "Авто-pull: {{provider}}",
+    "colName": "Назва",
+    "colIban": "IBAN",
+    "colCurrency": "Валюта",
+    "colBank": "Банк",
+    "colBranch": "Філія",
+    "colAutoPull": "Авто-pull"
   },
   "taxRates": {
     "empty": "Ставок ПДВ не знайдено",
@@ -112,7 +130,12 @@
     "fieldRate": "Ставка, %",
     "addButton": "Додати ставку",
     "editAria": "Редагувати ставку {{name}}",
-    "rateInUseHint": "Ставку вже застосовано в документах — її число не змінюється. Додайте нову ставку, а цю вимкніть"
+    "rateInUseHint": "Ставку вже застосовано в документах — її число не змінюється. Додайте нову ставку, а цю вимкніть",
+    "colName": "Назва",
+    "colRate": "Ставка, %",
+    "colActive": "Стан",
+    "editTitle": "Редагувати ставку ПДВ",
+    "defaultBadge": "За замовчуванням"
   },
   "payments": {
     "loadError": "Помилка завантаження методів оплати",
@@ -150,7 +173,11 @@
     "onlineBankOnly": "Онлайн-оплата (QR) надходить від шлюзу на банківський рахунок — каса недоступна.",
     "cashFlagLocked": "Системний спосіб «Готівка» завжди готівковий: оплати з каси йдуть ним у чек ПРРО.",
     "activeAria": "Активний: {{name}}",
-    "deleteAria": "Видалити метод оплати: {{name}}"
+    "deleteAria": "Видалити метод оплати: {{name}}",
+    "colName": "Назва",
+    "colCode": "Код",
+    "colActive": "Стан",
+    "custom": "Власний"
   },
   "orgInfo": {
     "loadError": "Помилка завантаження реквізитів",
@@ -227,5 +254,12 @@
       }
     },
     "autoArchiveDaysNotActive": "Поки не діє: авто-архівацію ще не впроваджено. Значення зберігається і запрацює після її появи."
+  },
+  "list": {
+    "active": "Активний",
+    "inactive": "Вимкнений",
+    "activate": "Увімкнути",
+    "deactivate": "Вимкнути",
+    "activeAria": "Увімкнено: {{name}}"
   }
 }

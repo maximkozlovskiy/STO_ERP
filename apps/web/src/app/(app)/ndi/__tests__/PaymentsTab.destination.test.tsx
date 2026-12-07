@@ -5,6 +5,14 @@
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi, it, expect, describe, beforeEach } from 'vitest';
+import { urlStore } from '@/__tests__/url-store';
+import { tableRow } from '@/__tests__/row-click-standard';
+import { rowMenuItem } from '@/__tests__/row-menu';
+
+// Картка способу — в адресі (`?tab=payments&open=<id>`, TECH-DEBT №25): адреса мусить реагувати.
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/ndi'),
+);
 
 const apiFetchMock = vi.fn();
 vi.mock('@/lib/api-client', () => ({
@@ -26,7 +34,7 @@ vi.mock('@/components/ui/template-picker-modal', () => ({ TemplatePickerModal: (
 import PaymentsTab from '../PaymentsTab';
 
 const CASH = {
-  id: 'pm-cash',
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',
   code: 'cash',
   name: 'Готівка',
   isActive: true,
@@ -41,7 +49,7 @@ const CASH = {
 };
 const CARD = {
   ...CASH,
-  id: 'pm-card',
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',
   code: 'card',
   name: 'Картка',
   isSystem: false,
@@ -68,9 +76,12 @@ const patchBody = () => {
   return call ? (JSON.parse((call[1] as { body: string }).body) as Record<string, unknown>) : null;
 };
 
+/** Картка способу — з меню «⋯» рядка (TECH-DEBT №25; до того — олівець у рядку-картці). */
 async function openEdit(name: string) {
+  urlStore.reset('tab=payments');
   renderTab();
-  fireEvent.click(await screen.findByRole('button', { name: `Редагувати метод оплати: ${name}` }));
+  await screen.findByText(name);
+  fireEvent.click(rowMenuItem(tableRow(name), 'Редагувати')!);
   return screen.findByRole('dialog');
 }
 
@@ -81,10 +92,12 @@ const saveButton = (dialog: HTMLElement) =>
 
 describe('НДІ → способи оплати: куди надходять кошти', () => {
   beforeEach(() => {
+    urlStore.reset('tab=payments');
+    localStorage.clear();
     list = [CASH, CARD];
     apiFetchMock.mockReset();
     apiFetchMock.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
-      if (path === '/payment-methods' && !init) return Promise.resolve(list);
+      if (path === '/payment-methods' && !init?.method) return Promise.resolve(list);
       if (init?.method === 'PATCH') {
         const id = path.split('/').pop();
         const body = JSON.parse(init.body ?? '{}') as Record<string, unknown>;
@@ -134,7 +147,7 @@ describe('НДІ → способи оплати: куди надходять к
     fireEvent.click(saveButton(dialog));
 
     await waitFor(() => expect(patchBody()).not.toBeNull());
-    expect(apiFetchMock).toHaveBeenCalledWith('/payment-methods/pm-cash', expect.anything());
+    expect(apiFetchMock).toHaveBeenCalledWith(`/payment-methods/${CASH.id}`, expect.anything());
     expect(patchBody()).toEqual({
       requiresFiscal: false,
       defaultSourceType: 'CASH_REGISTER',
@@ -322,7 +335,13 @@ describe('НДІ → способи оплати: куди надходять к
         posts += 1;
         return posts === 1
           ? Promise.reject(new Error(REJECT))
-          : Promise.resolve({ ...CARD, id: 'pm-new', code: 'CASH2', name: 'Каса 2', isCash: true });
+          : Promise.resolve({
+              ...CARD,
+              id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000005',
+              code: 'CASH2',
+              name: 'Каса 2',
+              isCash: true,
+            });
       }
       return base(path, init);
     });
@@ -345,10 +364,16 @@ describe('НДІ → способи оплати: куди надходять к
   it('онлайн-спосіб `monobank_qr`: каси серед варіантів немає; збережену касу видно з поясненням', async () => {
     list = [
       CASH,
-      { ...CARD, id: 'pm-qr', code: 'monobank_qr', name: 'MonoPay QR', isSystem: true },
       {
         ...CARD,
-        id: 'pm-qr2',
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000003',
+        code: 'monobank_qr',
+        name: 'MonoPay QR',
+        isSystem: true,
+      },
+      {
+        ...CARD,
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-000000000004',
         code: 'liqpay_qr',
         name: 'LiqPay QR',
         isSystem: true,

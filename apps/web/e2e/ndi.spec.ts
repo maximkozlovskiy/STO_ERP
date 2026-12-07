@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { apiCall, createPlainRegister, deleteRegister, getToken } from './cash-desk.helpers';
+import { clickRowMenuItem } from './row-click';
 
 test.use({ storageState: 'e2e/.auth/admin.json' });
 test.describe.configure({ mode: 'serial' });
@@ -125,7 +126,12 @@ test.describe('НДІ → Оплата: куди надходять кошти',
     const destination = page.getByTestId(`pm-destination-${code}`);
     await expect(destination).toHaveText('— не вказано —', { timeout: 15_000 });
 
-    await page.getByRole('button', { name: `Редагувати метод оплати: ${methodName}` }).click();
+    // «Редагувати» — пункт меню «⋯» рядка (стандарт списку з панеллю, TECH-DEBT №25).
+    await clickRowMenuItem(
+      page,
+      page.locator('tbody tr').filter({ has: destination }),
+      'Редагувати',
+    );
     const dialog = page.getByRole('dialog', { name: 'Редагувати метод оплати' });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     await dialog.getByLabel('Куди надходять кошти').selectOption('CASH_REGISTER');
@@ -212,10 +218,7 @@ test.describe('НДІ → Ставки ПДВ: застосована ставк
     expect(line.status, JSON.stringify(line.body)).toBe(201);
 
     await page.goto('/ndi?tab=taxrates');
-    await page
-      .getByRole('button', { name: new RegExp(`^Редагувати ставку .*`) })
-      .first()
-      .waitFor({ timeout: 20_000 });
+    await page.locator('tbody tr').first().waitFor({ timeout: 20_000 });
     const rateName = (
       await apiCall<{ id: string; name: string; inUse: boolean }[]>(
         page,
@@ -225,7 +228,11 @@ test.describe('НДІ → Ставки ПДВ: застосована ставк
       )
     ).body.find(r => r.id === state.rateId);
     expect(rateName?.inUse).toBe(true);
-    await page.getByRole('button', { name: `Редагувати ставку ${rateName?.name}` }).click();
+    const rateRow = page
+      .locator('tbody tr')
+      .filter({ hasText: rateName?.name ?? '' })
+      .filter({ hasText: /1[.,]23/ });
+    await clickRowMenuItem(page, rateRow, 'Редагувати');
     await expect(page.getByRole('spinbutton', { name: 'Ставка, %' }).first()).toBeDisabled();
     await expect(
       page.getByText('Ставку вже застосовано в документах — її число не змінюється'),

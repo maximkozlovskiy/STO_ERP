@@ -41,7 +41,13 @@
     "internationalNamePlaceholder": "for example: US Dollar",
     "nbuFetchLabel": "Fetch rate from NBU",
     "nbuFetchHint": "Automatically pull the official rate daily",
-    "markupLabel": "Markup percent (%)"
+    "markupLabel": "Markup percent (%)",
+    "colName": "Name",
+    "colCode": "Code",
+    "colSymbol": "Symbol",
+    "colNbu": "NBU rate",
+    "colMarkup": "Markup",
+    "custom": "Custom"
   },
   "exchangeRates": {
     "autoFetchTitle": "NBU rate auto-fetch",
@@ -69,7 +75,13 @@
     "fieldDate": "Date",
     "fieldRate": "Rate (UAH)",
     "fieldCoefficient": "Number of units",
-    "coefficientHint": "How many currency units correspond to the specified rate"
+    "coefficientHint": "How many currency units correspond to the specified rate",
+    "colCurrency": "Currency",
+    "colDate": "Date",
+    "colRate": "Rate, UAH",
+    "colCoefficient": "Units",
+    "panelTitle": "{{code}} on {{date}}",
+    "rateValue": "{{coefficient}} {{code}} = {{rate}} UAH"
   },
   "bankAccounts": {
     "addButton": "Add account",
@@ -97,7 +109,13 @@
     "providerNone": "None (no auto-pull)",
     "providerAny": "all banks",
     "fieldAutoPull": "Auto-pull statements",
-    "autoPullBadge": "Auto-pull: {{provider}}"
+    "autoPullBadge": "Auto-pull: {{provider}}",
+    "colName": "Name",
+    "colIban": "IBAN",
+    "colCurrency": "Currency",
+    "colBank": "Bank",
+    "colBranch": "Branch",
+    "colAutoPull": "Auto-pull"
   },
   "taxRates": {
     "empty": "No VAT rates found",
@@ -112,7 +130,12 @@
     "fieldRate": "Rate, %",
     "addButton": "Add rate",
     "editAria": "Edit rate {{name}}",
-    "rateInUseHint": "This rate is already used in documents — its value cannot be changed. Add a new rate and deactivate this one"
+    "rateInUseHint": "This rate is already used in documents — its value cannot be changed. Add a new rate and deactivate this one",
+    "colName": "Name",
+    "colRate": "Rate, %",
+    "colActive": "Status",
+    "editTitle": "Edit VAT rate",
+    "defaultBadge": "Default"
   },
   "payments": {
     "loadError": "Failed to load payment methods",
@@ -150,7 +173,11 @@
     "onlineBankOnly": "Online (QR) payments arrive from the gateway to a bank account — a cash register is not available.",
     "cashFlagLocked": "The system Cash method is always cash: cash-desk payments go through it to the fiscal receipt.",
     "activeAria": "Active: {{name}}",
-    "deleteAria": "Delete payment method: {{name}}"
+    "deleteAria": "Delete payment method: {{name}}",
+    "colName": "Name",
+    "colCode": "Code",
+    "colActive": "Status",
+    "custom": "Custom"
   },
   "orgInfo": {
     "loadError": "Failed to load details",
@@ -227,5 +254,12 @@
       }
     },
     "autoArchiveDaysNotActive": "Not active yet: auto-archiving is not implemented. The value is saved and will apply once it ships."
+  },
+  "list": {
+    "active": "Active",
+    "inactive": "Disabled",
+    "activate": "Enable",
+    "deactivate": "Disable",
+    "activeAria": "Enabled: {{name}}"
   }
 }
