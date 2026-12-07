@@ -141,6 +141,7 @@
       "noFee": "No fee",
       "short": "Selected payments total {{selected}} is less than the transaction {{row}} — select all payments it covers",
       "pickPayments": "Select at least one payment",
+      "limit": "No more than {{max}} payments per transaction — clear some to select others",
       "feeCategory": "Expense category for the fee",
       "feeCategoryPlaceholder": "Select a category",
       "feeCategoryRequired": "Select an expense category for the fee {{fee}}",

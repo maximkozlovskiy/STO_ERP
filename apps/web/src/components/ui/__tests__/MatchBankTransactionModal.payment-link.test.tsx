@@ -220,6 +220,89 @@ describe('MatchBankTransactionModal — «Наявні оплати» (BR-BANK-0
     expect(matchCalls()).toHaveLength(0);
   });
 
+  // guards: BR-BANK-050 (Bug #1084)
+  it('вибрану оплату вже забрав інший рядок: після відмови її немає серед кандидатів — у списку вона лишається, її можна зняти', async () => {
+    let taken = false;
+    apiFetchMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      if (path.includes('/payment-candidates'))
+        return Promise.resolve(taken ? CANDIDATES.filter(c => c.id !== PAY_EXACT) : CANDIDATES);
+      if (path.startsWith('/expense-categories')) return Promise.resolve(CATEGORIES);
+      if (path.includes('/match') && opts?.method === 'POST') {
+        taken = true;
+        return Promise.reject(new Error('Оплату 30.08.2026 не можна підтвердити цим платежем'));
+      }
+      return Promise.resolve({ items: [] });
+    });
+    renderModal();
+    await screen.findByText('Олена Коваль');
+    tick('Олена Коваль');
+    fireEvent.click(submit());
+    await screen.findByText('Оплату 30.08.2026 не можна підтвердити цим платежем');
+    // Кандидатів перечитано (onSettled) — сервер її вже не віддає.
+    await waitFor(() =>
+      expect(
+        apiFetchMock.mock.calls.filter(c => String(c[0]).includes('/payment-candidates')).length,
+      ).toBeGreaterThan(1),
+    );
+    const checkbox = within(row('Олена Коваль')).getByRole('checkbox') as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    fireEvent.click(checkbox);
+    expect(screen.queryByText('Олена Коваль')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  // guards: BR-BANK-050 (Bug #1084)
+  it('вибрана оплата, яку пошук не повертає, видно в списку — сума не «невидима»', async () => {
+    apiFetchMock.mockImplementation((path: string) => {
+      if (path.includes('/payment-candidates'))
+        return Promise.resolve(
+          path.includes('q=')
+            ? CANDIDATES.filter(c => c.counterpartyName.includes('Ромашка'))
+            : CANDIDATES,
+        );
+      return Promise.resolve({ items: [] });
+    });
+    renderModal();
+    await screen.findByText('Іван Петренко');
+    tick('Іван Петренко');
+    fireEvent.change(screen.getByLabelText('Пошук: клієнт, рахунок, наряд'), {
+      target: { value: 'Ромашка' },
+    });
+    // Відповідь із пошуком: Ромашка є, Коваль — ні (а не проміжний стан завантаження).
+    await waitFor(() => {
+      expect(screen.queryByText('Олена Коваль')).toBeNull();
+      expect(screen.getByText('ТОВ Ромашка')).toBeVisible();
+    });
+    expect(within(row('Іван Петренко')).getByRole('checkbox')).toBeChecked();
+    expect(within(row('ТОВ Ромашка')).getByRole('checkbox')).not.toBeChecked();
+  });
+
+  // guards: BR-BANK-050 (Bug #1085)
+  it('стеля вибору — 200 оплат (як на сервері): решта прапорців вимкнена, пояснення у вікні', async () => {
+    const many = Array.from({ length: 201 }, (_, i) =>
+      candidate({
+        id: `b1000001-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        counterpartyName: `Клієнт ${i}`,
+        amount: 10,
+      }),
+    );
+    apiFetchMock.mockImplementation((path: string) => {
+      if (path.includes('/payment-candidates')) return Promise.resolve(many);
+      return Promise.resolve({ items: [] });
+    });
+    renderModal();
+    await screen.findByText('Клієнт 0');
+    // Прапорці — одним запитом до DOM (getByText на кожен із 200 рядків — десяток секунд).
+    const boxes = screen.getAllByRole('checkbox');
+    for (const box of boxes.slice(0, 200)) fireEvent.click(box);
+    const last = within(row('Клієнт 200')).getByRole('checkbox') as HTMLInputElement;
+    expect(last.disabled).toBe(true);
+    expect(screen.getByText(/Не більше 200 оплат/)).toBeVisible();
+    // Зняти одну — знову можна вибрати іншу.
+    tick('Клієнт 0');
+    expect(last.disabled).toBe(false);
+  });
+
   // guards: BR-BANK-050
   it('відмова сервера (оплату вже підтвердив інший рядок) — текст сервера у вікні', async () => {
     mockServer(() =>

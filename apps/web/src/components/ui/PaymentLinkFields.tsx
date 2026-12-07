@@ -28,6 +28,13 @@ export interface PaymentLinkValue {
 
 export const emptyPaymentLink = (): PaymentLinkValue => ({ selected: [], expenseCategoryId: '' });
 
+/**
+ * Стеля вибору — як `PAYMENT_LINK_MAX_PAYMENTS` сервера (`@ArrayMaxSize` у `MatchTransactionDto`):
+ * вибір накопичується між пошуками й періодами, а понад стелю сервер відповів би технічним
+ * «Масив "paymentIds" містить забагато елементів» (Bug #1085).
+ */
+export const PAYMENT_LINK_MAX_SELECTED = 200;
+
 /** Копійки — цілими: 0,1 + 0,2 не дає хвоста (як рахує сервер). */
 const cents = (n: number): number => Math.round(n * 100);
 
@@ -115,6 +122,15 @@ export function PaymentLinkFields({
   const money = (n: number, code: string | null | undefined = currencyCode) =>
     `${fmtMoney(n)} ${fmtBankCurrencySuffix(code)}`;
   const selectedIds = new Set(value.selected.map(p => p.id));
+  const atLimit = value.selected.length >= PAYMENT_LINK_MAX_SELECTED;
+  // Вибрані, яких поточна відповідь не містить (пошук, період, а то й оплату вже підтвердив інший
+  // рядок — сервер відмовив, кандидатів перечитано), — зверху списку: їх видно й можна зняти, а не
+  // лише рахувати в сумі (Bug #1084).
+  const listed = useMemo(() => {
+    const fromServer = candidates ?? [];
+    const onServer = new Set(fromServer.map(c => c.id));
+    return [...value.selected.filter(p => !onServer.has(p.id)), ...fromServer];
+  }, [candidates, value.selected]);
 
   const toggle = (c: PaymentCandidate) =>
     onChange({
@@ -150,18 +166,21 @@ export function PaymentLinkFields({
         />
       </div>
 
-      {candidatesQuery.isLoading ? (
-        <div className="flex justify-center py-4">
-          <Spinner size="md" />
-        </div>
-      ) : candidatesQuery.isError ? (
+      {candidatesQuery.isError && (
         <div role="alert" className={ERROR_BOX}>
           {candidatesQuery.error instanceof Error && candidatesQuery.error.message
             ? candidatesQuery.error.message
             : t('match.link.error')}
         </div>
-      ) : !candidates?.length ? (
-        <p className="text-[13px] text-muted-foreground">{t('match.link.empty')}</p>
+      )}
+      {listed.length === 0 ? (
+        candidatesQuery.isLoading ? (
+          <div className="flex justify-center py-4">
+            <Spinner size="md" />
+          </div>
+        ) : candidatesQuery.isError ? null : (
+          <p className="text-[13px] text-muted-foreground">{t('match.link.empty')}</p>
+        )
       ) : (
         <fieldset className="flex flex-col gap-1 min-w-0">
           <legend className="text-[13px] font-medium text-foreground mb-1">
@@ -169,7 +188,7 @@ export function PaymentLinkFields({
             <span className="ml-0.5 text-destructive">*</span>
           </legend>
           <div className="max-h-56 overflow-y-auto overflow-x-hidden border border-border rounded-lg divide-y divide-border">
-            {candidates.map(c => {
+            {listed.map(c => {
               const doc = docLabel(c);
               return (
                 <label
@@ -180,6 +199,7 @@ export function PaymentLinkFields({
                     className="shrink-0"
                     type="checkbox"
                     checked={selectedIds.has(c.id)}
+                    disabled={atLimit && !selectedIds.has(c.id)}
                     onChange={() => toggle(c)}
                   />
                   {/* Рядок не ширший за вікно: назва й документ скорочуються, дата й сума — ні. */}
@@ -212,6 +232,11 @@ export function PaymentLinkFields({
               );
             })}
           </div>
+          {atLimit && (
+            <p className="text-[12px] text-muted-foreground leading-tight">
+              {t('match.link.limit', { max: PAYMENT_LINK_MAX_SELECTED })}
+            </p>
+          )}
         </fieldset>
       )}
 
