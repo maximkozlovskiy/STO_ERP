@@ -4,6 +4,10 @@ import { render, screen, within } from '@testing-library/react';
 import { vi, it, expect, describe } from 'vitest';
 import CashRegistersTab from '../CashRegistersTab';
 
+// Картка каси живе в адресі (`?tab=registers&open=<id>`, TECH-DEBT №25).
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/cash'),
+);
 vi.mock('@/lib/api-client', () => ({
   apiFetch: vi.fn(() => Promise.resolve([])),
 }));

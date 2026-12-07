@@ -10,8 +10,13 @@
 
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { vi, it, expect, describe, beforeEach } from 'vitest';
+import { urlStore } from '@/__tests__/url-store';
 
 const apiFetchMock = vi.fn();
+// Картка — в адресі (`?open=<id>`, TECH-DEBT №25): адреса реагує на push / replace / back.
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/catalog'),
+);
 vi.mock('@/lib/api-client', () => ({
   apiFetch: (...a: unknown[]) => apiFetchMock(...a),
 }));
@@ -21,7 +26,7 @@ vi.mock('@/components/ui/xlsx-import-button', () => ({ XlsxImportButton: () => n
 import BrandsTab, { withSynonym } from '../BrandsTab';
 
 const BRAND = {
-  id: 'b-1',
+  id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
   orgId: 'org-1',
   name: 'ASAM',
   synonyms: ['abas'],
@@ -52,6 +57,12 @@ const synonymInput = (dialog: HTMLElement) =>
 const save = (dialog: HTMLElement) =>
   fireEvent.click(within(dialog).getByRole('button', { name: 'Зберегти' }));
 
+// Чиста адреса й налаштування списку (панель, колонки) — картка з минулого кейсу не відкривається сама.
+beforeEach(() => {
+  urlStore.reset();
+  localStorage.clear();
+});
+
 describe('withSynonym', () => {
   it('додає обрізане слово; порожнє й самі пробіли — список без змін (той самий масив)', () => {
     const list = ['abas'];
@@ -80,7 +91,7 @@ describe('BrandsTab — синоніми при збереженні', () => {
     fireEvent.change(synonymInput(dialog), { target: { value: '  fff ' } });
     save(dialog);
     await waitFor(() => expect(lastWrite().method).toBe('PATCH'));
-    expect(lastWrite().url).toBe('/brands/b-1');
+    expect(lastWrite().url).toBe('/brands/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
     expect(lastWrite().body.synonyms).toEqual(['abas', 'fff']);
   });
 

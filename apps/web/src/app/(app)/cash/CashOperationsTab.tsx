@@ -23,6 +23,10 @@ import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { LinkedDocRef } from '@/components/ui/LinkedDocRef';
 import { Spinner } from '@/components/ui/spinner';
+import { TableColumnsDropdown } from '@/components/ui/columns-dropdown';
+import { DetailPanelToggle } from '@/components/ui/detail-panel-toggle';
+import { DetailPanel, PanelField } from '@/components/ui/detail-panel';
+import { ListTableLayout } from '@/components/ui/list-table-layout';
 import { EmptyState, ListEmptyState } from '@/components/ui/empty-state';
 import { ListLoadError } from '@/components/ui/list-load-error';
 import { toast } from '@/lib/toast';
@@ -30,17 +34,23 @@ import { fmtMoney, fmtDateTime, kyivToday } from '@/lib/format';
 import { DateRangeFilter } from '@/components/ui/date-range-filter';
 import { ListSearchInput } from '@/components/ui/list-search-input';
 import { useDebounce } from '@/hooks/useDebounce';
-import { RowActionsMenu } from '@/components/ui/row-actions-menu';
+import { RowActionsMenu, type RowMenuAction } from '@/components/ui/row-actions-menu';
+import { useListPage } from '@/hooks/useListPage';
+import { useSortState } from '@/hooks/useSortState';
+import { buildPanelFields, schemaToPanelConfigFields } from '@/lib/panel-schema';
+import { CASH_OPERATION_PANEL_SCHEMA } from '@/lib/panel-schemas/cash-operation';
+import { activateRow } from '@/lib/row-activation';
 import { cn } from '@/lib/utils';
 import type { LinkedDocKind } from '@/lib/nav';
 import { fiscalStatusLabel } from '@/i18n/enumLabel';
 import {
-  Table,
-  TableHeader,
   TableBody,
   TableRow,
   TableHead,
   TableCell,
+  MoneyCell,
+  TableLoadingRow,
+  ListTableHeader,
 } from '@/components/ui/table';
 import { ListFiltersRow } from '@/components/ui/list-toolbar';
 import { useCurrentShift, useOpenShift, useCloseShift } from '@/hooks/api/useCashShift';
@@ -53,6 +63,7 @@ import {
 } from '@/hooks/api/useCash';
 import { CashOperationModal } from './CashOperationModal';
 import { CashReversalModal } from './CashReversalModal';
+import { CashPanelActions } from './CashPanelActions';
 
 /**
  * Стеля історії на сервері (BR-CASH-015): більше рядків за один запит він не віддає, зсуву немає.
@@ -86,6 +97,44 @@ const JUMP_HIGHLIGHT_MS = 2000;
 /** Перехід із реєстру «Оплати клієнтів»: людина ще шукає рядок очима — підсвітка довша. */
 const ARRIVAL_HIGHLIGHT_MS = 6000;
 
+/** Колонки історії каси; «У базовій» показується лише для каси не в базовій валюті. */
+const COLUMN_DEFS: ReadonlyArray<{ key: string; labelKey: string }> = [
+  { key: 'date', labelKey: 'operations.colDate' },
+  { key: 'operation', labelKey: 'operations.colOperation' },
+  { key: 'reason', labelKey: 'operations.colReason' },
+  { key: 'party', labelKey: 'operations.colParty' },
+  { key: 'base', labelKey: 'operations.colBase' },
+  { key: 'amount', labelKey: 'operations.colAmount' },
+  { key: 'amountBase', labelKey: 'operations.colInBase' },
+];
+const COLUMNS_DEFAULT_KEYS_JSON = JSON.stringify(COLUMN_DEFS.map(c => c.key));
+const RIGHT_ALIGNED = ['amount', 'amountBase'] as const;
+
+/** Історія — у порядку сервера (найновіші першими); сортованих колонок немає. */
+const NO_SORT_KEYS: Partial<Record<string, string>> = {};
+
+/** Масових дій в історії каси немає: операції сторнують по одній. */
+const NO_BULK = {
+  count: 0,
+  selected: new Set<string>() as ReadonlySet<string>,
+  clear: () => undefined,
+  allSelected: false,
+  someSelected: false,
+  toggleAll: () => undefined,
+};
+
+/** Поля панелі, яких для більшості операцій немає: порожні не показуються зовсім, а не «—». */
+const PANEL_FIELDS_ONLY_WHEN_SET: ReadonlySet<string> = new Set([
+  'amountBase',
+  'expenseCategoryName',
+  'counterpartyName',
+  'employeeName',
+  'documentNumber',
+  'fiscalStatus',
+  'reversedBy',
+  'reversalOfId',
+]);
+
 /**
  * Рядок каси, до якого перейшли з іншої сторінки (`/cash?register=&op=&date=`, «Відкрити в касі» в
  * реєстрі оплат, BR-PAY-036): каса, київський день рядка (історія фільтрується за днем) і рядок.
@@ -104,14 +153,23 @@ interface Props {
   canOperate?: boolean;
   /** Приймальня: лише внесення з приводами `RECEPTIONIST_CASH_REASONS`, без видачі й статей. */
   receptionist?: boolean;
-  /** Перейти до рядка: вибрати касу, день і підсвітити рядок, щойно історія завантажиться. */
+  /**
+   * Перейти до рядка: вибрати касу, день, підсвітити рядок і показати його в боковій панелі,
+   * щойно історія завантажиться (`?register=&op=&date=`, синонім `?register=&open=&date=`).
+   */
   jump?: CashJumpTarget | null;
+  /**
+   * `?open=<id>` без каси й дня: операція показується в панелі, якщо вона є в історії, що вже на
+   * екрані (обрана каса, обраний період). Окремої картки операції немає.
+   */
+  openId?: string | null;
 }
 
 export default function CashOperationsTab({
   canOperate = false,
   receptionist = false,
   jump = null,
+  openId = null,
 }: Props) {
   const { t } = useTranslation('cash');
   const {
@@ -141,6 +199,33 @@ export default function CashOperationsTab({
   const baseSymbol = baseCurrency?.symbol ?? '₴';
   const curSymbol = selected?.currencySymbol ?? selected?.currencyCode ?? '';
   const isBaseCurrency = !baseCurrency || (selected?.currencyCode ?? baseCode) === baseCode;
+
+  // ── Стандарт списку з боковою панеллю (TECH-DEBT №25): колонки, тогл панелі й її поля ──
+  const columns = useMemo(
+    () =>
+      COLUMN_DEFS.map(c => ({
+        key: c.key,
+        label: t(c.labelKey, { symbol: baseSymbol }),
+        defaultVisible: true,
+      })),
+    [t, baseSymbol],
+  );
+  const listPage = useListPage('cash-operations', columns);
+  const { visibleColumns, detailPanel, panelConfig, features } = listPage;
+  const sorting = useSortState('createdAt', 'desc');
+  // Масових дій немає — прапорців вибору теж; «У базовій» лише для каси не в базовій валюті.
+  const shownColumns = useMemo(
+    () => visibleColumns.filter(c => c.key !== 'amountBase' || !isBaseCurrency),
+    [visibleColumns, isBaseCurrency],
+  );
+  const list = useMemo(
+    () => ({
+      ...listPage,
+      visibleColumns: shownColumns,
+      features: { ...features, bulkActionsEnabled: false },
+    }),
+    [listPage, shownColumns, features],
+  );
 
   // Зміна є лише у фіскальної каси (BR-CASH-027): для нефіскальної віджета немає — не питаємо.
   const fiscalSelected = selected?.isFiscal ? selected : null;
@@ -221,18 +306,46 @@ export default function CashOperationsTab({
       ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
     setHighlight({ id, ms });
   }, []);
-  // Перехід з іншої сторінки: рядок підсвічується один раз, коли він уже в завантаженій історії.
-  const pendingJumpRef = useRef(jump?.operationId ?? null);
-  useEffect(() => {
-    const target = pendingJumpRef.current;
-    if (!target || !operations?.some(o => o.id === target)) return;
-    pendingJumpRef.current = null;
-    jumpTo(target, ARRIVAL_HIGHLIGHT_MS);
-  }, [operations, jumpTo]);
   const opsById = useMemo(
     () => new Map((operations ?? []).map(o => [o.id, o] as const)),
     [operations],
   );
+
+  // ── Бокова панель: вибір за id, тож панель завжди показує свіжий рядок (після сторно —
+  // «Сторновано», після повтору чека — новий стан) ──
+  const [panelOpId, setPanelOpId] = useState<string | null>(null);
+  const panelOp = panelOpId ? (opsById.get(panelOpId) ?? null) : null;
+  useEffect(() => {
+    if (!detailPanel.enabled) setPanelOpId(null);
+  }, [detailPanel.enabled]);
+  // Рядок пішов з історії (інша каса, період, пошук) — вибір забуваємо, щоб панель не відкрилась
+  // сама, коли рядок повернеться.
+  useEffect(() => {
+    if (panelOpId && !opsLoading && operations && !opsById.has(panelOpId)) setPanelOpId(null);
+  }, [panelOpId, opsLoading, operations, opsById]);
+  /** Перейти до іншого рядка історії (пара сторно): показати його в панелі й підсвітити. */
+  const showRow = useCallback(
+    (id: string) => {
+      if (detailPanel.enabled) setPanelOpId(id);
+      jumpTo(id);
+    },
+    [detailPanel.enabled, jumpTo],
+  );
+
+  // Перехід з іншої сторінки (`?register=&op=&date=`) чи посилання `?open=<id>`: рядок
+  // підсвічується й показується в панелі один раз, коли він уже в завантаженій історії.
+  const arrivalTarget = jump?.operationId ?? openId ?? null;
+  const pendingJumpRef = useRef(arrivalTarget);
+  useEffect(() => {
+    pendingJumpRef.current = arrivalTarget;
+  }, [arrivalTarget]);
+  useEffect(() => {
+    const target = pendingJumpRef.current;
+    if (!target || !operations?.some(o => o.id === target)) return;
+    pendingJumpRef.current = null;
+    if (detailPanel.enabled) setPanelOpId(target);
+    jumpTo(target, ARRIVAL_HIGHLIGHT_MS);
+  }, [operations, jumpTo, detailPanel.enabled]);
 
   const onOpenShift = async () => {
     if (!selected) return;
@@ -255,6 +368,165 @@ export default function CashOperationsTab({
 
   // Фіскальна каса без відкритої зміни → операції заблоковані.
   const fiscalBlocked = !!selected?.isFiscal && !shift;
+
+  /** Повтор чека: лише впалий чек несторнованої оплати й лише ролям з операціями. */
+  const canRetryFiscal = (op: CashOperation) =>
+    canOperate &&
+    op.fiscalStatus === 'FAILED' &&
+    !!op.documentId &&
+    !op.reversedBy &&
+    !op.reversalOfId;
+
+  /** Сторно рядка — у меню «⋯» рядка й у панелі однаково. */
+  const reverseActionFor = (op: CashOperation): RowMenuAction[] =>
+    canOperate && isReversible(op)
+      ? [
+          {
+            key: 'reverse',
+            label: t('reversal.action'),
+            icon: <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />,
+            destructive: true,
+            // BR-PAY-029: чек у черзі ПРРО може бути вже в дорозі — сервер сторно відмовить,
+            // тож дія вимкнена з поясненням.
+            disabledReason: op.fiscalStatus === 'QUEUED' ? t('reversal.fiscalQueued') : undefined,
+            onSelect: () => openReverse(op),
+          },
+        ]
+      : [];
+
+  /**
+   * Дії панелі — ті самі, що в рядку (повтор чека біля бейджа, сторно в меню), плюс перехід до пари
+   * сторно, як позначка в рядку.
+   */
+  const panelActionsFor = (op: CashOperation): RowMenuAction[] => {
+    const actions: RowMenuAction[] = [];
+    if (op.reversedBy && opsById.has(op.reversedBy.id)) {
+      const reversalId = op.reversedBy.id;
+      actions.push({
+        key: 'showReversal',
+        label: t('panel.showReversal'),
+        onSelect: () => showRow(reversalId),
+      });
+    }
+    if (op.reversalOfId && opsById.has(op.reversalOfId)) {
+      const originalId = op.reversalOfId;
+      actions.push({
+        key: 'showOriginal',
+        label: t('panel.showOriginal'),
+        onSelect: () => showRow(originalId),
+      });
+    }
+    if (canRetryFiscal(op)) {
+      actions.push({
+        key: 'retryFiscal',
+        label: t('operations.fiscalRetry'),
+        onSelect: () => void onRetryFiscal(op),
+      });
+    }
+    return [...actions, ...reverseActionFor(op)];
+  };
+
+  const panelTabs = (op: CashOperation) => {
+    const reasonLabel = t(`reasons.${op.reason}`, { defaultValue: op.reason });
+    const original = op.reversalOfId ? opsById.get(op.reversalOfId) : undefined;
+    const fields = buildPanelFields(op, CASH_OPERATION_PANEL_SCHEMA, panelConfig.config, {
+      direction: () => (
+        <span
+          className={cn(
+            'inline-flex items-center gap-1 font-medium',
+            op.direction === 'IN' ? 'text-success' : 'text-destructive',
+          )}
+        >
+          {op.direction === 'IN' ? t('operations.directionIn') : t('operations.directionOut')}
+        </span>
+      ),
+      amount: () => (
+        <span className={cn('tabular-nums font-semibold', op.reversedBy && 'line-through')}>
+          {op.direction === 'IN' ? '+' : '−'}
+          {fmtMoney(op.amount)} {curSymbol}
+        </span>
+      ),
+      amountBase: () =>
+        !isBaseCurrency && op.amountBase != null ? (
+          <span className="tabular-nums">
+            {fmtMoney(op.amountBase)} {baseSymbol}
+          </span>
+        ) : undefined,
+      reason: () =>
+        op.reversalOfId ? t('reversal.marks.reversal', { reason: reasonLabel }) : reasonLabel,
+      baseDocumentNumber: () =>
+        op.baseDocumentId && op.baseDocumentNumber && op.baseDocumentType ? (
+          <LinkedDocRef
+            kind={BASE_DOCUMENT_KIND[op.baseDocumentType]}
+            id={op.baseDocumentId}
+            label={op.baseDocumentNumber}
+            title={t('operations.openBaseAria', { number: op.baseDocumentNumber })}
+            aria-label={t('operations.openBaseAria', { number: op.baseDocumentNumber })}
+            className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
+          />
+        ) : undefined,
+      fiscalStatus: () =>
+        op.fiscalStatus ? (
+          <Badge
+            variant={FISCAL_STATUS_BADGE[op.fiscalStatus] ?? 'secondary'}
+            tooltip={FISCAL_STATUS_DESCRIPTIONS[op.fiscalStatus]}
+          >
+            {fiscalStatusLabel(op.fiscalStatus)}
+          </Badge>
+        ) : undefined,
+      reversedBy: () =>
+        op.reversedBy ? (
+          <span className="text-destructive-text">
+            {t('panel.reversedValue', {
+              reason: op.reversedBy.reason || '—',
+              date: fmtDateTime(op.reversedBy.createdAt),
+            })}
+          </span>
+        ) : undefined,
+      reversalOfId: () =>
+        op.reversalOfId
+          ? original
+            ? t('panel.reversalOfValue', {
+                date: fmtDateTime(original.createdAt),
+                amount: `${fmtMoney(original.amount)} ${curSymbol}`.trim(),
+              })
+            : t('panel.reversalOfOutside')
+          : undefined,
+    });
+    return [
+      {
+        key: 'info',
+        label: t('panel.tabInfo'),
+        content: (
+          <div className="space-y-3">
+            {fields.map(f => {
+              const empty = f.value === null || f.value === undefined || f.value === '';
+              return (
+                <PanelField
+                  key={f.key}
+                  // Порожнє «рідкісне» поле (стаття, чек, сторно…) не показується зовсім.
+                  fieldKey={empty && PANEL_FIELDS_ONLY_WHEN_SET.has(f.key) ? undefined : f.key}
+                  label={f.label}
+                  value={f.value}
+                  hidden={f.hidden}
+                />
+              );
+            })}
+            <CashPanelActions
+              actions={panelActionsFor(op)}
+              busyKey={retryingId === op.id ? 'retryFiscal' : null}
+            />
+          </div>
+        ),
+      },
+    ];
+  };
+
+  const panelTitle = (op: CashOperation) =>
+    t('panel.operationTitle', {
+      operation: op.direction === 'IN' ? t('operations.directionIn') : t('operations.directionOut'),
+      date: fmtDateTime(op.createdAt),
+    });
 
   if (regLoading) {
     return (
@@ -279,35 +551,42 @@ export default function CashOperationsTab({
   }
 
   const canDeposit = canOperate || receptionist;
-  // Колонка дій — лише ролям зі сторно; інші не мають у ній жодної кнопки.
-  const colCount = (isBaseCurrency ? 6 : 7) + (canOperate ? 1 : 0);
+  // Колонки даних + колонка дій рядка (у ролей без сторно вона порожня).
+  const colCount = shownColumns.length + 1;
 
   return (
     <div className="flex flex-col flex-1 min-h-0 gap-3">
       {/* Каса + баланс | Пошук · З · По; дії каси «Внести / Видати» — праворуч, як основна кнопка списку */}
       <ListFiltersRow
         actions={
-          canDeposit && (
-            <>
-              <Button
-                leftIcon={<ArrowDownCircle className="h-4 w-4" />}
-                onClick={() => openOpModal('IN')}
-                disabled={fiscalBlocked}
-              >
-                {t('operations.deposit')}
-              </Button>
-              {canOperate && (
+          <>
+            <TableColumnsDropdown
+              table={listPage.tableColumns}
+              defaultKeysJson={COLUMNS_DEFAULT_KEYS_JSON}
+            />
+            <DetailPanelToggle enabled={detailPanel.enabled} onToggle={detailPanel.toggle} />
+            {canDeposit && (
+              <>
                 <Button
-                  variant="outline"
-                  leftIcon={<ArrowUpCircle className="h-4 w-4" />}
-                  onClick={() => openOpModal('OUT')}
+                  leftIcon={<ArrowDownCircle className="h-4 w-4" />}
+                  onClick={() => openOpModal('IN')}
                   disabled={fiscalBlocked}
                 >
-                  {t('operations.withdraw')}
+                  {t('operations.deposit')}
                 </Button>
-              )}
-            </>
-          )
+                {canOperate && (
+                  <Button
+                    variant="outline"
+                    leftIcon={<ArrowUpCircle className="h-4 w-4" />}
+                    onClick={() => openOpModal('OUT')}
+                    disabled={fiscalBlocked}
+                  >
+                    {t('operations.withdraw')}
+                  </Button>
+                )}
+              </>
+            )}
+          </>
         }
       >
         <Select value={selectedId} onChange={e => setSelectedId(e.target.value)} className="w-48">
@@ -418,279 +697,317 @@ export default function CashOperationsTab({
         </p>
       )}
 
-      {/* Історія операцій */}
-      <div className="flex-1 min-h-0 border border-border rounded-xl bg-surface overflow-auto">
-        <Table>
-          <TableHeader>
+      {/* Історія операцій + бокова панель рядка */}
+      <ListTableLayout
+        list={list}
+        bulk={NO_BULK}
+        bulkActions={[]}
+        panel={
+          <DetailPanel
+            open={!!panelOp && detailPanel.enabled}
+            onClose={() => setPanelOpId(null)}
+            title={panelOp ? panelTitle(panelOp) : ''}
+            subtitle={
+              panelOp ? (panelOp.counterpartyName ?? panelOp.employeeName ?? undefined) : undefined
+            }
+            tabs={panelOp ? panelTabs(panelOp) : undefined}
+            configFields={schemaToPanelConfigFields(
+              CASH_OPERATION_PANEL_SCHEMA,
+              panelConfig.config,
+            )}
+            onToggleField={panelConfig.toggleField}
+            onReorderFields={panelConfig.reorderFields}
+            onReset={panelConfig.reset}
+          />
+        }
+      >
+        <ListTableHeader
+          list={list}
+          sorting={sorting}
+          sortKeys={NO_SORT_KEYS}
+          rightAligned={RIGHT_ALIGNED}
+          bulk={NO_BULK}
+          selectAllLabel=""
+          // Sticky: на вузькому екрані таблиця ширша за контейнер, і дія «Сторнувати» ховалась
+          // би за горизонтальною прокруткою (як у банківській виписці).
+          actionsHead={
+            <TableHead className={cn(canOperate && 'sticky right-0 bg-secondary')}>
+              {/* Ролі без сторно: колонка порожня й без назви — дій у рядку для них немає. */}
+              {canOperate && <span className="sr-only">{t('reversal.colActions')}</span>}
+            </TableHead>
+          }
+        />
+        <TableBody>
+          {opsLoading && <TableLoadingRow colSpan={colCount} className="py-10" />}
+          {!opsLoading && !opsError && (operations?.length ?? 0) === 0 && (
             <TableRow>
-              <TableHead>{t('operations.colDate')}</TableHead>
-              <TableHead>{t('operations.colOperation')}</TableHead>
-              <TableHead>{t('operations.colReason')}</TableHead>
-              <TableHead>{t('operations.colParty')}</TableHead>
-              <TableHead>{t('operations.colBase')}</TableHead>
-              <TableHead className="text-right">{t('operations.colAmount')}</TableHead>
-              {!isBaseCurrency && (
-                <TableHead className="text-right">
-                  {t('operations.colInBase', { symbol: baseSymbol })}
-                </TableHead>
-              )}
-              {/* Sticky: на вузькому екрані таблиця ширша за контейнер, і дія «Сторнувати»
-                  ховалась би за горизонтальною прокруткою (як у банківській виписці). */}
-              {canOperate && (
-                <TableHead className="sticky right-0 bg-secondary">
-                  <span className="sr-only">{t('reversal.colActions')}</span>
-                </TableHead>
-              )}
+              <TableCell colSpan={colCount} className="p-0">
+                <ListEmptyState
+                  icon={Wallet}
+                  title={t('operations.empty')}
+                  description={t('operations.emptyDescription')}
+                  filtered={hasOpsFilter}
+                  onResetFilters={() => {
+                    setSearch('');
+                    setDateFrom('');
+                    setDateTo('');
+                  }}
+                />
+              </TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            {opsLoading && (
-              <TableRow>
-                <TableCell colSpan={colCount} className="py-10 text-center">
-                  <div className="flex justify-center">
-                    <Spinner size="md" />
-                  </div>
-                </TableCell>
-              </TableRow>
-            )}
-            {!opsLoading && !opsError && (operations?.length ?? 0) === 0 && (
-              <TableRow>
-                <TableCell colSpan={colCount} className="p-0">
-                  <ListEmptyState
-                    icon={Wallet}
-                    title={t('operations.empty')}
-                    description={t('operations.emptyDescription')}
-                    filtered={hasOpsFilter}
-                    onResetFilters={() => {
-                      setSearch('');
-                      setDateFrom('');
-                      setDateTo('');
-                    }}
-                  />
-                </TableCell>
-              </TableRow>
-            )}
-            {operations?.map(op => {
-              const reversed = !!op.reversedBy;
-              const original = op.reversalOfId ? opsById.get(op.reversalOfId) : undefined;
-              const reversalRowLoaded = !!op.reversedBy && opsById.has(op.reversedBy.id);
-              const reasonLabel = t(`reasons.${op.reason}`, { defaultValue: op.reason });
-              const amountText = `${fmtMoney(op.amount)} ${curSymbol}`.trim();
-              return (
-                <TableRow
-                  key={op.id}
-                  id={rowDomId(op.id)}
-                  data-reversed={reversed || undefined}
-                  data-reversal={op.reversalOfId ? true : undefined}
+          )}
+          {operations?.map(op => {
+            const reversed = !!op.reversedBy;
+            const original = op.reversalOfId ? opsById.get(op.reversalOfId) : undefined;
+            const reversalRowLoaded = !!op.reversedBy && opsById.has(op.reversedBy.id);
+            const reasonLabel = t(`reasons.${op.reason}`, { defaultValue: op.reason });
+            const isPanelRow = panelOpId === op.id && detailPanel.enabled;
+            const highlighted = highlightId === op.id;
+            return (
+              <TableRow
+                key={op.id}
+                id={rowDomId(op.id)}
+                data-reversed={reversed || undefined}
+                data-reversal={op.reversalOfId ? true : undefined}
+                // Стандарт списку: панель увімкнена — клік / Enter показує й ховає панель рядка.
+                // Окремої картки операції немає, тож з вимкненою панеллю рядок не клікабельний.
+                onClick={
+                  detailPanel.enabled
+                    ? () =>
+                        activateRow({
+                          panelEnabled: true,
+                          isSelected: panelOpId === op.id,
+                          select: () => setPanelOpId(op.id),
+                          deselect: () => setPanelOpId(null),
+                        })
+                    : undefined
+                }
+                className={cn(
+                  'group transition-colors',
+                  isPanelRow && 'bg-primary/5',
+                  // Підсвітка переходу — остання: перекриває тло вибраного рядка.
+                  highlighted && 'bg-warning-subtle',
+                )}
+              >
+                {shownColumns.map(col => {
+                  switch (col.key) {
+                    case 'date':
+                      return (
+                        <TableCell
+                          key="date"
+                          className={cn(
+                            'text-[13px] text-muted-foreground whitespace-nowrap',
+                            reversed && 'opacity-60',
+                          )}
+                        >
+                          {fmtDateTime(op.createdAt)}
+                        </TableCell>
+                      );
+                    case 'operation':
+                      return (
+                        <TableCell key="operation" className={cn(reversed && 'opacity-60')}>
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1 text-[13px] font-medium',
+                              op.direction === 'IN' ? 'text-success' : 'text-destructive',
+                            )}
+                          >
+                            {op.direction === 'IN' ? (
+                              <ArrowDownCircle className="h-3.5 w-3.5" />
+                            ) : (
+                              <ArrowUpCircle className="h-3.5 w-3.5" />
+                            )}
+                            {op.direction === 'IN'
+                              ? t('operations.directionIn')
+                              : t('operations.directionOut')}
+                          </span>
+                        </TableCell>
+                      );
+                    case 'reason':
+                      return (
+                        // wrap-anywhere: примітка й причина сторно — до 500 символів; «слово» без
+                        // пробілів (посилання, номер) інакше розтягує таблицю, і суми всіх рядків
+                        // ідуть за прокрутку (Bug #855).
+                        <TableCell
+                          key="reason"
+                          className="text-[13px] text-muted-foreground wrap-anywhere"
+                        >
+                          <span className={cn(reversed && 'opacity-60')}>
+                            {op.reversalOfId
+                              ? t('reversal.marks.reversal', { reason: reasonLabel })
+                              : reasonLabel}
+                            {op.expenseCategoryName ? ` · ${op.expenseCategoryName}` : ''}
+                            {op.notes ? ` · ${op.notes}` : ''}
+                            {op.documentNumber ? ` · ${op.documentNumber}` : ''}
+                          </span>
+                          {op.fiscalStatus && (
+                            <span className="ml-2 inline-flex items-center gap-1.5 align-middle">
+                              <Badge
+                                variant={FISCAL_STATUS_BADGE[op.fiscalStatus] ?? 'secondary'}
+                                tooltip={FISCAL_STATUS_DESCRIPTIONS[op.fiscalStatus]}
+                              >
+                                {t('operations.fiscalBadge', {
+                                  status: fiscalStatusLabel(op.fiscalStatus),
+                                })}
+                              </Badge>
+                              {/* Чек сторнованої оплати сервер скасовує — повторювати нічого. */}
+                              {canRetryFiscal(op) && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    void onRetryFiscal(op);
+                                  }}
+                                  loading={retryingId === op.id}
+                                  disabled={retryingId !== null}
+                                >
+                                  <RotateCw className="h-3.5 w-3.5 mr-1" />
+                                  {t('operations.fiscalRetry')}
+                                </Button>
+                              )}
+                            </span>
+                          )}
+                          {op.reversedBy && (
+                            <div className="mt-0.5 text-[12px] font-medium text-destructive-text">
+                              {reversalRowLoaded ? (
+                                <button
+                                  type="button"
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    if (op.reversedBy) showRow(op.reversedBy.id);
+                                  }}
+                                  title={t('reversal.marks.reversedAria')}
+                                  className="text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
+                                >
+                                  {t('reversal.marks.reversed', {
+                                    reason: op.reversedBy.reason || '—',
+                                    date: fmtDateTime(op.reversedBy.createdAt),
+                                  })}
+                                </button>
+                              ) : (
+                                t('reversal.marks.reversed', {
+                                  reason: op.reversedBy.reason || '—',
+                                  date: fmtDateTime(op.reversedBy.createdAt),
+                                })
+                              )}
+                            </div>
+                          )}
+                          {op.reversalOfId && (
+                            <div className="mt-0.5 text-[12px]">
+                              {original ? (
+                                <button
+                                  type="button"
+                                  onClick={e => {
+                                    e.stopPropagation();
+                                    showRow(original.id);
+                                  }}
+                                  aria-label={t('reversal.marks.originalAria', {
+                                    date: fmtDateTime(original.createdAt),
+                                  })}
+                                  className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
+                                >
+                                  {t('reversal.marks.original', {
+                                    date: fmtDateTime(original.createdAt),
+                                    amount: `${fmtMoney(original.amount)} ${curSymbol}`.trim(),
+                                  })}
+                                </button>
+                              ) : (
+                                <span>{t('reversal.marks.originalOutside')}</span>
+                              )}
+                            </div>
+                          )}
+                        </TableCell>
+                      );
+                    case 'party':
+                      return (
+                        <TableCell
+                          key="party"
+                          className={cn('text-[13px]', reversed && 'opacity-60')}
+                        >
+                          {op.counterpartyName || op.employeeName || (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                      );
+                    case 'base':
+                      return (
+                        <TableCell
+                          key="base"
+                          className={cn('text-[13px] whitespace-nowrap', reversed && 'opacity-60')}
+                        >
+                          {/* Картку замовлення-підстави відкривають ролі документа й бухгалтер
+                              (BR-PO-015); приймальні номер замовлення — текст. */}
+                          {op.baseDocumentId && op.baseDocumentNumber && op.baseDocumentType ? (
+                            <LinkedDocRef
+                              kind={BASE_DOCUMENT_KIND[op.baseDocumentType]}
+                              id={op.baseDocumentId}
+                              label={op.baseDocumentNumber}
+                              stopPropagation
+                              title={t('operations.openBaseAria', {
+                                number: op.baseDocumentNumber,
+                              })}
+                              aria-label={t('operations.openBaseAria', {
+                                number: op.baseDocumentNumber,
+                              })}
+                              className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
+                            />
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
+                      );
+                    case 'amount':
+                      return (
+                        <MoneyCell
+                          key="amount"
+                          className={cn(
+                            'font-semibold',
+                            op.direction === 'IN' ? 'text-success' : 'text-destructive',
+                            reversed && 'line-through opacity-60',
+                          )}
+                        >
+                          {op.direction === 'IN' ? '+' : '−'}
+                          {fmtMoney(op.amount)} {curSymbol}
+                        </MoneyCell>
+                      );
+                    case 'amountBase':
+                      return (
+                        <MoneyCell
+                          key="amountBase"
+                          className={cn(
+                            'text-muted-foreground',
+                            reversed && 'line-through opacity-60',
+                          )}
+                        >
+                          {op.amountBase != null ? `${fmtMoney(op.amountBase)} ${baseSymbol}` : '—'}
+                        </MoneyCell>
+                      );
+                    default:
+                      return null;
+                  }
+                })}
+                <TableCell
+                  onClick={e => e.stopPropagation()}
                   className={cn(
-                    'group transition-colors',
-                    highlightId === op.id && 'bg-warning-subtle',
+                    'text-right whitespace-nowrap',
+                    canOperate && 'sticky right-0',
+                    // Липка комірка має власне тло — підсвітка рядка мусить лягти й на неї.
+                    canOperate &&
+                      (highlighted ? 'bg-warning-subtle' : 'bg-surface group-hover:bg-secondary'),
                   )}
                 >
-                  <TableCell
-                    className={cn(
-                      'text-[13px] text-muted-foreground whitespace-nowrap',
-                      reversed && 'opacity-60',
-                    )}
-                  >
-                    {fmtDateTime(op.createdAt)}
-                  </TableCell>
-                  <TableCell className={cn(reversed && 'opacity-60')}>
-                    <span
-                      className={cn(
-                        'inline-flex items-center gap-1 text-[13px] font-medium',
-                        op.direction === 'IN' ? 'text-success' : 'text-destructive',
-                      )}
-                    >
-                      {op.direction === 'IN' ? (
-                        <ArrowDownCircle className="h-3.5 w-3.5" />
-                      ) : (
-                        <ArrowUpCircle className="h-3.5 w-3.5" />
-                      )}
-                      {op.direction === 'IN'
-                        ? t('operations.directionIn')
-                        : t('operations.directionOut')}
-                    </span>
-                  </TableCell>
-                  {/* wrap-anywhere: примітка й причина сторно — до 500 символів; «слово» без
-                      пробілів (посилання, номер) інакше розтягує таблицю, і суми всіх рядків
-                      ідуть за прокрутку (Bug #855). */}
-                  <TableCell className="text-[13px] text-muted-foreground wrap-anywhere">
-                    <span className={cn(reversed && 'opacity-60')}>
-                      {op.reversalOfId
-                        ? t('reversal.marks.reversal', { reason: reasonLabel })
-                        : reasonLabel}
-                      {op.expenseCategoryName ? ` · ${op.expenseCategoryName}` : ''}
-                      {op.notes ? ` · ${op.notes}` : ''}
-                      {op.documentNumber ? ` · ${op.documentNumber}` : ''}
-                    </span>
-                    {op.fiscalStatus && (
-                      <span className="ml-2 inline-flex items-center gap-1.5 align-middle">
-                        <Badge
-                          variant={FISCAL_STATUS_BADGE[op.fiscalStatus] ?? 'secondary'}
-                          tooltip={FISCAL_STATUS_DESCRIPTIONS[op.fiscalStatus]}
-                        >
-                          {t('operations.fiscalBadge', {
-                            status: fiscalStatusLabel(op.fiscalStatus),
-                          })}
-                        </Badge>
-                        {/* Чек сторнованої оплати сервер скасовує — повторювати нічого. */}
-                        {canOperate &&
-                          op.fiscalStatus === 'FAILED' &&
-                          op.documentId &&
-                          !reversed &&
-                          !op.reversalOfId && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={e => {
-                                e.stopPropagation();
-                                void onRetryFiscal(op);
-                              }}
-                              loading={retryingId === op.id}
-                              disabled={retryingId !== null}
-                            >
-                              <RotateCw className="h-3.5 w-3.5 mr-1" />
-                              {t('operations.fiscalRetry')}
-                            </Button>
-                          )}
-                      </span>
-                    )}
-                    {op.reversedBy && (
-                      <div className="mt-0.5 text-[12px] font-medium text-destructive-text">
-                        {reversalRowLoaded ? (
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              if (op.reversedBy) jumpTo(op.reversedBy.id);
-                            }}
-                            title={t('reversal.marks.reversedAria')}
-                            className="text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
-                          >
-                            {t('reversal.marks.reversed', {
-                              reason: op.reversedBy.reason || '—',
-                              date: fmtDateTime(op.reversedBy.createdAt),
-                            })}
-                          </button>
-                        ) : (
-                          t('reversal.marks.reversed', {
-                            reason: op.reversedBy.reason || '—',
-                            date: fmtDateTime(op.reversedBy.createdAt),
-                          })
-                        )}
-                      </div>
-                    )}
-                    {op.reversalOfId && (
-                      <div className="mt-0.5 text-[12px]">
-                        {original ? (
-                          <button
-                            type="button"
-                            onClick={e => {
-                              e.stopPropagation();
-                              jumpTo(original.id);
-                            }}
-                            aria-label={t('reversal.marks.originalAria', {
-                              date: fmtDateTime(original.createdAt),
-                            })}
-                            className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
-                          >
-                            {t('reversal.marks.original', {
-                              date: fmtDateTime(original.createdAt),
-                              amount: `${fmtMoney(original.amount)} ${curSymbol}`.trim(),
-                            })}
-                          </button>
-                        ) : (
-                          <span>{t('reversal.marks.originalOutside')}</span>
-                        )}
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell className={cn('text-[13px]', reversed && 'opacity-60')}>
-                    {op.counterpartyName || op.employeeName || (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell
-                    className={cn('text-[13px] whitespace-nowrap', reversed && 'opacity-60')}
-                  >
-                    {/* Картку замовлення-підстави відкривають ролі документа й бухгалтер
-                        (BR-PO-015); приймальні номер замовлення — текст. */}
-                    {op.baseDocumentId && op.baseDocumentNumber && op.baseDocumentType ? (
-                      <LinkedDocRef
-                        kind={BASE_DOCUMENT_KIND[op.baseDocumentType]}
-                        id={op.baseDocumentId}
-                        label={op.baseDocumentNumber}
-                        stopPropagation
-                        title={t('operations.openBaseAria', { number: op.baseDocumentNumber })}
-                        aria-label={t('operations.openBaseAria', {
-                          number: op.baseDocumentNumber,
-                        })}
-                        className="text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-sm"
-                      />
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell
-                    className={cn(
-                      'text-right tabular-nums font-semibold whitespace-nowrap',
-                      op.direction === 'IN' ? 'text-success' : 'text-destructive',
-                      reversed && 'line-through opacity-60',
-                    )}
-                  >
-                    {op.direction === 'IN' ? '+' : '−'}
-                    {fmtMoney(op.amount)} {curSymbol}
-                  </TableCell>
-                  {!isBaseCurrency && (
-                    <TableCell
-                      className={cn(
-                        'text-right tabular-nums text-muted-foreground',
-                        reversed && 'line-through opacity-60',
-                      )}
-                    >
-                      {op.amountBase != null ? `${fmtMoney(op.amountBase)} ${baseSymbol}` : '—'}
-                    </TableCell>
+                  {/* Сторно — рідкісна незворотна дія: у меню «⋯», підтвердження — картка сторно
+                      з причиною (UX-огляд 2026-10-29). */}
+                  {reverseActionFor(op).length > 0 && (
+                    <RowActionsMenu actions={reverseActionFor(op)} />
                   )}
-                  {canOperate && (
-                    <TableCell
-                      className={cn(
-                        'sticky right-0 text-right whitespace-nowrap',
-                        // Липка комірка має власне тло — підсвітка рядка мусить лягти й на неї.
-                        highlightId === op.id
-                          ? 'bg-warning-subtle'
-                          : 'bg-surface group-hover:bg-secondary',
-                      )}
-                    >
-                      {/* Сторно — рідкісна незворотна дія: у меню «⋯», підтвердження — картка сторно
-                          з причиною (UX-огляд 2026-10-29). */}
-                      {isReversible(op) && (
-                        <RowActionsMenu
-                          actions={[
-                            {
-                              key: 'reverse',
-                              label: t('reversal.action'),
-                              icon: <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />,
-                              destructive: true,
-                              // BR-PAY-029: чек у черзі ПРРО може бути вже в дорозі — сервер
-                              // сторно відмовить, тож дія вимкнена з поясненням.
-                              disabledReason:
-                                op.fiscalStatus === 'QUEUED'
-                                  ? t('reversal.fiscalQueued')
-                                  : undefined,
-                              onSelect: () => openReverse(op),
-                            },
-                          ]}
-                        />
-                      )}
-                    </TableCell>
-                  )}
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </ListTableLayout>
 
       <CashOperationModal
         open={opOpen}

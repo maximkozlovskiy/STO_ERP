@@ -6,9 +6,14 @@
 // Мутація: прибрати `aria-label` і `title` з олівця → кейси падають.
 
 import { render, screen, within } from '@testing-library/react';
-import { vi, it, expect, describe } from 'vitest';
+import { vi, it, expect, describe, beforeEach } from 'vitest';
+import { urlStore } from '@/__tests__/url-store';
 import type { ComponentType } from 'react';
 
+// Картка — в адресі (`?open=<id>`, TECH-DEBT №25): адреса реагує на push / replace / back.
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/catalog'),
+);
 vi.mock('@/lib/api-client', () => ({
   apiFetch: () =>
     Promise.resolve({
@@ -20,6 +25,12 @@ vi.mock('@/lib/ref-cache', () => ({ getCached: () => null, setCache: () => undef
 
 import GoodStatusesTab from '@/app/(app)/catalog/GoodStatusesTab';
 import CounterpartyStatusesTab from '@/app/(app)/counterparties/CounterpartyStatusesTab';
+
+// Чиста адреса й налаштування списку (панель, колонки) — картка з минулого кейсу не відкривається сама.
+beforeEach(() => {
+  urlStore.reset();
+  localStorage.clear();
+});
 
 describe.each<[string, ComponentType]>([
   ['товарів', GoodStatusesTab],

@@ -8,10 +8,15 @@
 
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { vi, it, expect, describe, beforeEach } from 'vitest';
+import { urlStore } from '@/__tests__/url-store';
 import type { ComponentType } from 'react';
 
 const apiFetchMock = vi.fn();
 const setCacheMock = vi.fn();
+// Картка — в адресі (`?open=<id>`, TECH-DEBT №25): адреса реагує на push / replace / back.
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/catalog'),
+);
 vi.mock('@/lib/api-client', () => ({
   apiFetch: (...a: unknown[]) => apiFetchMock(...a),
 }));
@@ -30,6 +35,12 @@ const GONE = {
   color: '#ef4444',
   deletedAt: '2026-11-01T10:00:00.000Z',
 };
+
+// Чиста адреса й налаштування списку (панель, колонки) — картка з минулого кейсу не відкривається сама.
+beforeEach(() => {
+  urlStore.reset();
+  localStorage.clear();
+});
 
 describe.each<[string, ComponentType, string, string, string]>([
   ['товарів', GoodStatusesTab, '/good-statuses', 'cache:good-statuses', 'goodCount'],

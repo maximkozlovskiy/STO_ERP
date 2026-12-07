@@ -52,16 +52,11 @@ import { SUPPLIER_PAYMENT_PANEL_SCHEMA } from '@/lib/panel-schemas/supplier-paym
 import { activateRow } from '@/lib/row-activation';
 import { useUrlCard } from '@/lib/url-card';
 import { cn } from '@/lib/utils';
-import { fmtBankCurrencySuffix, fmtDate, fmtDateTime, fmtMoney } from '@/lib/format';
+import { fmtBankCurrencySuffix, fmtDate, fmtMoney } from '@/lib/format';
 import { newIdempotencyKey } from '@/lib/idempotency-key';
 import { toast } from '@/lib/toast';
+import { SUPPLIER_PAYMENT_URL_PARAM } from '../supplier-payments/supplier-payment-href';
 import { SupplierPaymentReversalModal } from './SupplierPaymentReversalModal';
-
-/**
- * Параметр адреси оплати за посиланням: `/purchase-orders?tab=payments&openPayment=<id>`. Не `open` —
- * його на сторінці «Купівля» читає картка замовлення (`?open=<poId>`), як `openReturn` — повернення.
- */
-export const SUPPLIER_PAYMENT_URL_PARAM = 'openPayment';
 
 /** Ролі маршрутів дій з оплатою постачальнику (`confirm` / `cancel` / `reverse`). */
 const SUPPLIER_PAYMENT_ACTION_ROLES: readonly string[] = ['OWNER', 'ADMIN', 'ACCOUNTANT'];
@@ -115,6 +110,9 @@ const DEFAULT_FILTERS: SupplierPaymentFilters = {
 /** Сума у валюті оплати (валюта її джерела коштів), не завжди «₴». */
 const amountText = (p: Pick<SupplierPayment, 'amount' | 'currencyCode'>) =>
   `${fmtMoney(p.amount)} ${fmtBankCurrencySuffix(p.currencyCode)}`;
+
+/** Поля панелі, які має лише оплата в іноземній валюті. */
+const FOREIGN_ONLY_FIELDS: ReadonlySet<string> = new Set(['totalAmountBase', 'rateUsed']);
 
 /** Оплата в іноземній валюті — тоді в панелі є «Сума в гривні» й курс. */
 const isForeign = (p: Pick<SupplierPayment, 'currencyCode'>) =>
@@ -195,9 +193,7 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
   const [filters, setFilters] = useState<SupplierPaymentFilters>(DEFAULT_FILTERS);
   const setField = useCallback(
     <K extends keyof SupplierPaymentFilters>(key: K) =>
-      filterSetter((value: SupplierPaymentFilters[K]) =>
-        setFilters(f => ({ ...f, [key]: value })),
-      ),
+      filterSetter((value: SupplierPaymentFilters[K]) => setFilters(f => ({ ...f, [key]: value }))),
     [filterSetter],
   );
   const debouncedSearch = useDebounce(filters.search);
@@ -219,11 +215,18 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
   const linkedQuery = useLinkedSupplierPayment(openId);
   const linkedNotFound = !!openId && isNotFound(linkedQuery.error);
 
-  const items: SupplierPayment[] = openId
-    ? linkedQuery.data
-      ? [linkedQuery.data]
-      : (EMPTY_ITEMS as unknown as SupplierPayment[])
-    : (listQuery.data?.items ?? (EMPTY_ITEMS as unknown as SupplierPayment[]));
+  const listItems = listQuery.data?.items;
+  const linked = linkedQuery.data;
+  // Стабільний масив: від нього залежать ефекти вибору рядка.
+  const items = useMemo<SupplierPayment[]>(
+    () =>
+      openId
+        ? linked
+          ? [linked]
+          : (EMPTY_ITEMS as unknown as SupplierPayment[])
+        : (listItems ?? (EMPTY_ITEMS as unknown as SupplierPayment[])),
+    [openId, linked, listItems],
+  );
   const loading = openId ? linkedQuery.isLoading : listQuery.isLoading;
   const error = openId ? (linkedNotFound ? null : linkedQuery.error) : listQuery.error;
   const refetch = openId ? linkedQuery.refetch : listQuery.refetch;
@@ -445,7 +448,11 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
               sourceName: () => sourceText(p),
               method: () => methodName(p.method),
               purchaseOrderNumber: () => (p.purchaseOrderNumber ? orderRef(p) : undefined),
-            }).map(f => (
+            })
+              // Гривневий еквівалент і курс — лише в оплати в іноземній валюті (у гривневої вони
+              // збігаються із сумою й порожні).
+              .filter(f => isForeign(p) || !FOREIGN_ONLY_FIELDS.has(f.key))
+              .map(f => (
               <PanelField
                 key={f.key}
                 fieldKey={f.key}
@@ -505,7 +512,9 @@ function SupplierPaymentsTabInner({ onOpenOrder }: Props) {
           className="flex flex-wrap items-center gap-3 shrink-0 text-[13px] rounded-lg border border-border bg-muted/40 px-4 py-2"
         >
           <span>
-            {!loading && items.length === 0 ? t('list.deepLink.notFound') : t('list.deepLink.shown')}
+            {!loading && items.length === 0
+              ? t('list.deepLink.notFound')
+              : t('list.deepLink.shown')}
           </span>
           <Button variant="outline" size="sm" onClick={card.close}>
             {t('list.deepLink.showAll')}

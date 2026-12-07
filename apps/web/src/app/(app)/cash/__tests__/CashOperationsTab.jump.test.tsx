@@ -69,7 +69,12 @@ const op = (id: string, name: string): CashOperation => ({
   createdAt: '2026-12-01T23:30:00.000Z',
 });
 
-const rowOf = (text: string) => screen.getByText(text).closest('tr') as HTMLElement;
+// Ім'я контрагента стоїть і в рядку, і в підзаголовку бокової панелі — рядок беремо за його id.
+const rowOf = (text: string) =>
+  screen
+    .getAllByText(text)
+    .map(el => el.closest('tr'))
+    .find((tr): tr is HTMLTableRowElement => tr !== null)!;
 const JUMP = { registerId: 'reg-2', operationId: 'op-target', day: '2026-12-02' };
 
 describe('CashOperationsTab — перехід до рядка з реєстру оплат', () => {

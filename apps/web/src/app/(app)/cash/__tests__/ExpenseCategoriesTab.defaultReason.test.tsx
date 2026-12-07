@@ -26,14 +26,20 @@ vi.mock('@/lib/api-client', () => ({
 }));
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: toastMock }));
+// Картка статті живе в адресі (`?tab=expenses&open=<id>`, TECH-DEBT №25) — адреса реактивна.
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/cash'),
+);
+import { urlStore } from '@/__tests__/url-store';
 
 import ExpenseCategoriesTab from '../ExpenseCategoriesTab';
 import { renderWithQueryClient } from '@/__tests__/query-utils';
 
-const RENT = 'c-rent';
-const SUPPLIERS = 'c-suppliers';
-const SALARY = 'c-salary';
-const REVENUE = 'c-revenue';
+// id — UUID: картку відкриває лише валідний id з адреси (`parseUrlCardId`).
+const RENT = '00000000-0000-4000-8000-000000000001';
+const SUPPLIERS = '00000000-0000-4000-8000-000000000002';
+const SALARY = '00000000-0000-4000-8000-000000000003';
+const REVENUE = '00000000-0000-4000-8000-000000000004';
 
 const node = (
   id: string,
@@ -87,7 +93,8 @@ const writes = () =>
 
 const reasonSelect = () => screen.getByLabelText('Привід за замовчуванням') as HTMLSelectElement;
 const options = () => Array.from(reasonSelect().options);
-const rowOf = (name: string) => screen.getByText(name).parentElement as HTMLElement;
+// Стаття — рядок таблиці-дерева (TECH-DEBT №25).
+const rowOf = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
 const save = () => fireEvent.click(screen.getByRole('button', { name: 'Зберегти' }));
 
 async function renderTab() {
@@ -106,6 +113,8 @@ const reasonsOf = (direction: 'IN' | 'OUT') =>
 
 describe('ExpenseCategoriesTab — привід за замовчуванням', () => {
   beforeEach(() => {
+    localStorage.clear();
+    urlStore.reset('tab=expenses');
     apiFetchMock.mockReset();
     toastMock.success.mockReset();
     toastMock.error.mockReset();

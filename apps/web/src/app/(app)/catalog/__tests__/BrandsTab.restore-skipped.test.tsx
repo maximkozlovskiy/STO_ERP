@@ -7,8 +7,13 @@
 
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { vi, it, expect, describe, beforeEach } from 'vitest';
+import { urlStore } from '@/__tests__/url-store';
 
 const apiFetchMock = vi.fn();
+// Картка — в адресі (`?open=<id>`, TECH-DEBT №25): адреса реагує на push / replace / back.
+vi.mock('next/navigation', async () =>
+  (await import('@/__tests__/url-store')).navigationMock('/catalog'),
+);
 vi.mock('@/lib/api-client', () => ({
   apiFetch: (...a: unknown[]) => apiFetchMock(...a),
 }));
@@ -40,6 +45,12 @@ async function clickRestore() {
   const row = (await screen.findByText('Mann')).closest('tr')!;
   fireEvent.click(within(row).getByTitle('Відновити'));
 }
+
+// Чиста адреса й налаштування списку (панель, колонки) — картка з минулого кейсу не відкривається сама.
+beforeEach(() => {
+  urlStore.reset();
+  localStorage.clear();
+});
 
 // guards: BR-GOOD-007
 describe('BrandsTab — відновлення бренду з синонімами', () => {

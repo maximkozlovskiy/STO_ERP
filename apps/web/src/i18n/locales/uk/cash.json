@@ -66,7 +66,9 @@
     "noProviders": "Немає налаштованих провайдерів ПРРО для філії. Додайте їх у Налаштування → Фіскалізація.",
     "fieldProviderRegId": "ID каси провайдера (необовʼязково)",
     "providerRegIdPlaceholder": "Checkbox cashRegisterId; Вчасно — у токені",
-    "deleteBlockedBalance": "На касі є гроші — позначити на видалення можна лише касу з нульовим залишком"
+    "deleteBlockedBalance": "На касі є гроші — позначити на видалення можна лише касу з нульовим залишком",
+    "searchPlaceholder": "Пошук за назвою, філією або валютою",
+    "notFound": "За пошуком кас немає"
   },
   "operations": {
     "fiscalSuffix": "(фіскальна)",
@@ -175,7 +177,13 @@
     "defaultReasonNone": "— немає —",
     "defaultReasonTaken": "{{reason}} — зайнято статтею «{{name}}»",
     "defaultReasonHint": "Статтю буде підставлено саму, коли в касі обрано цей привід",
-    "defaultReasonBadge": "Привід за замовчуванням: {{reason}}"
+    "defaultReasonBadge": "Привід за замовчуванням: {{reason}}",
+    "colName": "Назва",
+    "colReason": "Привід",
+    "colState": "Стан",
+    "searchPlaceholder": "Пошук статті",
+    "notFound": "За пошуком статей немає",
+    "modalTitleView": "Стаття (лише перегляд)"
   },
   "reversal": {
     "action": "Сторнувати",
@@ -245,5 +253,24 @@
     "back": "Назад",
     "success": "Оплату сторновано",
     "error": "Не вдалося сторнувати оплату"
+  },
+  "panel": {
+    "tabInfo": "Інформація",
+    "sectionActions": "Дії",
+    "operationTitle": "{{operation}} · {{date}}",
+    "showReversal": "Показати рядок сторно",
+    "showOriginal": "Показати сторновану операцію",
+    "reversedValue": "{{reason}}, {{date}}",
+    "reversalOfValue": "операція від {{date}}, {{amount}}",
+    "reversalOfOutside": "операція поза відбором",
+    "markForDeletion": "Позначити на видалення",
+    "deletedBanner": "Статтю позначено на видалення — лише перегляд",
+    "addChild": "Додати підстаттю",
+    "disable": "Вимкнути",
+    "enable": "Увімкнути",
+    "restore": "Відновити",
+    "active": "Активна",
+    "inactive": "Вимкнена",
+    "root": "— (коренева)"
   }
 }

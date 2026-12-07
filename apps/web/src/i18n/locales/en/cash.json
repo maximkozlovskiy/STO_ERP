@@ -66,7 +66,9 @@
     "noProviders": "No PRRO providers configured for the branch. Add them in Settings → Fiscalisation.",
     "fieldProviderRegId": "Provider register ID (optional)",
     "providerRegIdPlaceholder": "Checkbox cashRegisterId; Vchasno — in the token",
-    "deleteBlockedBalance": "The cash register holds money — only a register with a zero balance can be marked for deletion"
+    "deleteBlockedBalance": "The cash register holds money — only a register with a zero balance can be marked for deletion",
+    "searchPlaceholder": "Search by name, branch or currency",
+    "notFound": "No cash registers match the search"
   },
   "operations": {
     "fiscalSuffix": "(fiscal)",
@@ -175,7 +177,13 @@
     "defaultReasonNone": "— none —",
     "defaultReasonTaken": "{{reason}} — taken by category “{{name}}”",
     "defaultReasonHint": "The category is filled in automatically when this reason is chosen in the cash register",
-    "defaultReasonBadge": "Default reason: {{reason}}"
+    "defaultReasonBadge": "Default reason: {{reason}}",
+    "colName": "Name",
+    "colReason": "Default reason",
+    "colState": "State",
+    "searchPlaceholder": "Search category",
+    "notFound": "No categories match the search",
+    "modalTitleView": "Category (view only)"
   },
   "reversal": {
     "action": "Reverse",
@@ -245,5 +253,24 @@
     "back": "Back",
     "success": "Payment reversed",
     "error": "Could not reverse the payment"
+  },
+  "panel": {
+    "tabInfo": "Details",
+    "sectionActions": "Actions",
+    "operationTitle": "{{operation}} · {{date}}",
+    "showReversal": "Show the reversal row",
+    "showOriginal": "Show the reversed operation",
+    "reversedValue": "{{reason}}, {{date}}",
+    "reversalOfValue": "operation of {{date}}, {{amount}}",
+    "reversalOfOutside": "operation outside the filter",
+    "markForDeletion": "Mark for deletion",
+    "deletedBanner": "The category is marked for deletion — view only",
+    "addChild": "Add subcategory",
+    "disable": "Disable",
+    "enable": "Enable",
+    "restore": "Restore",
+    "active": "Active",
+    "inactive": "Disabled",
+    "root": "— (top level)"
   }
 }

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslation } from 'react-i18next';
 import { useRequireAuth, useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
+import { URL_CARD_PARAM, parseUrlCardId } from '@/lib/url-card';
 import { TabDivider } from '@/components/ui/tab-divider';
 
 const CashOperationsTab = dynamic(() => import('./CashOperationsTab'), { ssr: false });
@@ -40,9 +41,11 @@ function CashPageShell() {
   const requestedTab = (searchParams.get('tab') ?? 'operations') as CashTab;
   const allowed = visibleTabs.some(t => t.key === requestedTab);
   const tab = allowed ? requestedTab : (visibleTabs[0]?.key ?? 'operations');
-  // «Відкрити в касі» з реєстру оплат (BR-PAY-036): каса, день і рядок для підсвітки.
+  // «Відкрити в касі» з реєстру оплат (BR-PAY-036): каса, день і рядок для підсвітки й бокової
+  // панелі. `op` — давня назва параметра (посилання реєстру оплат), `open` — стандарт списків.
+  const openOp = parseUrlCardId(searchParams.get(URL_CARD_PARAM));
   const jumpRegister = searchParams.get('register');
-  const jumpOp = searchParams.get('op');
+  const jumpOp = searchParams.get('op') ?? openOp;
   const jumpDay = searchParams.get('date');
   const jump = useMemo(
     () =>
@@ -95,6 +98,7 @@ function CashPageShell() {
           canOperate={['OWNER', 'ADMIN', 'ACCOUNTANT'].includes(role)}
           receptionist={role === 'RECEPTIONIST'}
           jump={jump}
+          openId={jump ? null : openOp}
         />
       )}
       {tab === 'registers' && <CashRegistersTab canManage={['OWNER', 'ADMIN'].includes(role)} />}
